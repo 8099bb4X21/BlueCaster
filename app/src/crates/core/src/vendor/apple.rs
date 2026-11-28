@@ -74,11 +74,6 @@ const ECHO_TIMEOUT: Duration = Duration::from_secs(3);
 /// device info tells the model
 const INFO_WAIT: Duration = Duration::from_secs(3);
 
-/// Earbuds of this protocol, by their name
-pub fn is_airpods(device_name: &str) -> bool {
-    device_name.to_lowercase().contains("airpods")
-}
-
 fn command(opcode: u16, payload: &[u8]) -> Vec<u8> {
     let mut p = vec![KIND_COMMAND, 0, SERVICE, 0];
     p.extend(opcode.to_le_bytes());
@@ -787,12 +782,5 @@ mod tests {
         assert_eq!(b.counts.unparsed, 5);
         b.on_packet(&hex("04 00 04 00 2B 00 01 02"));
         assert_eq!(b.counts.other, 1);
-    }
-
-    #[test]
-    fn airpods_names() {
-        assert!(is_airpods("AirPods Pro"));
-        assert!(is_airpods("Kim's AirPods Max"));
-        assert!(!is_airpods("WH-1000XM4"));
     }
 }
