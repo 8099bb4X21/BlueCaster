@@ -542,7 +542,8 @@ ci-dessous :
 | `adapters\driver\<instance id>.json` | Le pilote précédent de chaque adaptateur auquel WinUSB a été attribué |
 | `firmware\` | Fichiers de firmware (`*.bin`, `*.hcd`, `ibt-*` ; ceux d'Intel aussi dans `firmware\intel\`, selon l'organisation de linux-firmware) ; les fichiers que les versions précédentes gardaient en vrac dans le dossier des paramètres y sont déplacés |
 | `logs\<YYYY-MM-DD>\core.log`, `ui.log`, `driver.log` | Les journaux du cœur, de la fenêtre et du programme d'aide pour le pilote, un dossier par jour (UTC) ; non masqués |
-| `logs\hci\*.pklg` | Captures HCI : celles de l'enregistreur HCI permanent, écrites quand un flux échoue ou qu'une connexion est perdue (les 10 plus récentes), et celles que vous lancez vous-même (`hci_<date>_<time>.pklg`) |
+| `hci_<date>_<time>.pklg` | Captures HCI que vous lancez vous-même (Diagnostic). Elles contiennent les clés d'appairage, donc les paquets de diagnostic ne les incluent pas |
+| `logs\hci\*.pklg` | Captures HCI : celles de l'enregistreur HCI permanent, écrites quand un flux échoue ou qu'une connexion est perdue (les 10 plus récentes) |
 | `logs\probe\` | Rapports de la sonde de puce et des scripts de puce (les 10 plus récents) |
 | `logs\crash\` | Rapports de plantage : un minidump (`*.dmp`) et un fichier texte par plantage (les 5 plus récents par programme) |
 | `logs\bundles\*.zip` | Paquets de diagnostic (les 3 plus récents) |

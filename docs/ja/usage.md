@@ -509,14 +509,14 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 ## 送信ストリームの検証（bluecaster_decode） {#verify-stream}
 
-多くのヘッドホンは、使用中のコーデックを表示できません。**診断 > HCI キャプチャを開始** / **HCI キャプチャを停止** で、HCI パケットログ（設定フォルダーの `logs\hci\hci_<日付>_<時刻>.pklg`）を記録できます。ログには、コーデックの交渉内容と、送信したすべてのメディアパケットが記録されます。LDAC 990 kbps では 1 時間あたり約 0.5 GB 増えるので、必要な間だけ記録してください。CLI モードでは、`--hci-capture <file.pklg>` で実行全体を記録します。
+多くのヘッドホンは、使用中のコーデックを表示できません。**診断 > HCI キャプチャを開始** / **HCI キャプチャを停止** で、HCI パケットログ（設定フォルダー直下の `hci_<日付>_<時刻>.pklg`）を記録できます。ログには、コーデックの交渉内容と、送信したすべてのメディアパケットが記録されます。LDAC 990 kbps では 1 時間あたり約 0.5 GB 増えるので、必要な間だけ記録してください。CLI モードでは、`--hci-capture <file.pklg>` で実行全体を記録します。
 
 キャプチャは、接続前でも配信中でも開始できます。接続中に開始した場合は、BlueCaster が記憶していた接続確立時のパケット（L2CAP チャネルの確立と、コーデックの交渉を含む AVDTP シグナリング）を先に書き込むので、途中から記録したファイルでも解析できます。記録中と停止後は、診断にファイルのパスが表示されます。
 
 キャプチャは Wireshark で開けます。また、開発者向けツール `bluecaster_decode`（ソースからビルドします。[ビルド](building)を参照）で検証することもできます。
 
 ```
-bluecaster_decode "%APPDATA%\BlueCaster\logs\hci\hci_20260925_120000.pklg" -o C:\temp\check
+bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\check
 ```
 
 このツールは AVDTP シグナリング（SET_CONFIGURATION / RECONFIGURE と、ヘッドホンがそれを受け入れたかどうか）を追跡し、BlueCaster が送信したメディアパケットを取り出して、交渉した設定と照合します。

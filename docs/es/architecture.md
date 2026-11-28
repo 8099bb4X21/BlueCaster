@@ -541,7 +541,8 @@ cambia el nombre de esa carpeta y ordena los archivos en estas carpetas:
 | `adapters\driver\<instance id>.json` | El controlador anterior de cada adaptador al que se asignó WinUSB |
 | `firmware\` | Archivos de firmware (`*.bin`, `*.hcd`, `ibt-*`; los de Intel también en `firmware\intel\`, como los organiza linux-firmware); los archivos que versiones anteriores dejaban sueltos en la carpeta de configuración se mueven aquí |
 | `logs\<YYYY-MM-DD>\core.log`, `ui.log`, `driver.log` | Los registros del núcleo, de la ventana y del auxiliar del controlador, una carpeta por día (UTC); sin enmascarar |
-| `logs\hci\*.pklg` | Capturas HCI: las del registrador de vuelo, escritas cuando falla una transmisión o se pierde una conexión (las 10 más recientes), y las que inicia usted mismo (`hci_<date>_<time>.pklg`) |
+| `hci_<date>_<time>.pklg` | Capturas HCI que inicia usted mismo (Diagnóstico). Conservan las claves de emparejamiento, por eso los paquetes de diagnóstico no las incluyen |
+| `logs\hci\*.pklg` | Capturas HCI: las del registrador de vuelo, escritas cuando falla una transmisión o se pierde una conexión (las 10 más recientes) |
 | `logs\probe\` | Informes de la lectura de datos del chip y de los scripts de chip (los 10 más recientes) |
 | `logs\crash\` | Informes de bloqueo: un minivolcado (`*.dmp`) y un archivo de texto por bloqueo (los 5 más recientes por programa) |
 | `logs\bundles\*.zip` | Paquetes de diagnóstico (los 3 más recientes) |
