@@ -479,8 +479,9 @@ impl Render for DeviceCard {
             .flatten();
         let mic = card.live.then(|| mic_row(&entry, cx)).flatten();
         let noise = card.live.then(|| noise_row(&key, stream, cx)).flatten();
-        // The application it captures is not playing yet (the source is
-        // chosen on Audio Devices)
+        // The application it captures is not playing yet, or another app
+        // holds the device exclusively (the source is chosen on Audio
+        // Devices)
         let waiting = card.waiting.as_ref().map(|w| {
             div()
                 .id(SharedString::from(format!("capture-{key}")))

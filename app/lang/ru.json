@@ -792,6 +792,8 @@
   "ui.volume.mute": "Выключить звук",
   "ui.volume.unmute": "Включить звук",
   "ui.source.waiting": "Ожидание запуска %s",
+  "ui.source.exclusive": "Другое приложение использует %s в монопольном режиме",
+  "ui.source.exclusive_default": "Другое приложение использует устройство по умолчанию в монопольном режиме",
   "ui.codec.none": "—",
   "ui.codec.fallback_unsupported": "(%s не поддерживается)",
   "ui.codec.fallback_in_use": "(%s уже используется)",

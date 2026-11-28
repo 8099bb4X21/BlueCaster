@@ -792,6 +792,8 @@
   "ui.volume.mute": "Mute",
   "ui.volume.unmute": "Unmute",
   "ui.source.waiting": "Waiting for %s to start",
+  "ui.source.exclusive": "Another app has exclusive control of %s",
+  "ui.source.exclusive_default": "Another app has exclusive control of the default device",
   "ui.codec.none": "—",
   "ui.codec.fallback_unsupported": "(%s is unsupported)",
   "ui.codec.fallback_in_use": "(%s is in use)",
