@@ -23,6 +23,7 @@ pub mod events;
 pub mod hid;
 pub mod intel;
 pub mod l2cap;
+mod l2cap_closes;
 mod le;
 pub mod le_bond_file;
 pub mod le_import;
@@ -84,7 +85,7 @@ pub use rfcomm::{
     RfcommEvent, RfcommOpened, RfcommReply, RfcommSink, is_voice_service, parse_uuid, uuid_str,
 };
 pub use sdp_services::{SdpRecord, ServicesError};
-use shared::{Shared, Wait};
+use shared::{CLOSING_SUSPEND, Shared, Wait};
 pub use stats::{
     EncodeTiming, EncodeTotals, LinkDetails, LinkMode, LinkRadio, LinkStats, LiveCodec, MaxGauge, RemoteFeatures,
     RemoteVersion, StreamTiming,
@@ -769,8 +770,11 @@ impl BtHost {
                         });
                         capture.reset_tracking();
                         let logger = capture.clone();
-                        stack
-                            .set_packet_logger(Some(Box::new(move |t, incoming, p| logger.log_packet(t, incoming, p))));
+                        let closes = shared.clone();
+                        stack.set_packet_logger(Some(Box::new(move |t, incoming, p| {
+                            closes.track_l2cap_closes(t, incoming, p);
+                            logger.log_packet(t, incoming, p)
+                        })));
                         let (sink, consumer, media_streaming) = media::queue(stats.clone(), remote);
                         let _ = remote_tx.send((remote, sink));
                         // A Broadcom adapter the patch of Broadcom's Windows
@@ -1775,17 +1779,33 @@ impl BtHost {
     /// AVRCP and HFP closes sent with the A2DP release are given
     /// [`PROFILE_CLOSE_WAIT`] to be confirmed first: Airoha-based Sony
     /// headphones stopped answering pages, also from phones, after the link
-    /// went down 20 ms after those closes (issue #602).
+    /// went down 20 ms after those closes (issue #602). The L2CAP channels
+    /// closed on the way (RFCOMM's goes after its last DLC) are confirmed
+    /// within the same time.
     pub fn drop_acl_link(&self, timeout: Duration) {
         if !self.hci_ready() {
             return;
         }
+        let started = Instant::now();
         let closing = self.shared.lock().profiles_closing;
         if closing != 0 {
-            let started = Instant::now();
             let done = self.shared.wait(PROFILE_CLOSE_WAIT, false, |s| s.profiles_closing == 0);
             tracing::debug!(
                 "drop ACL: profile closes 0x{closing:02X} {} after {} ms",
+                if done == Wait::Done { "confirmed" } else { "not confirmed" },
+                started.elapsed().as_millis()
+            );
+        }
+        // BTstack sends the channel closes that follow a confirmed one (the
+        // RFCOMM multiplexer's) in the same run loop pass: a job runs after
+        // them
+        let _ = self.call(Duration::from_secs(2), |_, _| ());
+        let open = self.shared.l2cap_closes_open();
+        if open != 0 {
+            let left = PROFILE_CLOSE_WAIT.saturating_sub(started.elapsed()).max(Duration::from_millis(200));
+            let done = self.shared.wait_l2cap_closes(left);
+            tracing::debug!(
+                "drop ACL: {open} L2CAP close(s) {} after {} ms",
                 if done == Wait::Done { "confirmed" } else { "not confirmed" },
                 started.elapsed().as_millis()
             );
@@ -2075,6 +2095,17 @@ impl BtHost {
 
     pub fn disconnect(&self) {
         self.stop_stream();
+        // The Suspend is answered before its channels close: they used to
+        // close 1 ms after it (issue #602)
+        if self.shared.lock().profiles_closing & CLOSING_SUSPEND != 0 {
+            let started = Instant::now();
+            let done = self.shared.wait(PROFILE_CLOSE_WAIT, false, |s| s.profiles_closing & CLOSING_SUSPEND == 0);
+            tracing::debug!(
+                "disconnect: suspend {} after {} ms",
+                if done == Wait::Done { "answered" } else { "not answered" },
+                started.elapsed().as_millis()
+            );
+        }
         tracing::info!("disconnecting A2DP");
         self.abort_pending_connection();
     }

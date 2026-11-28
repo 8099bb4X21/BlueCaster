@@ -1414,6 +1414,16 @@ LINK_CASES = {
         ('bluecaster.log', r'Disconnecting \(session 1.*AVRCP disconnected.*dropping the ACL link.*Connecting again', True),
         ('bluecaster.log', r'profile closes 0x\w+ not confirmed', False),
     ]),
+    # ...with HFP up: the Suspend is answered before the A2DP channels close,
+    # and the link goes down only after the sink answered the close of
+    # RFCOMM's L2CAP channel, which BTstack sends after the last DLC (#602).
+    # The sink answers at once: the order is checked, not the wait.
+    'disconnect-hfp': (['--hfp'], ['--duration', '12', '--sessions', '2'], [
+        ('bluecaster.log', r'Disconnecting \(session 1.*disconnect: suspend answered.*disconnecting A2DP'
+                           r'.*HFP: service level connection released.*shut-down multiplexer'
+                           r'.*rfcomm\.c\.\d+: channel closed cid.*dropping the ACL link.*Connecting again', True),
+        ('bluecaster.log', r'not confirmed|suspend not answered', False),
+    ]),
     'device-link': (['--turn-off-after', '4'], ['--duration', '16', '--wait-off'], [
         ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),
