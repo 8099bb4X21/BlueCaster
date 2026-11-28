@@ -153,6 +153,17 @@ Avec **Paramètres > Réduire dans la zone de notification** activé (par défau
 
 **Paramètres > Démarrer avec Windows** lance BlueCaster à l'ouverture de votre session. Avec **Démarrer dans la zone de notification** activé, il démarre en arrière-plan : seule l'icône de la zone de notification apparaît, et vous ouvrez la fenêtre depuis cette icône. S'il est désactivé (par défaut), la fenêtre principale s'ouvre. Le réglage est enregistré sous forme de la valeur `BlueCaster` sous `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, avec la donnée `"<folder>\bluecaster-core.exe"`, suivie de `--background` lorsque **Démarrer dans la zone de notification** est activé. Pour le désactiver à la main, supprimez cette valeur. L'installation de la v2 par-dessus la v1 active **Démarrer dans la zone de notification**, car la v1 démarrait toujours dans la zone de notification.
 
+## Dossier des paramètres {#settings-folder}
+
+BlueCaster enregistre ses paramètres, les appareils enregistrés, les associations et les journaux dans `%AppData%\BlueCaster` (**Paramètres > Ouvrir le dossier des paramètres**). Pour utiliser un autre dossier, par exemple un dossier partagé par plusieurs installations de Windows sur le même PC, définissez la variable d'environnement `BLUECASTER_CONFIG_DIR` sur ce dossier :
+
+1. Quittez BlueCaster (**Paramètres > Quitter BlueCaster**).
+2. Pour conserver vos paramètres actuels, copiez tout le contenu de `%AppData%\BlueCaster` dans le nouveau dossier.
+3. Ouvrez **Modifier les variables d'environnement pour votre compte** depuis le menu Démarrer. Ajoutez une variable nommée `BLUECASTER_CONFIG_DIR` avec le dossier comme valeur, par exemple `D:\BlueCaster`.
+4. Déconnectez-vous, reconnectez-vous, puis lancez BlueCaster.
+
+Les lettres de lecteur peuvent changer d'une installation à l'autre : dans chaque installation, saisissez le chemin tel que cette installation le voit. Les installations qui utilisent le même adaptateur Bluetooth partagent aussi les associations : un casque associé dans une installation se connecte dans les autres sans nouvelle association. N'exécutez pas BlueCaster dans deux installations avec le même dossier en même temps.
+
 ## Mode CLI
 
 `bluecaster-core.exe --cli` diffuse depuis une console, avec le même cœur que la fenêtre. Quittez d'abord BlueCaster (zone de notification > **Quitter**), car un seul programme à la fois peut utiliser l'adaptateur. La CLI ne lit pas les réglages des appareils enregistrés : vous passez tout en options.

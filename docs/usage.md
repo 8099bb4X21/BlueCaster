@@ -168,6 +168,17 @@ With **Settings > Minimize to System Tray** on (the default), minimizing or clos
 
 **Settings > Start with Windows** starts BlueCaster when you sign in. With **Start in the tray** on, it starts in the background: only the tray icon appears, and you open the window from it. With it off (the default), the main window opens. The setting is stored as the value `BlueCaster` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, with the data `"<folder>\bluecaster-core.exe"`, followed by `--background` when **Start in the tray** is on. To turn it off manually, delete that value. Installing v2 over v1 turns **Start in the tray** on, because v1 always started in the tray.
 
+## Settings Folder {#settings-folder}
+
+BlueCaster keeps its settings, saved devices, pairings and logs in `%AppData%\BlueCaster` (**Settings > Open Settings Folder**). To use a different folder, such as one shared by several Windows installations on the same PC, set the environment variable `BLUECASTER_CONFIG_DIR` to that folder:
+
+1. Quit BlueCaster (**Settings > Quit BlueCaster**).
+2. To keep your current settings, copy everything in `%AppData%\BlueCaster` to the new folder.
+3. Open **Edit environment variables for your account** from the Start menu. Add a variable named `BLUECASTER_CONFIG_DIR` and set its value to the folder, for example `D:\BlueCaster`.
+4. Sign out, sign back in, and start BlueCaster.
+
+Drive letters can differ between installations, so on each installation, enter the path as that installation sees it. Installations that use the same Bluetooth adapter also share pairings: headphones paired on one installation connect on the others without pairing again. Don't run BlueCaster on two installations with the same folder at the same time.
+
 ## CLI Mode
 
 `bluecaster-core.exe --cli` streams from a console, using the same core as the window. Quit BlueCaster first (tray > **Exit**), because only one program can use the adapter at a time. The CLI does not read the saved devices' settings; you pass everything as options.

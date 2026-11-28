@@ -152,6 +152,17 @@ BlueCaster 还会持续记录一些数据，这样即使问题只发生过一次
 
 **设置 > 随 Windows 启动**会在你登录时启动 BlueCaster。开启**在托盘中启动**时，BlueCaster 在后台启动：只显示托盘图标，你可以从托盘打开窗口。关闭此项时（默认），会打开主窗口。该设置保存在 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` 下名为 `BlueCaster` 的值中，数据为 `"<folder>\bluecaster-core.exe"`；开启**在托盘中启动**时，后面会加上 `--background`。如需手动关闭，删除该值即可。在 v1 上覆盖安装 v2 时，**在托盘中启动**会被开启，因为 v1 总是在托盘中启动。
 
+## 设置文件夹 {#settings-folder}
+
+BlueCaster 将设置、已保存的设备、配对信息和日志保存在 `%AppData%\BlueCaster` 中（**设置 > 打开设置文件夹**）。如需改用其他文件夹，例如同一台电脑上多个 Windows 系统共用的文件夹，请将环境变量 `BLUECASTER_CONFIG_DIR` 设为该文件夹：
+
+1. 退出 BlueCaster（**设置 > 退出 BlueCaster**）。
+2. 如需保留当前设置，请将 `%AppData%\BlueCaster` 中的所有内容复制到新文件夹。
+3. 从开始菜单打开**编辑账户的环境变量**。添加名为 `BLUECASTER_CONFIG_DIR` 的变量，并将值设为该文件夹，例如 `D:\BlueCaster`。
+4. 注销并重新登录，然后启动 BlueCaster。
+
+不同 Windows 系统中的驱动器号可能不同，因此请在每个系统中填写该系统看到的路径。使用同一个蓝牙适配器的系统也会共用配对信息：在一个系统中配对的耳机，在其他系统中无需重新配对即可连接。请勿在使用同一文件夹的两个系统中同时运行 BlueCaster。
+
 ## CLI 模式
 
 `bluecaster-core.exe --cli` 在控制台中串流，使用与窗口相同的核心。请先退出 BlueCaster（托盘 > **退出**），因为同一时间只能有一个程序使用适配器。CLI 不读取已保存设备的设置；所有设置都通过选项指定。
