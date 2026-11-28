@@ -16,7 +16,9 @@ kind: string,
  */
 name: string, 
 /**
- * Application capture: the application is not running; the stream
- * sends silence until it starts
+ * Nothing to capture for now: an application capture's application is
+ * not running (the stream sends silence until it starts), or another
+ * app holds the device exclusively and the device has no recording side
+ * to capture instead
  */
 waiting: boolean, };

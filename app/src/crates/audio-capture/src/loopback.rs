@@ -180,7 +180,12 @@ fn thread_main(
     let stream = match open_stream(&target, &options) {
         Ok(s) => s,
         Err(e) => {
-            tracing::warn!("audio capture: {e}");
+            // Held exclusively: the caller tries again every second
+            if e.in_exclusive_use() {
+                tracing::debug!("audio capture: {e}");
+            } else {
+                tracing::warn!("audio capture: {e}");
+            }
             let _ = ready.send(Err(e));
             return;
         }
@@ -286,6 +291,28 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
         plan.autoconvert,
         BUFFER_HNS / 10_000
     );
+    let events = StreamMode::EventsShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
+    let event = match client.initialize_client(&wave, &Direction::Capture, &events) {
+        Ok(()) => Some(client.set_get_eventhandle().map_err(|e| CaptureError::from_wasapi("SetEventHandle", e))?),
+        Err(e) => {
+            let e = CaptureError::from_wasapi("initializing the audio client", e);
+            // Another app holds the device exclusively: polling mode fails
+            // the same way
+            if e.in_exclusive_use() {
+                return Err(e);
+            }
+            // Some drivers do not support event-driven loopback (v1). A
+            // failed Initialize can leave the client unusable, so the
+            // polling attempt uses a fresh one.
+            tracing::warn!("audio capture: event-driven init failed ({e}), trying polling mode");
+            client = device.get_iaudioclient().map_err(|e| CaptureError::activation(&e))?;
+            let polling = StreamMode::PollingShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
+            client
+                .initialize_client(&wave, &Direction::Capture, &polling)
+                .map_err(|e| CaptureError::from_wasapi("initializing the audio client", e))?;
+            None
+        }
+    };
     tracing::info!(
         "audio capture: {} \u{201C}{name}\u{201D}: mix {} Hz {} ch {} bit, capturing {} Hz {:?}{}",
         if input { "recording from" } else { "loopback of" },
@@ -296,27 +323,6 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
         plan.format.sample_format,
         if plan.autoconvert { " (converted by Windows)" } else { "" }
     );
-
-    let events = StreamMode::EventsShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
-    let event = match client.initialize_client(&wave, &Direction::Capture, &events) {
-        Ok(()) => Some(client.set_get_eventhandle().map_err(|e| CaptureError::from_wasapi("SetEventHandle", e))?),
-        Err(e) => {
-            // Some drivers do not support event-driven loopback (v1). A
-            // failed Initialize can leave the client unusable, so the
-            // polling attempt uses a fresh one.
-            tracing::warn!("audio capture: event-driven init failed ({e}), trying polling mode");
-            tracing::debug!(
-                "audio capture: event-driven Initialize: {}",
-                CaptureError::from_wasapi("IAudioClient::Initialize", e)
-            );
-            client = device.get_iaudioclient().map_err(|e| CaptureError::activation(&e))?;
-            let polling = StreamMode::PollingShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
-            client
-                .initialize_client(&wave, &Direction::Capture, &polling)
-                .map_err(|e| CaptureError::from_wasapi("initializing the audio client", e))?;
-            None
-        }
-    };
     let device_period = client.get_device_period();
     tracing::debug!("audio capture: device period (default, min) in 100 ns: {device_period:?}");
     let period = device_period
