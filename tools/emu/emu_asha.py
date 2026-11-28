@@ -62,7 +62,6 @@ HI_SYNC_ID = bytes.fromhex('a2d0000000000001')   # manufacturer ID (2) + set ID 
 SDU_BYTES = 161                                  # sequence counter + 160 bytes of G.722 (20 ms)
 INTERVAL_20_MS = 16                              # 1.25 ms units
 CONNECTION_FAILED_TO_BE_ESTABLISHED = 0x3E
-DROP_AFTER_S = 0.02                              # a dropped link goes down this long after it came up
 
 LAYOUTS = {'pair': ['left', 'right'], 'left': ['left'], 'right': ['right']}
 
@@ -123,14 +122,12 @@ class Aid:
             self.drop_first -= 1
         shown = f'{interval[0]}-{interval[1]}' if interval else 'unknown'
         say(self.side, f'link dropped interval={shown}')
-
-        async def drop():
-            # Before the pairing is done, as on air (the real one went down
-            # mid-pairing), and not at once: Bumble's controller fails a
-            # command for a link already gone
-            await asyncio.sleep(DROP_AFTER_S)
-            await connection.disconnect(reason=CONNECTION_FAILED_TO_BE_ESTABLISHED)
-        asyncio.get_running_loop().create_task(drop())
+        # Once pairing starts, as on air (the real one went down
+        # mid-pairing): not at once, where Bumble's controller fails a
+        # command for a link already gone, and not after a timer, which a
+        # fast set-up outruns
+        connection.once(connection.EVENT_PAIRING_START, lambda: asyncio.get_running_loop().create_task(
+            connection.disconnect(reason=CONNECTION_FAILED_TO_BE_ESTABLISHED)))
 
     def on_started(self):
         service = self.service
