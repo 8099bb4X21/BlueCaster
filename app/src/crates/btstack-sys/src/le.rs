@@ -251,6 +251,13 @@ impl Stack {
         unsafe { ffi::bluecaster_gap_connection_scan(interval, window) }
     }
 
+    /// The connection interval range of the next connection attempt (1.25
+    /// ms units)
+    pub fn le_connection_interval_range(&self, min: u16, max: u16) {
+        // SAFETY: on the BTstack thread.
+        unsafe { ffi::bluecaster_gap_connection_interval(min, max) }
+    }
+
     /// The controller has LE (false while LE is hidden, and before HCI
     /// init read its features)
     pub fn le_supported(&self) -> bool {
