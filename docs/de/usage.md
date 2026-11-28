@@ -153,6 +153,17 @@ Ist **Einstellungen > In den Infobereich minimieren** eingeschaltet (Standard), 
 
 **Einstellungen > Mit Windows starten** startet BlueCaster bei der Anmeldung. Ist **Im Infobereich starten** eingeschaltet, startet es im Hintergrund: Nur das Symbol im Infobereich erscheint, und Sie öffnen das Fenster darüber. Ist die Option aus (Standard), öffnet sich das Hauptfenster. Gespeichert wird die Einstellung als Wert `BlueCaster` unter `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` mit den Daten `"<folder>\bluecaster-core.exe"`, gefolgt von `--background`, wenn **Im Infobereich starten** eingeschaltet ist. Um die Funktion von Hand auszuschalten, löschen Sie diesen Wert. Wird v2 über v1 installiert, wird **Im Infobereich starten** eingeschaltet, da v1 immer im Infobereich startete.
 
+## Einstellungsordner {#settings-folder}
+
+BlueCaster speichert seine Einstellungen, gespeicherten Geräte, Kopplungen und Protokolle in `%AppData%\BlueCaster` (**Einstellungen > Einstellungsordner öffnen**). Um einen anderen Ordner zu verwenden, etwa einen, den mehrere Windows-Installationen auf demselben PC gemeinsam nutzen, setzen Sie die Umgebungsvariable `BLUECASTER_CONFIG_DIR` auf diesen Ordner:
+
+1. Beenden Sie BlueCaster (**Einstellungen > BlueCaster beenden**).
+2. Um Ihre aktuellen Einstellungen zu behalten, kopieren Sie den gesamten Inhalt von `%AppData%\BlueCaster` in den neuen Ordner.
+3. Öffnen Sie über das Startmenü **Umgebungsvariablen für dieses Konto bearbeiten**. Fügen Sie eine Variable namens `BLUECASTER_CONFIG_DIR` hinzu, und geben Sie als Wert den Ordner ein, zum Beispiel `D:\BlueCaster`.
+4. Melden Sie sich ab und wieder an, und starten Sie BlueCaster.
+
+Laufwerksbuchstaben können sich zwischen Installationen unterscheiden. Geben Sie deshalb in jeder Installation den Pfad so ein, wie diese Installation ihn sieht. Installationen mit demselben Bluetooth-Adapter teilen auch die Kopplungen: Kopfhörer, die in einer Installation gekoppelt wurden, verbinden sich in den anderen ohne erneute Kopplung. Führen Sie BlueCaster nicht gleichzeitig in zwei Installationen mit demselben Ordner aus.
+
 ## CLI-Modus
 
 `bluecaster-core.exe --cli` streamt aus einer Konsole und nutzt denselben Kern wie das Fenster. Beenden Sie BlueCaster vorher (Infobereich > **Beenden**), denn nur ein Programm kann den Adapter gleichzeitig verwenden. Die CLI liest die Einstellungen der gespeicherten Geräte nicht; Sie übergeben alles als Optionen.
@@ -303,6 +314,8 @@ Mit einem virtuellen Gerät oder einem Soundgerät macht **Bei Verbindung als Wi
 - Wird BlueCaster unerwartet beendet, wird das Standardgerät nicht zurückgestellt. Ändern Sie es dann in den Soundeinstellungen von Windows.
 
 Unter **Soundgeräte** zeigt die Liste **Ausgabequelle** jedes Ausgabegerät von Windows einmal (das 16-Kanal-Kabel von VB-CABLE nur mit **Entwickler > App-Einstellungen > Alle Audiogeräte in den Quelllisten anzeigen**). BlueCaster nimmt auf, was das gewählte Gerät wiedergibt, und macht es wie ein virtuelles Gerät während des Streamings zur Windows-Standardausgabe (siehe **Bei Verbindung als Windows-Standardausgabe festlegen** oben). So kann ein freier Ausgang, etwa der HDMI-Ton eines Monitors, ein virtuelles Kabel ersetzen; **Windows-Lautstärke-Sync** synchronisiert die Lautstärke dieses Geräts. Fehlt das Gerät beim Verbinden (ausgesteckt oder deaktiviert), sendet BlueCaster stattdessen **Windows-Standard**, und der Verbindungsstatus weist darauf hin; **Audiogeräte** zeigt das Gerät als nicht verbunden.
+
+**Exklusiver Modus**: Eine Anwendung, die im exklusiven Modus wiedergibt (oft „WASAPI Exclusive“ genannt), schickt ihren Ton am Windows-Mixer vorbei direkt an das Gerät. BlueCaster kann diesen Ton deshalb nicht vom Gerät aufnehmen. Bei einem virtuellen Kabel nimmt BlueCaster stattdessen die Aufnahmeseite des Kabels auf (*CABLE Output*), die den Ton der Anwendung weiterhin empfängt. Sobald die Anwendung das Kabel freigibt, nimmt BlueCaster wieder direkt vom Kabel auf. Die meisten Soundgeräte haben keine solche Aufnahmeseite: Solange die Anwendung das Gerät belegt, kommt bei den Kopfhörern kein Ton an, und Start zeigt bei den Kopfhörern an, dass eine andere Anwendung die alleinige Kontrolle über das Gerät hat. Um das zu vermeiden, öffnen Sie **Systemsteuerung > Sound**, wählen Sie auf der Registerkarte **Wiedergabe** das Gerät aus und klicken Sie auf **Eigenschaften**. Deaktivieren Sie dann auf der Registerkarte **Erweitert** die Option **Anwendungen haben alleinige Kontrolle über dieses Gerät**. Sie können die Anwendung auch in ihren Audioeinstellungen auf den freigegebenen Modus umstellen.
 
 ### Modus Anwendung {#application-mode}
 
@@ -509,14 +522,14 @@ Die **Max. Mediapaketgröße** jedes Geräts (Seite **Entwickler**, ein Feld pro
 
 ## Den Medienstream prüfen (bluecaster_decode) {#verify-stream}
 
-Die meisten Kopfhörer können nicht anzeigen, welcher Codec verwendet wird. **Diagnose > HCI-Aufzeichnung starten** / **HCI-Aufzeichnung beenden** zeichnet ein HCI-Paketprotokoll auf (`logs\hci\hci_<date>_<time>.pklg` im Einstellungsordner), mit der Codec-Aushandlung und jedem gesendeten Medienpaket. Bei LDAC mit 990 kbps wächst es um etwa 0,5 GB pro Stunde; zeichnen Sie daher nur so lange auf wie nötig. Im CLI-Modus zeichnet `--hci-capture <file.pklg>` den gesamten Lauf auf.
+Die meisten Kopfhörer können nicht anzeigen, welcher Codec verwendet wird. **Diagnose > HCI-Aufzeichnung starten** / **HCI-Aufzeichnung beenden** zeichnet ein HCI-Paketprotokoll auf (`hci_<date>_<time>.pklg` direkt im Einstellungsordner), mit der Codec-Aushandlung und jedem gesendeten Medienpaket. Bei LDAC mit 990 kbps wächst es um etwa 0,5 GB pro Stunde; zeichnen Sie daher nur so lange auf wie nötig. Im CLI-Modus zeichnet `--hci-capture <file.pklg>` den gesamten Lauf auf.
 
 Sie können eine Aufzeichnung vor dem Verbinden oder während des Streamings starten. Starten Sie sie während einer Verbindung, schreibt BlueCaster zuerst die gemerkten Pakete des Verbindungsaufbaus (L2CAP-Kanalaufbau und AVDTP-Signalisierung, einschließlich der Codec-Aushandlung). So lässt sich die Datei trotzdem auswerten. Die Diagnose zeigt den Dateipfad während der Aufzeichnung und nach dem Beenden.
 
 Öffnen Sie die Aufzeichnung in Wireshark oder prüfen Sie sie mit dem Entwicklerwerkzeug `bluecaster_decode` (aus dem Quellcode gebaut, siehe [Bauen](building)):
 
 ```
-bluecaster_decode "%APPDATA%\BlueCaster\logs\hci\hci_20260925_120000.pklg" -o C:\temp\check
+bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\check
 ```
 
 Das Werkzeug verfolgt die AVDTP-Signalisierung (SET_CONFIGURATION / RECONFIGURE und ob die Kopfhörer sie akzeptiert haben), extrahiert die von BlueCaster gesendeten Medienpakete und prüft sie gegen die ausgehandelte Konfiguration:
@@ -569,7 +582,7 @@ Solange Kombiniert aktiv ist, sucht BlueCaster alle 2 Minuten nach WLAN-Netzen. 
 
 Was Sie hören, hinkt dem PC um die Summe mehrerer Verzögerungen hinterher. Auf dem PC: die 10-ms-Periode der Audio-Engine, die 10-ms-Durchläufe des Encoders, die Frames des Codecs selbst (die 1024 Samples von AAC sind 21 ms, LDAC-Pakete etwa 5 ms) und die Sendewarteschlange, die bei guter Verbindung fast leer bleibt (**Diagnose > Verbindungsqualität** zeigt sie). Der größte Teil entsteht im Audiogerät: Es puffert den Stream vor der Wiedergabe, um Funklücken zu überbrücken, und puffert bei den Bitraten von LDAC und LHDC V5 noch mehr. Dieser Teil ist gleich, egal was das Audio sendet, auch bei einem Smartphone.
 
-Unterstützt ein Gerät Delay Reporting, teilt es BlueCaster seine Verzögerung mit, sobald der Stream eingerichtet ist, und erneut bei jeder Änderung. **Diagnose > Verbindungsqualität** zeigt sie als **Gerätelatenz (gemeldet)** (und **Diagnose kopieren** enthält sie). Ein Gerät ohne Delay Reporting zeigt einen Strich. Android nutzt dieselbe Meldung, um das Video zu verzögern, damit es synchron zum Ton bleibt. Windows hat keinen solchen Mechanismus, daher zeigt ein Videoplayer das Bild um diese Verzögerung vor dem Ton. Die meisten Player können Ton oder Bild um einen festen Betrag verzögern (eine Einstellung für Audio-Offset oder Audioverzögerung): Stellen Sie dort die gemeldete Verzögerung ein oder probieren Sie Werte, bis die Lippensynchronität stimmt. Bei Spielen hilft das nicht, aber eine niedrigere Bitrate (LDAC Mittel oder Niedrig, ein Codec mit kleineren Frames, aptX Adaptive LL, aptX LL) lässt manche Geräte weniger puffern.
+Unterstützt ein Gerät Delay Reporting, teilt es BlueCaster seine Verzögerung mit, sobald der Stream eingerichtet ist, und erneut bei jeder Änderung. **Diagnose > Verbindungsqualität** zeigt sie als **Gerätelatenz (gemeldet)** (und **Diagnose kopieren** enthält sie). Ein Gerät ohne Delay Reporting zeigt einen Strich. Android nutzt dieselbe Meldung, um das Video zu verzögern, damit es synchron zum Ton bleibt. Das integrierte Bluetooth-Audio von Windows macht das genauso. Mit BlueCaster geben Apps den Ton jedoch an ein virtuelles Kabel oder ein anderes Ausgabegerät aus, das die Verzögerung des Kopfhörers nicht kennt. Daher zeigt ein Videoplayer das Bild um diese Verzögerung vor dem Ton. Die meisten Player können Ton oder Bild um einen festen Betrag verzögern (eine Einstellung für Audio-Offset oder Audioverzögerung): Stellen Sie dort die gemeldete Verzögerung ein oder probieren Sie Werte, bis die Lippensynchronität stimmt. Bei Spielen hilft das nicht, aber eine niedrigere Bitrate (LDAC Mittel oder Niedrig, ein Codec mit kleineren Frames, aptX Adaptive LL, aptX LL) lässt manche Geräte weniger puffern.
 
 Das **Limit der Sendewarteschlange** im Entwicklermodus (**Entwickler > Codec-Einstellungen**) begrenzt, wie lange ein Paket warten darf, bevor es verworfen wird. Es fügt selbst keine Verzögerung hinzu, und bei guter Verbindung kommt kein Paket auch nur in seine Nähe. Es zählt nur, wenn der Funk stockt: Dann tauscht ein kürzeres Limit eine Lücke im Ton gegen weniger Verzögerung danach.
 

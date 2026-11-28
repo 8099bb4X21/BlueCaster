@@ -10,9 +10,13 @@ hearing aid beside an A2DP stream of asha.rs):
                 mixed, its volume set once it streams
   asha-bimodal  emu_sink.py --asha right: an A2DP sink (SBC) and a right
                 hearing aid beside it, delayed 40 ms
+  asha-retry    emu_asha.py --layout left --drop-first 1: the first link
+                fails to be established (0x3E); BlueCaster connects again
 
 Checked from both logs and the G.722 each hearing aid wrote (decoded with
 g722.py):
+  - each link started at the 20 ms connection interval (emu_asha.py drops
+    one that does not, as some real hearing aids do)
   - the 2M PHY and the 20 ms connection interval was asked for, with a connection event
     length, and each hearing aid was told about it before its start
   - each hearing aid was started with G.722, the audio type Android sends
@@ -49,6 +53,8 @@ CASES = {
     'asha-bimodal': ('emu_sink.py', ['--asha', 'right'],
                      ['-d', SINK, '-c', 'sbc', '--asha', RIGHT, '--asha-delay', '40', '--asha-volume', str(VOLUME)],
                      {'right': ([1500], [1000])}),
+    'asha-retry': ('emu_asha.py', ['--layout', 'left', '--drop-first', '1'], ['--asha', LEFT],
+                   {'left': ([1000, 1500], [])}),
 }
 
 
@@ -142,6 +148,12 @@ def run_case(rt, args, case, port):
         failures.append('no "ASHA: ... sent" line (see bluecaster.log)')
     elif any(int(dropped) for _, dropped in final):
         failures.append(f'BlueCaster dropped SDUs: {final}')
+    dropped = re.findall(r'^asha: (\w+) link dropped interval=(\S+)$', emu_text, re.M)
+    expected_drops = len(sides) if '--drop-first' in emu_args else 0
+    if any(interval != '16-16' for _, interval in dropped) or len(dropped) != expected_drops:
+        failures.append(f'links dropped by the hearing aids: {dropped}, expected {expected_drops} at 16-16')
+    if expected_drops and 'the link failed to be established, connecting again (1 of 2)' not in text:
+        failures.append('BlueCaster did not connect again after the dropped link')
     updates = len(re.findall(r'le connection update interval=16 latency=10 timeout=100 ce=12', emu_text))
     if updates < len(sides):
         failures.append(f'{updates} request(s) for the 20 ms connection interval, expected {len(sides)}')

@@ -543,7 +543,8 @@ unten genannten Ordner):
 | `adapters\driver\<instance id>.json` | Der vorherige Treiber jedes Adapters, dem WinUSB zugewiesen wurde |
 | `firmware\` | Firmware-Dateien (`*.bin`, `*.hcd`, `ibt-*`; die von Intel auch in `firmware\intel\`, wie in linux-firmware). Dateien, die frühere Versionen direkt im Einstellungsordner abgelegt haben, werden hierher verschoben |
 | `logs\<YYYY-MM-DD>\core.log`, `ui.log`, `driver.log` | Die Protokolle des Kerns, des Fensters und des Treiberhelfers, ein Ordner pro Tag (UTC); nicht maskiert |
-| `logs\hci\*.pklg` | HCI-Mitschnitte: die des Flugschreibers, die beim Fehlschlagen eines Streams oder beim Abbruch einer Verbindung geschrieben werden (die neuesten 10), und die, die Sie selbst starten (`hci_<date>_<time>.pklg`) |
+| `hci_<date>_<time>.pklg` | HCI-Mitschnitte, die Sie selbst starten (Diagnose). Sie enthalten die Kopplungsschlüssel und kommen deshalb nicht in Diagnosepakete |
+| `logs\hci\*.pklg` | HCI-Mitschnitte: die des Flugschreibers, die beim Fehlschlagen eines Streams oder beim Abbruch einer Verbindung geschrieben werden (die neuesten 10) |
 | `logs\probe\` | Berichte der Chip-Abfrage und der Chip-Skripte (die neuesten 10) |
 | `logs\crash\` | Absturzberichte: ein Minidump (`*.dmp`) und eine Textdatei pro Absturz (die neuesten 5 pro Programm) |
 | `logs\bundles\*.zip` | Diagnosepakete (die neuesten 3) |

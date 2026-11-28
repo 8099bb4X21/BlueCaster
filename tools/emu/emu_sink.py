@@ -248,6 +248,23 @@ class EmuController(Controller):
             self.inquiry_task = None
         return hci.HCI_StatusReturnParameters(hci.HCI_ErrorCode.SUCCESS)
 
+    # The connection interval range of the last LE connection attempt (1.25
+    # ms units): a hearing aid of emu_asha.py drops a link that does not
+    # start at 20 ms
+    le_connect_interval = None
+
+    def on_hci_le_create_connection_command(self, command):
+        self.le_connect_interval = (command.connection_interval_min, command.connection_interval_max)
+        print(f'le create connection interval={command.connection_interval_min}-'
+              f'{command.connection_interval_max}', flush=True)
+        return super().on_hci_le_create_connection_command(command)
+
+    def on_hci_le_extended_create_connection_command(self, command):
+        self.le_connect_interval = (command.connection_interval_mins[0], command.connection_interval_maxs[0])
+        print(f'le create connection interval={self.le_connect_interval[0]}-{self.le_connect_interval[1]}',
+              flush=True)
+        return super().on_hci_le_extended_create_connection_command(command)
+
     def on_hci_le_connection_update_command(self, command):
         # Taken as asked (Bumble's controller has no such command): the host
         # gets LE Connection Update Complete with its own values. ASHA asks
@@ -712,7 +729,9 @@ class AirPodsEarbuds:
     PSM = 0x1001
     # Model number, listening modes (1 off, 2 noise cancellation,
     # 3 transparency, 4 adaptive)
-    MODELS = {'pro2': ('A3048', (1, 2, 3, 4)), 'pro': ('A2084', (1, 2, 3)), 'plain': ('A0000', ())}
+    # A0000 and A0001 are in no table: a model released later
+    MODELS = {'pro2': ('A3048', (1, 2, 3, 4)), 'pro': ('A2084', (1, 2, 3)), 'plain': ('A0000', ()),
+              'new': ('A0001', (1, 2, 3))}
 
     def __init__(self, device, model, opens, silent_connect, adaptive_refused):
         self.model, self.modes = self.MODELS[model]
@@ -1176,7 +1195,7 @@ async def main(args):
         # A hearing aid beside the A2DP sink (bimodal): its lines start
         # with 'asha:' (emu_asha.py)
         import emu_asha
-        await emu_asha.start_aids(link, [args.asha], args.asha_out)
+        await emu_asha.start_aids(link, [args.asha], args.asha_out, central=bluecaster_controller)
     print(f'READY 127.0.0.1:{args.port} sink={SINK_ADDRESS}', flush=True)
     await asyncio.get_running_loop().create_future()
 

@@ -152,6 +152,17 @@ Con **Configuración** > **Minimizar en la bandeja del sistema** activado (el va
 
 **Configuración** > **Iniciar con Windows** inicia BlueCaster al iniciar sesión. Con **Iniciar en la bandeja** activado, se inicia en segundo plano: solo aparece el icono de la bandeja, desde el que puede abrir la ventana. Si está desactivado (el valor predeterminado), se abre la ventana principal. El ajuste se guarda como el valor `BlueCaster` en `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, con los datos `"<folder>\bluecaster-core.exe"`, seguidos de `--background` si **Iniciar en la bandeja** está activado. Para desactivarlo manualmente, elimine ese valor. Al instalar la v2 sobre la v1 se activa **Iniciar en la bandeja**, porque la v1 siempre se iniciaba en la bandeja.
 
+## Carpeta de configuración {#settings-folder}
+
+BlueCaster guarda su configuración, los dispositivos guardados, los emparejamientos y los registros en `%AppData%\BlueCaster` (**Configuración > Abrir la carpeta de configuración**). Para usar otra carpeta, por ejemplo una que comparten varias instalaciones de Windows en el mismo equipo, establezca la variable de entorno `BLUECASTER_CONFIG_DIR` en esa carpeta:
+
+1. Salga de BlueCaster (**Configuración > Salir de BlueCaster**).
+2. Para conservar su configuración actual, copie todo el contenido de `%AppData%\BlueCaster` en la nueva carpeta.
+3. Abra **Editar las variables de entorno de esta cuenta** desde el menú Inicio. Agregue una variable llamada `BLUECASTER_CONFIG_DIR` y escriba la carpeta como valor, por ejemplo `D:\BlueCaster`.
+4. Cierre la sesión, vuelva a iniciarla e inicie BlueCaster.
+
+Las letras de unidad pueden variar entre instalaciones, así que en cada instalación escriba la ruta tal como la ve esa instalación. Las instalaciones que usan el mismo adaptador Bluetooth también comparten los emparejamientos: unos auriculares emparejados en una instalación se conectan en las demás sin volver a emparejarlos. No ejecute BlueCaster en dos instalaciones con la misma carpeta a la vez.
+
 ## Modo CLI
 
 `bluecaster-core.exe --cli` transmite desde una consola con el mismo núcleo que la ventana. Cierre antes BlueCaster (bandeja > **Salir**), porque solo un programa a la vez puede usar el adaptador. La CLI no lee los ajustes de los dispositivos guardados; todo se indica mediante opciones.
@@ -302,6 +313,8 @@ Con un dispositivo virtual o un dispositivo de sonido, **Usar como salida predet
 - Si BlueCaster se cierra inesperadamente, el dispositivo predeterminado no se restaura. Cámbielo en la configuración de Sonido de Windows.
 
 En **Dispositivos de sonido**, la lista **Origen de salida** muestra cada dispositivo de salida de Windows una sola vez (el cable de 16 canales de VB-CABLE solo aparece con **Mostrar todos los dispositivos de audio en las listas de fuentes**, en **Desarrollador** > **Ajustes de la app**). BlueCaster graba lo que reproduce el dispositivo elegido y, como con un dispositivo virtual, lo convierte en la salida predeterminada de Windows durante la transmisión (consulte **Usar como salida predeterminada de Windows mientras hay conexión** más arriba). Así, una salida que no usa, como el audio HDMI de un monitor, puede sustituir a un cable virtual; **Sincronizar volumen de Windows** sincroniza el volumen de ese dispositivo. Si el dispositivo no está disponible al conectar (desenchufado o deshabilitado), BlueCaster envía **Predeterminado de Windows** en su lugar, y el estado de la conexión lo indica; **Dispositivos de audio** muestra el dispositivo como no conectado.
+
+**Modo exclusivo**: una aplicación que reproduce en modo exclusivo (a menudo llamado «WASAPI Exclusive») envía su audio directamente al dispositivo, sin pasar por el mezclador de Windows, así que BlueCaster no puede grabar ese audio desde el dispositivo. Con un cable virtual, BlueCaster graba en su lugar el lado de grabación del cable (*CABLE Output*), que sigue recibiendo el audio de la aplicación. Cuando la aplicación libera el cable, BlueCaster vuelve a grabar directamente del cable. La mayoría de los dispositivos de sonido no tienen ese lado de grabación: mientras la aplicación ocupa el dispositivo, los auriculares no reciben audio, e Inicio avisa bajo los auriculares de que otra aplicación tiene el control exclusivo del dispositivo. Para evitarlo, abra **Panel de control > Sonido**, seleccione el dispositivo en la pestaña **Reproducción** y haga clic en **Propiedades**. Luego, en la pestaña **Opciones avanzadas**, desactive **Permitir que las aplicaciones tomen el control exclusivo de este dispositivo**. También puede cambiar la aplicación al modo compartido en su configuración de audio.
 
 ### Modo Aplicación {#application-mode}
 
@@ -508,14 +521,14 @@ El **Tamaño máx. de paquete multimedia** de cada dispositivo (pantalla **Desar
 
 ## Verificar el flujo multimedia (bluecaster_decode) {#verify-stream}
 
-La mayoría de los auriculares no pueden mostrar qué códec está en uso. **Diagnóstico** > **Iniciar captura HCI** / **Detener captura HCI** graba un registro de paquetes HCI (`logs\hci\hci_<date>_<time>.pklg` en la carpeta de configuración) con la negociación del códec y todos los paquetes multimedia enviados. Con LDAC a 990 kbps crece unos 0,5 GB por hora, así que capture solo el tiempo que necesite. En el modo CLI, `--hci-capture <file.pklg>` graba toda la ejecución.
+La mayoría de los auriculares no pueden mostrar qué códec está en uso. **Diagnóstico** > **Iniciar captura HCI** / **Detener captura HCI** graba un registro de paquetes HCI (`hci_<date>_<time>.pklg` en la raíz de la carpeta de configuración) con la negociación del códec y todos los paquetes multimedia enviados. Con LDAC a 990 kbps crece unos 0,5 GB por hora, así que capture solo el tiempo que necesite. En el modo CLI, `--hci-capture <file.pklg>` graba toda la ejecución.
 
 Puede iniciar una captura antes de conectar o durante la transmisión. Si la inicia durante una conexión, BlueCaster escribe primero los paquetes de establecimiento de la conexión que tiene guardados (establecimiento del canal L2CAP y señalización AVDTP, incluida la negociación del códec), para que el archivo se pueda analizar igualmente. Diagnóstico muestra la ruta del archivo mientras graba y después de detener la captura.
 
 Abra la captura en Wireshark o compruébela con la herramienta para desarrolladores `bluecaster_decode` (se compila desde el código fuente; consulte [Compilación](building)):
 
 ```
-bluecaster_decode "%APPDATA%\BlueCaster\logs\hci\hci_20260925_120000.pklg" -o C:\temp\check
+bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\check
 ```
 
 La herramienta sigue la señalización AVDTP (SET_CONFIGURATION / RECONFIGURE y si los auriculares la aceptaron), extrae los paquetes multimedia que envió BlueCaster y los compara con la configuración negociada:
@@ -568,7 +581,7 @@ Mientras Combinado está activo, BlueCaster busca redes Wi-Fi cada 2 minutos, lo
 
 El sonido que oye va por detrás del PC según la suma de varios retardos. En el PC: el período de 10 ms del motor de audio, las rondas de 10 ms del codificador, las tramas propias del códec (las 1024 muestras de AAC son 21 ms; los paquetes de LDAC, unos 5 ms) y la cola de envío, que se mantiene casi vacía con un buen enlace (**Diagnóstico** > **Calidad del enlace** la muestra). La mayor parte del retardo está en el dispositivo de audio: almacena el flujo en un búfer antes de reproducirlo, para superar los cortes de radio, y almacena más con las tasas de bits de LDAC y LHDC V5. Esa parte es la misma sea cual sea el emisor del audio, incluido un teléfono.
 
-Si un dispositivo admite Delay Reporting, comunica su retardo a BlueCaster una vez establecido el flujo y de nuevo cada vez que cambia. **Diagnóstico** > **Calidad del enlace** lo muestra como **Retardo del dispositivo (informado)** (y **Copiar diagnóstico** lo incluye). Un dispositivo sin Delay Reporting muestra un guion. Android usa ese mismo informe para retrasar el vídeo y mantenerlo sincronizado con el sonido. Windows no tiene ningún mecanismo así, por lo que un reproductor de vídeo muestra la imagen adelantada respecto al sonido en ese retardo. La mayoría de los reproductores pueden retrasar el audio o el vídeo una cantidad fija (un ajuste de desfase o retardo de audio): ajústelo al retardo informado, o pruebe valores hasta que la sincronización labial sea correcta. Con los juegos no se puede corregir así, pero una tasa de bits más baja (LDAC Media o Baja, un códec con tramas más pequeñas, aptX Adaptive LL, aptX LL) permite que algunos dispositivos almacenen menos.
+Si un dispositivo admite Delay Reporting, comunica su retardo a BlueCaster una vez establecido el flujo y de nuevo cada vez que cambia. **Diagnóstico** > **Calidad del enlace** lo muestra como **Retardo del dispositivo (informado)** (y **Copiar diagnóstico** lo incluye). Un dispositivo sin Delay Reporting muestra un guion. Android usa ese mismo informe para retrasar el vídeo y mantenerlo sincronizado con el sonido. El audio Bluetooth propio de Windows hace lo mismo. Con BlueCaster, en cambio, las aplicaciones reproducen el sonido en un cable virtual u otro dispositivo de salida, que no conoce el retardo de los auriculares, por lo que un reproductor de vídeo muestra la imagen adelantada respecto al sonido en ese retardo. La mayoría de los reproductores pueden retrasar el audio o el vídeo una cantidad fija (un ajuste de desfase o retardo de audio): ajústelo al retardo informado, o pruebe valores hasta que la sincronización labial sea correcta. Con los juegos no se puede corregir así, pero una tasa de bits más baja (LDAC Media o Baja, un códec con tramas más pequeñas, aptX Adaptive LL, aptX LL) permite que algunos dispositivos almacenen menos.
 
 El **Límite de la cola de envío** del modo de desarrollador (**Desarrollador** > **Ajustes de códec**) limita cuánto tiempo puede esperar un paquete antes de descartarse. No añade retardo por sí mismo, y con un buen enlace ningún paquete se acerca a ese límite. Solo importa cuando la radio se detiene: entonces, un límite más corto cambia un corte en el sonido por menos retardo después.
 

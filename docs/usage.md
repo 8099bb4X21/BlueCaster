@@ -168,6 +168,17 @@ With **Settings > Minimize to System Tray** on (the default), minimizing or clos
 
 **Settings > Start with Windows** starts BlueCaster when you sign in. With **Start in the tray** on, it starts in the background: only the tray icon appears, and you open the window from it. With it off (the default), the main window opens. The setting is stored as the value `BlueCaster` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, with the data `"<folder>\bluecaster-core.exe"`, followed by `--background` when **Start in the tray** is on. To turn it off manually, delete that value. Installing v2 over v1 turns **Start in the tray** on, because v1 always started in the tray.
 
+## Settings Folder {#settings-folder}
+
+BlueCaster keeps its settings, saved devices, pairings and logs in `%AppData%\BlueCaster` (**Settings > Open Settings Folder**). To use a different folder, such as one shared by several Windows installations on the same PC, set the environment variable `BLUECASTER_CONFIG_DIR` to that folder:
+
+1. Quit BlueCaster (**Settings > Quit BlueCaster**).
+2. To keep your current settings, copy everything in `%AppData%\BlueCaster` to the new folder.
+3. Open **Edit environment variables for your account** from the Start menu. Add a variable named `BLUECASTER_CONFIG_DIR` and set its value to the folder, for example `D:\BlueCaster`.
+4. Sign out, sign back in, and start BlueCaster.
+
+Drive letters can differ between installations, so on each installation, enter the path as that installation sees it. Installations that use the same Bluetooth adapter also share pairings: headphones paired on one installation connect on the others without pairing again. Don't run BlueCaster on two installations with the same folder at the same time.
+
 ## CLI Mode
 
 `bluecaster-core.exe --cli` streams from a console, using the same core as the window. Quit BlueCaster first (tray > **Exit**), because only one program can use the adapter at a time. The CLI does not read the saved devices' settings; you pass everything as options.
@@ -318,6 +329,8 @@ With a virtual device or a sound device, **Set as Windows default output while c
 - If BlueCaster exits unexpectedly, the default device is not switched back. Change it in Windows Sound settings.
 
 Under **Sound Devices**, the **Output Source** list shows each Windows output device once (VB-CABLE's 16-channel cable only with **Developer > App settings > Show every audio device in the source lists**). BlueCaster records what the chosen device plays and, as with a virtual device, makes it the Windows default output while streaming (see **Set as Windows default output while connected** above). This way a spare output, such as a monitor's HDMI audio, can stand in for a virtual cable; **Windows Volume Sync** syncs that device's volume. If the device is missing when connecting (unplugged or disabled), BlueCaster sends **Windows default** instead and the connection status says so; **Audio Devices** shows the device as not connected.
+
+**Exclusive mode**: an app that plays in exclusive mode (often called "WASAPI Exclusive") sends its audio straight to the device and bypasses the Windows mixer, so BlueCaster cannot record that audio from the device. With a virtual cable, BlueCaster records the cable's recording side (*CABLE Output*) instead, which still receives the app's audio. Once the app releases the cable, BlueCaster switches back to the cable automatically. Most sound devices have no such recording side: the headphones get no audio while the app holds the device, and Home shows under the headphones that another app has exclusive control of the device. To avoid this, open **Control Panel > Sound**, select the device on the **Playback** tab, click **Properties**, and on the **Advanced** tab clear **Allow applications to take exclusive control of this device**. You can also switch the app to shared mode in its audio settings.
 
 ### Application mode {#application-mode}
 
@@ -524,14 +537,14 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 ## Verifying the Media Stream (bluecaster_decode) {#verify-stream}
 
-Most headphones cannot show which codec is in use. **Diagnostics > Start HCI Capture** / **Stop HCI Capture** records an HCI packet log (`logs\hci\hci_<date>_<time>.pklg` in the config folder) with the codec negotiation and every media packet sent. At LDAC 990 kbps it grows by roughly 0.5 GB per hour, so capture only as long as you need. In CLI mode, `--hci-capture <file.pklg>` records the whole run.
+Most headphones cannot show which codec is in use. **Diagnostics > Start HCI Capture** / **Stop HCI Capture** records an HCI packet log (`hci_<date>_<time>.pklg` at the top of the config folder) with the codec negotiation and every media packet sent. At LDAC 990 kbps it grows by roughly 0.5 GB per hour, so capture only as long as you need. In CLI mode, `--hci-capture <file.pklg>` records the whole run.
 
 You can start a capture before connecting or while already streaming. If you start it during a connection, BlueCaster first writes the connection setup packets it remembered (L2CAP channel setup and AVDTP signaling, including the codec negotiation), so the file can still be analysed. Diagnostics shows the file path while it records and after it stops.
 
 Open the capture in Wireshark, or check it with the `bluecaster_decode` developer tool (built from source, see [Building](building)):
 
 ```
-bluecaster_decode "%APPDATA%\BlueCaster\logs\hci\hci_20260925_120000.pklg" -o C:\temp\check
+bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\check
 ```
 
 The tool follows the AVDTP signaling (SET_CONFIGURATION / RECONFIGURE and whether the headphones accepted it), extracts the media packets BlueCaster sent and checks them against the negotiated configuration:
@@ -584,7 +597,7 @@ While Blend is active, BlueCaster scans for Wi-Fi every 2 minutes, which needs l
 
 What you hear lags behind the PC by the sum of several delays. On the PC: the audio engine's 10 ms period, the encoder's 10 ms rounds, the codec's own frames (AAC's 1024 samples are 21 ms, LDAC packets about 5 ms), and the send queue, which stays nearly empty on a good link (**Diagnostics > Link Quality** shows it). The largest part is in the audio device: it buffers the stream before playing it to ride out radio gaps, and buffers more at the bit rates of LDAC and LHDC V5. That part is the same whatever sends the audio, including a phone.
 
-If a device supports Delay Reporting, it tells BlueCaster its delay once the stream is set up and again whenever it changes; **Diagnostics > Link Quality** shows it as **Device delay (reported)** (and **Copy Diagnostics** includes it). A device without Delay Reporting shows a dash. Android uses the same report to delay video so that it stays in sync with the sound. Windows has no such mechanism, so a video player shows the picture ahead of the sound by that delay. Most players can delay the audio or video by a set amount (an audio offset or audio delay setting): set it to the reported delay, or try values until lip sync is right. Games cannot be fixed that way, but a lower bit rate (LDAC Medium or Low, a codec with smaller frames, aptX Adaptive LL, aptX LL) lets some devices buffer less.
+If a device supports Delay Reporting, it tells BlueCaster its delay once the stream is set up and again whenever it changes; **Diagnostics > Link Quality** shows it as **Device delay (reported)** (and **Copy Diagnostics** includes it). A device without Delay Reporting shows a dash. Android uses the same report to delay video so that it stays in sync with the sound. Windows' own Bluetooth audio does the same. With BlueCaster, apps play into a virtual cable or another output device, which does not know the headphones' delay, so a video player shows the picture ahead of the sound by that delay. Most players can delay the audio or video by a set amount (an audio offset or audio delay setting): set it to the reported delay, or try values until lip sync is right. Games cannot be fixed that way, but a lower bit rate (LDAC Medium or Low, a codec with smaller frames, aptX Adaptive LL, aptX LL) lets some devices buffer less.
 
 Developer mode's **Send queue limit** (**Developer > Codec settings**) limits how long a packet may wait before it is dropped; it adds no delay itself, and on a good link no packet comes close to it. It matters only when the radio stalls, where a shorter limit trades a gap in the sound for less delay afterwards.
 

@@ -147,6 +147,8 @@ pub enum CaptureError {
     Remote { hresult: Option<u32>, message: String },
 }
 
+const AUDCLNT_E_DEVICE_IN_USE: u32 = 0x8889_000A;
+
 impl CaptureError {
     /// The Windows error code behind this error, if there is one
     pub fn hresult(&self) -> Option<u32> {
@@ -155,6 +157,13 @@ impl CaptureError {
             CaptureError::Remote { hresult, .. } => *hresult,
             _ => None,
         }
+    }
+
+    /// Another app plays to the device in exclusive mode
+    /// (AUDCLNT_E_DEVICE_IN_USE). That audio bypasses Windows' mixer, so no
+    /// loopback capture can record it.
+    pub fn in_exclusive_use(&self) -> bool {
+        self.hresult() == Some(AUDCLNT_E_DEVICE_IN_USE)
     }
 
     pub(crate) fn windows(context: &'static str, code: i32, message: String) -> CaptureError {
