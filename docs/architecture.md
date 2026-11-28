@@ -457,7 +457,9 @@ each new stall there, up to 2 minutes).
 **Extended ABR** (developer mode, `abr_extended`): LHDC V5 gets more stages
 above 400 kbps at the encoder's rates (480 / 500, 900, 1000 kbps), capped by
 the sink's maximum and the MTU. ABR still starts at 400 kbps. Above 400 kbps,
-a backed-up queue drops one stage, and the next drop waits 1 s; at 400 kbps
+a queue that averages 12 packets or more over a second drops one stage, and
+the next drop waits 1 s; a climb step there allows up to 3 queued packets.
+Shorter bursts are normal at these rates and do not count as a stall. At 400 kbps
 and below, Android's drop to the lowest stage still applies. LDAC keeps
 libldac's ABR and adds its own climb: one step up the ladder (MQ, 396,
 492 kbps, SQ, HQ) for each second the queue stays drained, with the same
