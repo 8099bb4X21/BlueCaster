@@ -351,7 +351,8 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 | `adapters\driver\<instance id>.json` | 每個曾指派 WinUSB 的介面卡先前使用的驅動程式 |
 | `firmware\` | 韌體檔案（`*.bin`、`*.hcd`、`ibt-*`；Intel 的也放在 `firmware\intel\`，與 linux-firmware 的配置相同）；舊版直接放在設定資料夾中的檔案會移到這裡 |
 | `logs\<YYYY-MM-DD>\core.log`、`ui.log`、`driver.log` | 核心、視窗與驅動程式輔助程式的記錄，每天一個資料夾（UTC）；未經遮蔽 |
-| `logs\hci\*.pklg` | HCI 擷取檔：飛行記錄器的擷取檔，在串流失敗或連線中斷時寫入（最新的 10 個），以及您自行開始的擷取檔（`hci_<date>_<time>.pklg`） |
+| `hci_<date>_<time>.pklg` | 您自行開始的 HCI 擷取檔（診斷）。其中保留配對金鑰，因此不會放入診斷套件 |
+| `logs\hci\*.pklg` | HCI 擷取檔：飛行記錄器的擷取檔，在串流失敗或連線中斷時寫入（最新的 10 個） |
 | `logs\probe\` | 晶片探測與晶片指令碼的報告（最新的 10 個） |
 | `logs\crash\` | 當機報告：每次當機一個 minidump（`*.dmp`）與一個文字檔（每個程式最新的 5 個） |
 | `logs\bundles\*.zip` | 診斷套件（最新的 3 個） |
