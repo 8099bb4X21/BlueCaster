@@ -21,6 +21,7 @@ pub mod le_sets;
 mod le_stream;
 pub mod link;
 pub mod matrix_mix;
+pub mod measure;
 pub mod media_eq;
 pub mod messages;
 mod mic_test;

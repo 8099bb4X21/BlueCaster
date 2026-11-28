@@ -307,6 +307,11 @@ pub fn auracast_last_file(config: &Path) -> PathBuf {
     config.join("auracast_last.json")
 }
 
+/// The test signal chosen in Developer > Measurements (its text form)
+pub fn measure_signal_file(config: &Path) -> PathBuf {
+    config.join("measure_signal.txt")
+}
+
 /// The TWS matrix mixer (LE Audio to a device), whether it is on, and its
 /// presets (developer mode)
 pub fn tws_mix_file(config: &Path) -> PathBuf {

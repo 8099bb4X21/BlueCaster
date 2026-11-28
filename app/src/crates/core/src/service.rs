@@ -2011,11 +2011,20 @@ impl Service {
                 .is_some_and(|r| crate::broadcast_volume::endpoint_for(&r.source).is_some())
     }
 
-    /// Changes the source of the running A2DP stream or Auracast broadcast:
-    /// the link (the BIGs) stays up. False when none is streaming (it
-    /// connects or reconnects, a start or stop is under way, an LE Audio
-    /// unicast stream, application capture for a broadcast): the caller
-    /// starts it again instead.
+    /// The source of the stream streaming (None: none streams)
+    pub fn streaming_source(&self) -> Option<SourceRequest> {
+        if !self.is_running() || self.state() != StreamState::Streaming {
+            return None;
+        }
+        self.follow_kept_source();
+        self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.source.clone())
+    }
+
+    /// Changes the source of the running stream (A2DP, LE Audio, Auracast):
+    /// the link (the CIS, the BIGs) stays up. False when none is streaming
+    /// (it connects or reconnects, a start or stop is under way) or LE
+    /// Audio is to capture an application: the caller starts it again
+    /// instead.
     pub fn change_source(&self, source: SourceRequest) -> bool {
         let Ok(_control) = self.control.try_lock() else { return false };
         if !self.is_running() || self.state() != StreamState::Streaming {
@@ -2024,12 +2033,8 @@ impl Service {
         self.follow_kept_source();
         match self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             Some(req) if req.le.is_none() => req.source = source.clone(),
-            Some(req)
-                if req.le.as_ref().is_some_and(|l| l.broadcast.is_some())
-                    && !matches!(source, SourceRequest::Application { .. }) =>
-            {
-                req.source = source.clone()
-            }
+            // LE Audio captures no application
+            Some(req) if !matches!(source, SourceRequest::Application { .. }) => req.source = source.clone(),
             _ => return false,
         }
         *self.inner.source_change.lock().unwrap_or_else(|e| e.into_inner()) = Some(source);
@@ -3127,8 +3132,10 @@ mod tests {
         s.inner.notify(StreamState::Streaming, Msg::new("status.connected"));
         let le = bt_host::LeRequest { low_latency: true, ..bt_host::LeRequest::default() };
         *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(le), ..request() });
-        assert!(!s.change_source(tone()));
+        assert!(!s.change_source(SourceRequest::Application { exe: "a.exe".into() }));
         assert_eq!(s.inner.take_source_change(), None);
+        assert!(s.change_source(tone()));
+        assert_eq!(s.inner.take_source_change(), Some(tone()));
         // An Auracast broadcast: in place too, but not to an application
         let b = bt_host::LeRequest { broadcast: Some(bt_host::LeBroadcast::default()), ..Default::default() };
         *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(b), ..request() });

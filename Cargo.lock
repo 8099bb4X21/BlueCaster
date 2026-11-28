@@ -517,6 +517,7 @@ dependencies = [
  "pcm-link",
  "serde",
  "serde_json",
+ "test-signal",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
@@ -779,6 +780,7 @@ dependencies = [
  "input-helper",
  "ipc",
  "le-audio",
+ "pipeline",
  "serde",
  "serde_json",
  "session-host",
@@ -816,6 +818,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "test-signal",
  "tokio",
  "tracing",
  "ui-host",
@@ -8275,6 +8278,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "test-signal"
+version = "3.0.5-beta.5"
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8844,6 +8851,7 @@ dependencies = [
  "ipc",
  "serde",
  "serde_json",
+ "test-signal",
 ]
 
 [[package]]

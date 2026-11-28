@@ -36,6 +36,7 @@ use crate::host;
 use crate::screens::auracast::Auracast;
 use crate::screens::chip_tools::ChipTools;
 use crate::screens::hid_host::HidSection;
+use crate::screens::measure::Measure;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::tws::Tws;
 use crate::theme;
@@ -52,6 +53,7 @@ enum Tab {
     Vendors,
     Logging,
     Chip,
+    Measure,
     Debug,
 }
 
@@ -174,6 +176,7 @@ pub struct Developer {
     auracast: Option<Entity<Auracast>>,
     tws: Option<Entity<Tws>>,
     chip: Option<Entity<ChipTools>>,
+    measure: Option<Entity<Measure>>,
     keys_chosen: Option<String>,
     keys_busy: bool,
     keys_result: Option<KeysComparison>,
@@ -234,6 +237,7 @@ impl Developer {
             auracast: None,
             tws: None,
             chip: None,
+            measure: None,
             keys_chosen: None,
             keys_busy: false,
             keys_result: None,
@@ -284,6 +288,7 @@ impl Developer {
         self.auracast = (tab == Tab::Auracast).then(|| cx.new(|cx| Auracast::new(window, cx)));
         self.tws = (tab == Tab::Tws).then(|| cx.new(|cx| Tws::new(window, cx)));
         self.chip = (tab == Tab::Chip).then(|| cx.new(|cx| ChipTools::new(window, cx)));
+        self.measure = (tab == Tab::Measure).then(|| cx.new(|cx| Measure::new(window, cx)));
         cx.notify();
     }
 
@@ -1061,6 +1066,7 @@ impl Render for Developer {
             Choice::new(Tab::Auracast, t("ui.dev.auracast")).icon(IconName::Pulse),
             Choice::new(Tab::Tws, t("ui.dev.tws")).icon(IconName::Headphones),
             Choice::new(Tab::Chip, t("ui.dev.chip")).icon(IconName::UsbStick),
+            Choice::new(Tab::Measure, t("ui.dev.measure")).icon(IconName::Flash),
             Choice::new(Tab::Debug, t("ui.dev.debug")).icon(IconName::Layer),
         ];
         let panel: AnyElement = match self.tab {
@@ -1072,6 +1078,7 @@ impl Render for Developer {
             Tab::Auracast => self.auracast.clone().map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
             Tab::Tws => self.tws.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
             Tab::Chip => self.chip.clone().map_or_else(|| div().into_any_element(), |c| c.into_any_element()),
+            Tab::Measure => self.measure.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
             Tab::Debug => self.debug_tab(&snap, cx).into_any_element(),
         };
         ui::page("developer", t("ui.nav.developer"))

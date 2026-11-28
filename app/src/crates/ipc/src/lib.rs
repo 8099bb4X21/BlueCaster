@@ -181,6 +181,10 @@ mod tests {
         FirmwareFile::export_all(&cfg).unwrap();
         ReceiverState::export_all(&cfg).unwrap();
         MicTestState::export_all(&cfg).unwrap();
+        MeasureSpectrum::export_all(&cfg).unwrap();
+        MeasureAnalysis::export_all(&cfg).unwrap();
+        MeasureRecorder::export_all(&cfg).unwrap();
+        MeasureSecondOutput::export_all(&cfg).unwrap();
         DiagInfoParams::export_all(&cfg).unwrap();
         SettingsApplied::export_all(&cfg).unwrap();
         DiagBundle::export_all(&cfg).unwrap();

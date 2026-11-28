@@ -200,7 +200,7 @@ impl LeAudioPath {
     /// supported with LE Audio: error.le_audio_capture before this)
     pub(crate) fn capture_source(source: &SourceRequest) -> Result<Source, String> {
         match source {
-            SourceRequest::TestTone => Ok(Source::TestTone),
+            SourceRequest::TestTone => Ok(crate::measure::tone_source()),
             SourceRequest::SystemLoopback => Ok(Source::SystemLoopback),
             SourceRequest::VirtualDevice { id, .. } if !id.is_empty() => Ok(Source::RenderDevice { id: id.clone() }),
             SourceRequest::VirtualDevice { .. } => Err("no virtual device selected".into()),
@@ -227,7 +227,7 @@ impl LeAudioPath {
         let plan = &started.status.plan;
         let rate = plan.top_sampling_hz();
         let test_tone = matches!(source, SourceRequest::TestTone);
-        let options = CaptureOptions { preferred_rate: Some(rate), fill_silence: !test_tone };
+        let options = CaptureOptions { preferred_rate: Some(rate), fill_silence: !test_tone, raw: false };
         let capture = Capture::open(&LeAudioPath::capture_source(source)?, &options).map_err(|e| e.to_string())?;
         let format = capture.format();
         let channel_mask = capture.channel_mask();
@@ -658,18 +658,21 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
 
     // Audio at the LC3 rate
-    let switch_default = || match req.source.default_switch_device() {
+    // The source: another one chosen while it streams (measure.play,
+    // the profile's source changed) replaces the capture only
+    let mut source = req.source.clone();
+    let switch_default = |source: &SourceRequest| match source.default_switch_device() {
         Some((id, name)) => DefaultDeviceGuard::switch_to(id, name),
         None => DefaultDeviceGuard(None),
     };
-    let mut default_guard = switch_default();
+    let mut default_guard = switch_default(&source);
     // Restored while the headphones are off: switched again when they are back
     let mut switch_default_again = false;
     // The TWS matrix mixer (developer mode), when turned on: from the
     // stream's start on, its cells followed while it runs
     let tws_mix = crate::matrix_mix::tws_for_stream(inner.config_dir());
     let mut audio = match LeAudioPath::start(
-        &req.source,
+        &source,
         &started,
         host.stats().clone(),
         tws_mix.clone(),
@@ -738,10 +741,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     inner.save_le_device(&addr, &req.device_name);
 
     // Windows volume <-> headset volume through the VCP module
-    let sync_volume = req.source != SourceRequest::TestTone && req.volume_sync != VolumeSync::Off;
-    let mut volume = crate::volume_sync::EndpointChoice::for_stream(&req.volume_sync, &req.source)
+    let mut sync_volume = source != SourceRequest::TestTone && req.volume_sync != VolumeSync::Off;
+    let mut volume = crate::volume_sync::EndpointChoice::for_stream(&req.volume_sync, &source)
         .map(crate::volume_sync::VolumeSyncer::new);
-    let mutes_output = req.mutes_output(&req.source);
+    let mut mutes_output = req.mutes_output(&source);
     let mut output_mute = OutputMute::new();
     output_mute.tick(mutes_output);
 
@@ -775,6 +778,58 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         inner.wait_tick(Duration::from_millis(200));
         if stopped() {
             break;
+        }
+        if let Some(next) = inner.take_source_change() {
+            // Only the capture changes: the CIS and the encoder (at the LC3
+            // rate) go on. The test tone again: a new test signal chosen.
+            tracing::info!("LE Audio: source {source} -> {next}");
+            default_guard.follow(&next);
+            if let Some(a) = audio.take() {
+                a.stop();
+                let start = |s: &SourceRequest| {
+                    LeAudioPath::start(
+                        s,
+                        &started,
+                        host.stats().clone(),
+                        tws_mix.clone(),
+                        None,
+                        Some(crate::le_channels::handle()),
+                    )
+                };
+                match start(&next) {
+                    Ok(a) => {
+                        audio = Some(a);
+                        source = next;
+                    }
+                    Err(e) => {
+                        tracing::error!("LE Audio: audio capture of the new source: {e}");
+                        default_guard.follow(&source);
+                        match start(&source) {
+                            Ok(a) => {
+                                audio = Some(a);
+                                // The request says the new source: back to this one
+                                inner.keep_source(source.clone());
+                            }
+                            Err(e) => {
+                                tracing::error!("LE Audio: audio capture of the old source again: {e}");
+                                inner.notify(StreamState::Error, Msg::new("error.wasapi_init"));
+                                lost_for_good = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Set up again meanwhile: the capture starts with it
+                source = next;
+            }
+            sync_volume = source != SourceRequest::TestTone && req.volume_sync != VolumeSync::Off;
+            if let Some(mut v) = volume.take() {
+                v.stop();
+            }
+            volume = crate::volume_sync::EndpointChoice::for_stream(&req.volume_sync, &source)
+                .map(crate::volume_sync::VolumeSyncer::new);
+            mutes_output = req.mutes_output(&source);
         }
         // The flag after the count: a stream lost ends its sending, which
         // looks like no stalled CIS and is no reason to say "Connected". The
@@ -984,7 +1039,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                     mic_streams += 1;
                     mic = open_mic(inner, &mut started, mic_target.as_ref(), mic_streams, &mut mic_note);
                     audio = match LeAudioPath::start(
-                        &req.source,
+                        &source,
                         &started,
                         host.stats().clone(),
                         tws_mix.clone(),
@@ -1144,7 +1199,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         mic_streams += 1;
         mic = open_mic(inner, &mut started, mic_target.as_ref(), mic_streams, &mut mic_note);
         audio = match LeAudioPath::start(
-            &req.source,
+            &source,
             &started,
             host.stats().clone(),
             tws_mix.clone(),
@@ -1160,7 +1215,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             }
         };
         if switch_default_again {
-            default_guard = switch_default();
+            default_guard = switch_default(&source);
             switch_default_again = false;
         }
         report(&started, audio.as_ref(), mic_note.as_ref());
@@ -1511,7 +1566,7 @@ fn broadcast_once(
     let mut capture_failed = false;
     while !stopped() {
         inner.wait_tick(Duration::from_millis(200));
-        if let Some(next) = inner.take_source_change().filter(|n| n != source) {
+        if let Some(next) = inner.take_source_change().filter(|n| n != source || *n == SourceRequest::TestTone) {
             // The BIGs stay: the old capture stops, the new one encodes into
             // the same queue (silence goes out in between)
             tracing::info!("Auracast: source {:?} -> {:?}", source, next);

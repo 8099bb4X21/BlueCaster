@@ -85,9 +85,10 @@ impl Opened {
             }
         }
         tracing::debug!(
-            "audio capture: opening {target:?}, preferred rate {:?}, fill silence {}",
+            "audio capture: opening {target:?}, preferred rate {:?}, fill silence {}, raw {}",
             options.preferred_rate,
-            options.fill_silence
+            options.fill_silence,
+            options.raw
         );
         let shared = Arc::new(Shared::default());
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
@@ -297,6 +298,15 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
         if plan.autoconvert { " (converted by Windows)" } else { "" }
     );
 
+    if input && options.raw {
+        // Before Initialize; a device without raw processing records as
+        // before
+        let raw = wasapi::AudioClientProperties::new().set_option(wasapi::StreamOption::Raw);
+        match client.set_properties(raw) {
+            Ok(()) => tracing::info!("audio capture: raw stream, past Windows' processing"),
+            Err(e) => tracing::info!("audio capture: no raw stream ({e}): Windows' processing stays"),
+        }
+    }
     let events = StreamMode::EventsShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
     let event = match client.initialize_client(&wave, &Direction::Capture, &events) {
         Ok(()) => Some(client.set_get_eventhandle().map_err(|e| CaptureError::from_wasapi("SetEventHandle", e))?),

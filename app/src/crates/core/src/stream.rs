@@ -593,7 +593,7 @@ impl AppSource {
         };
         let exe = crate::diag::log_name(&self.exe);
         tracing::debug!("app capture: attaching to {exe} (PID {pid}) at {} Hz", self.sample_rate);
-        let options = CaptureOptions { preferred_rate: Some(self.sample_rate), fill_silence: true };
+        let options = CaptureOptions { preferred_rate: Some(self.sample_rate), fill_silence: true, raw: false };
         let started = Capture::open(&Source::Application { process_id: pid }, &options)
             .and_then(|c| c.start(Box::new(input.clone())));
         match started {
@@ -721,7 +721,7 @@ impl ActiveSource {
 /// what ends the session.
 fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSource, Capture)>, Msg> {
     let source = match request {
-        SourceRequest::TestTone => Source::TestTone,
+        SourceRequest::TestTone => crate::measure::tone_source(),
         SourceRequest::SystemLoopback => Source::SystemLoopback,
         SourceRequest::VirtualDevice { id, .. } => {
             if id.is_empty() {
@@ -746,7 +746,8 @@ fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSourc
             return Ok(None);
         }
     };
-    let options = CaptureOptions { preferred_rate: Some(rate), fill_silence: *request != SourceRequest::TestTone };
+    let options =
+        CaptureOptions { preferred_rate: Some(rate), fill_silence: *request != SourceRequest::TestTone, raw: false };
     match Capture::open(&source, &options) {
         Ok(c) => Ok(Some((DeviceSource { source, options, running: None, failed: false }, c))),
         Err(e) => {
@@ -847,7 +848,7 @@ impl DefaultDeviceGuard {
     /// when it asks for that, keeping the device to restore; any other source
     /// plays through the device from before, restored now. Before the source
     /// opens: System Loopback captures whatever is the default.
-    fn follow(&mut self, source: &SourceRequest) {
+    pub(crate) fn follow(&mut self, source: &SourceRequest) {
         match source.default_switch_device() {
             Some((id, name)) => {
                 let keep = self.0.take();
