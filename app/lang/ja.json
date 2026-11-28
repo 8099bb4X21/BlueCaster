@@ -907,6 +907,8 @@
   "ui.volume.mute": "ミュート",
   "ui.volume.unmute": "ミュート解除",
   "ui.source.waiting": "%s の起動を待っています",
+  "ui.source.exclusive": "別のアプリが %s を排他モードで使用しています",
+  "ui.source.exclusive_default": "別のアプリが既定のデバイスを排他モードで使用しています",
   "ui.codec.none": "—",
   "ui.codec.fallback_unsupported": "（%s 非対応）",
   "ui.codec.fallback_in_use": "（%s 使用中）",

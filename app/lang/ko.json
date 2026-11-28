@@ -907,6 +907,8 @@
   "ui.volume.mute": "음소거",
   "ui.volume.unmute": "음소거 해제",
   "ui.source.waiting": "%s 시작을 기다리는 중",
+  "ui.source.exclusive": "다른 응용 프로그램이 %s을(를) 단독 모드로 사용 중",
+  "ui.source.exclusive_default": "다른 응용 프로그램이 기본 장치를 단독 모드로 사용 중",
   "ui.codec.none": "—",
   "ui.codec.fallback_unsupported": "(%s 미지원)",
   "ui.codec.fallback_in_use": "(%s 사용 중)",

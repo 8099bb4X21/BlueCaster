@@ -67,6 +67,14 @@ const HID_DIRECT_TIMEOUT_MS: u32 = 5000;
 /// than Just Works gives: Passkey Entry Failed, Authentication
 /// Requirements, Pairing Not Supported
 const SMP_NEEDS_MORE_THAN_JUST_WORKS: [u8; 3] = [0x01, 0x03, 0x05];
+/// The connection interval range of a connection attempt that asks for
+/// none (BTstack's: 10 to 30 ms, 1.25 ms units)
+const CONNECT_INTERVAL_MIN: u16 = 0x0008;
+const CONNECT_INTERVAL_MAX: u16 = 0x0018;
+/// A link that failed to be established (0x3E: the device did not answer
+/// in its first connection events) is connected again at once this many
+/// times. Hearing aids drop the first link now and then.
+const CONNECT_RETRIES: u8 = 2;
 
 /// Addresses resolved / looked up are used for connecting at most this long
 /// after they were seen (RPAs change every ~15 min); at most this many kept
@@ -357,6 +365,20 @@ pub(crate) struct ConnectResult {
     pub error: String,
 }
 
+/// How a connection attempt sets the link up
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ConnectOptions {
+    /// No pairing or encryption: GATT discovery as soon as the link is up
+    /// (the probe, for a receiver that pairs with its phone only)
+    pub open: bool,
+    /// Secured and its services discovered, nothing more: no PACS / ASCS
+    /// reads, no profile modules (VCP, CSIP, ...) on it
+    pub bare: bool,
+    /// The connection interval the link starts with (1.25 ms units); None:
+    /// the controller chooses between 10 and 30 ms
+    pub interval: Option<u16>,
+}
+
 /// The gap_connect in progress
 struct ConnectAttempt {
     device: LeDeviceId,
@@ -371,6 +393,10 @@ struct ConnectAttempt {
     /// Secured and its services discovered, nothing more: no PACS / ASCS
     /// reads, no profile modules (VCP, CSIP, ...) on it
     bare: bool,
+    /// The connection interval asked for (1.25 ms units)
+    interval: Option<u16>,
+    /// Connected again after a link that failed to be established
+    retries: u8,
 }
 
 struct Timer {
@@ -1106,9 +1132,9 @@ impl<'a> LeCtx<'a> {
         name: String,
         result: Arc<Mutex<ConnectResult>>,
         done: LeDone,
-        open: bool,
-        bare: bool,
+        options: ConnectOptions,
     ) {
+        let ConnectOptions { open, bare, interval } = options;
         tracing::debug!("LE Audio: connect request {addr} (type {}) name “{name}”", addr.addr_type);
         // BTstack has one LE connect at a time: also not while a keyboard or
         // mouse found by its private address is being connected (seconds)
@@ -1155,8 +1181,17 @@ impl<'a> LeCtx<'a> {
                 );
             }
         }
-        self.core.connect =
-            Some(ConnectAttempt { device: id, target, result: result.clone(), done, error: String::new(), open, bare });
+        self.core.connect = Some(ConnectAttempt {
+            device: id,
+            target,
+            result: result.clone(),
+            done,
+            error: String::new(),
+            open,
+            bare,
+            interval,
+            retries: 0,
+        });
         if in_progress {
             // Set up in progress: wait for it
             return;
@@ -1164,11 +1199,13 @@ impl<'a> LeCtx<'a> {
         // One LE connection attempt at a time: the background connection to
         // keyboards and mice waits until this one is done
         self.stop_background();
+        self.connect_interval(interval);
         let status = self.stack.le_connect(&target.addr, target.addr_type);
         tracing::debug!("LE Audio: gap_connect {target} -> 0x{status:02X}");
         if status != ERROR_CODE_SUCCESS
             && let Some(c) = self.core.connect.take()
         {
+            self.connect_interval(None);
             result.lock().unwrap_or_else(|e| e.into_inner()).error =
                 format!("LE connect could not start (0x{status:02x})");
             (c.done)(false);
@@ -1192,6 +1229,7 @@ impl<'a> LeCtx<'a> {
         if self.core.connect.as_ref().is_some_and(|c| c.device == id) {
             self.core.connect = None;
         }
+        self.connect_interval(None);
         match self.device(id) {
             Some(d) if d.connected() => {
                 self.stack.disconnect(d.acl);
@@ -1203,8 +1241,54 @@ impl<'a> LeCtx<'a> {
         self.refresh_background();
     }
 
+    /// The connection interval range of the next connection attempt: the
+    /// one asked for, or the controller's choice between 10 and 30 ms
+    fn connect_interval(&self, interval: Option<u16>) {
+        let (min, max) = interval.map_or((CONNECT_INTERVAL_MIN, CONNECT_INTERVAL_MAX), |i| (i, i));
+        self.stack.le_connection_interval_range(min, max);
+    }
+
+    /// A link of the connection attempt for `dev` failed to be established
+    /// (0x3E): connect again at once while retries are left. False: the
+    /// attempt fails.
+    fn retry_connect(&mut self, dev: LeDeviceId, status: u8) -> bool {
+        if status != ERROR_CODE_CONNECTION_FAILED_TO_BE_ESTABLISHED {
+            return false;
+        }
+        let Some(c) = self.core.connect.as_mut().filter(|c| c.device == dev && c.error.is_empty()) else {
+            return false;
+        };
+        if c.retries >= CONNECT_RETRIES {
+            return false;
+        }
+        c.retries += 1;
+        let (target, interval, retry) = (c.target, c.interval, c.retries);
+        if let Some(d) = self.device_mut(dev) {
+            d.pair_attempts = 0;
+            tracing::info!(
+                "LE Audio: {}: the link failed to be established, connecting again ({retry} of {CONNECT_RETRIES})",
+                d.shown()
+            );
+        }
+        self.connect_interval(interval);
+        let status = self.stack.le_connect(&target.addr, target.addr_type);
+        tracing::debug!("LE Audio: gap_connect {target} -> 0x{status:02X}");
+        if status == ERROR_CODE_SUCCESS {
+            return true;
+        }
+        self.connect_interval(None);
+        if let Some(c) = self.core.connect.as_mut() {
+            c.error = format!("LE connect could not start (0x{status:02x})");
+        }
+        false
+    }
+
     fn on_le_connected(&mut self, status: u8, handle: u16, addr: LeAddr, role: u8) {
         let attempt = self.core.connect.as_ref().map(|c| (c.device, c.target));
+        if attempt.is_some() {
+            // The parameters asked for served this link only
+            self.connect_interval(None);
+        }
         let hid = self.hid_listed_link(&addr.addr);
         tracing::debug!(
             "LE Audio: LE connection complete 0x{status:02X}: handle 0x{handle:04X}, {} (type {}), role {role}, attempt {:?}",
@@ -1267,6 +1351,9 @@ impl<'a> LeCtx<'a> {
             return;
         }
         let Some((dev, _)) = attempt else { return };
+        if status != ERROR_CODE_SUCCESS && self.retry_connect(dev, status) {
+            return;
+        }
         if status != ERROR_CODE_SUCCESS {
             let what = if status == ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER {
                 "LE connection cancelled"
@@ -1296,7 +1383,13 @@ impl<'a> LeCtx<'a> {
         d.services_kept = false;
         d.ready = false;
         d.services.clear();
-        tracing::info!("LE Audio: LE link to {} up (handle 0x{handle:04x}), securing it", d.shown());
+        let shown = d.shown();
+        let interval =
+            self.stack.le_connection_interval(handle).map(|i| format!(", interval {} ms", f32::from(i) * 1.25));
+        tracing::info!(
+            "LE Audio: LE link to {shown} up (handle 0x{handle:04x}{}), securing it",
+            interval.unwrap_or_default()
+        );
         self.core.gatt.attach(handle);
         if !self.stack.gatt_listen(handle) {
             tracing::warn!("LE Audio: cannot listen for notifications on 0x{handle:04x} (all slots in use)");
@@ -1857,7 +1950,9 @@ impl<'a> LeCtx<'a> {
                 }
             }
             self.each_module_for(id, |m, ctx| m.on_disconnected(ctx, id, reason));
-            if let Some(c) = self.core.connect.as_mut()
+            if self.retry_connect(id, reason) {
+                // Connected again: the attempt goes on
+            } else if let Some(c) = self.core.connect.as_mut()
                 && c.device == id
             {
                 if c.error.is_empty() {

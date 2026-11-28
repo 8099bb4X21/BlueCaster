@@ -907,6 +907,8 @@
   "ui.volume.mute": "静音",
   "ui.volume.unmute": "取消静音",
   "ui.source.waiting": "正在等待 %s 启动",
+  "ui.source.exclusive": "另一个应用程序正在独占 %s",
+  "ui.source.exclusive_default": "另一个应用程序正在独占默认设备",
   "ui.codec.none": "—",
   "ui.codec.fallback_unsupported": "（不支持 %s）",
   "ui.codec.fallback_in_use": "（%s 被占用）",

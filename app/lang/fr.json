@@ -907,6 +907,8 @@
   "ui.volume.mute": "Couper le son",
   "ui.volume.unmute": "Rétablir le son",
   "ui.source.waiting": "En attente du démarrage de %s",
+  "ui.source.exclusive": "Une autre application a le contrôle exclusif de %s",
+  "ui.source.exclusive_default": "Une autre application a le contrôle exclusif du périphérique par défaut",
   "ui.codec.none": "—",
   "ui.codec.fallback_unsupported": "(%s non pris en charge)",
   "ui.codec.fallback_in_use": "(%s déjà utilisé)",

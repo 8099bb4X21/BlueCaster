@@ -529,8 +529,10 @@ pub struct SourceInfo {
     /// The virtual or output device's name, or the application's executable; empty
     /// for loopback and the tone
     pub name: String,
-    /// Application capture: the application is not running; the stream
-    /// sends silence until it starts
+    /// Nothing to capture for now: an application capture's application is
+    /// not running (the stream sends silence until it starts), or another
+    /// app holds the device exclusively and the device has no recording side
+    /// to capture instead
     pub waiting: bool,
 }
 

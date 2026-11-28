@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use audio_capture::{Capture, CaptureOptions, Format, Running, SampleFormat, Sink, Source};
-use bt_host::{BtHost, ConfigureError, ConnectFailure, HeadsetMic, MediaSink, ReconnectError};
+use audio_capture::{Capture, CaptureError, CaptureOptions, Format, Running, SampleFormat, Sink, Source};
+use bt_host::{BtHost, ConfigureError, ConnectFailure, HeadsetMic, MediaSink, ReconnectError, SdpRecord};
 use codec::caps::{self, ConfigError, Configuration, RemoteCaps, Unavailable};
 use codec::{CodecKind, Encoder, EncoderConfig, PeerParams, Quality};
 use pipeline::{BufferPreset, CaptureInput, InputFormat, Pipeline, PipelineConfig, SampleType};
@@ -469,6 +469,10 @@ pub struct KnownCodecs {
     /// record is cleared (issue #237)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hi_res_asked: bool,
+    /// The vendor of its Device ID record ([`vendor::Vendor::id`]), when
+    /// one of [`vendor::VENDORS`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
 }
 
 impl KnownCodecs {
@@ -479,7 +483,14 @@ impl KnownCodecs {
             sbc: remote.sbc_caps.as_ref().map(sbc_device_caps),
             caps: codec_device_caps(remote),
             hi_res_asked: false,
+            vendor: None,
         }
+    }
+
+    /// Huawei and Honor earbuds list LDAC only after it was asked for (the
+    /// stream does)
+    pub fn ldac_on_request(&self) -> bool {
+        self.vendor.as_deref() == Some(vendor::HUAWEI)
     }
 }
 
@@ -628,17 +639,28 @@ impl AppSource {
 
 /// Device capture (loopback of a device, or the test tone). Windows ends a
 /// loopback capture when the device is removed, disabled or its format
-/// changes (AUDCLNT_E_DEVICE_INVALIDATED): it is opened again, until the
-/// device is back
+/// changes, and when an app takes the device in exclusive mode
+/// (AUDCLNT_E_DEVICE_INVALIDATED): it is opened again, until the device is
+/// back. While an app holds a virtual cable exclusively, the cable's
+/// recording side ("CABLE Output") stands in: the cable passes what that app
+/// plays through to it (issue #625).
 struct DeviceSource {
     source: Source,
     options: CaptureOptions,
     running: Option<Running>,
     /// Logged once per outage
     failed: bool,
+    /// `running` records the device's recording side, not `source`
+    on_recording_side: bool,
+    /// Another app holds the device exclusively and nothing stands in
+    held: bool,
 }
 
 impl DeviceSource {
+    fn new(source: Source, options: CaptureOptions, on_recording_side: bool) -> DeviceSource {
+        DeviceSource { source, options, running: None, failed: false, on_recording_side, held: false }
+    }
+
     fn ended(&self) -> bool {
         self.running.as_ref().is_some_and(Running::ended)
     }
@@ -649,11 +671,18 @@ impl DeviceSource {
         }
     }
 
-    /// Opens the source again; the caller starts it (its format may differ)
+    /// Opens the source again; the caller starts it (its format may differ).
+    /// A device another app holds exclusively: its recording side instead,
+    /// if it has one.
     fn reopen(&mut self) -> Option<Capture> {
-        match Capture::open(&self.source, &self.options) {
-            Ok(c) => Some(c),
+        match open_or_recording_side(&self.source, &self.options) {
+            Ok((c, side)) => {
+                self.on_recording_side = side;
+                self.held = false;
+                Some(c)
+            }
             Err(e) => {
+                self.held = e.in_exclusive_use();
                 if !self.failed {
                     tracing::warn!("audio capture: cannot open the device again yet: {e}");
                 }
@@ -661,6 +690,23 @@ impl DeviceSource {
                 None
             }
         }
+    }
+
+    /// While the recording side stands in: the device itself, once the app
+    /// that held it lets go (the loopback opens again)
+    fn device_free(&mut self) -> Option<Capture> {
+        if !self.on_recording_side {
+            return None;
+        }
+        let capture = Capture::open(&self.source, &self.options).ok()?;
+        tracing::info!("audio capture: the device is free again, capturing it instead of its recording side");
+        self.on_recording_side = false;
+        Some(capture)
+    }
+
+    /// Nothing to capture: another app holds the device exclusively
+    fn waiting(&self) -> bool {
+        self.held && self.running.is_none()
     }
 
     fn start(&mut self, capture: Capture, input: &SharedInput) -> bool {
@@ -688,9 +734,13 @@ enum ActiveSource {
 }
 
 impl ActiveSource {
-    /// An application capture whose app is not running
+    /// Nothing to capture for now: an application capture whose app is not
+    /// running, or a device another app holds exclusively
     fn waiting(&self) -> bool {
-        matches!(self, ActiveSource::App(a) if a.running.is_none())
+        match self {
+            ActiveSource::Capture(d) => d.waiting(),
+            ActiveSource::App(a) => a.running.is_none(),
+        }
     }
 
     fn running(&self) -> Option<&Running> {
@@ -748,8 +798,8 @@ fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSourc
     };
     let options =
         CaptureOptions { preferred_rate: Some(rate), fill_silence: *request != SourceRequest::TestTone, raw: false };
-    match Capture::open(&source, &options) {
-        Ok(c) => Ok(Some((DeviceSource { source, options, running: None, failed: false }, c))),
+    match open_or_recording_side(&source, &options) {
+        Ok((c, side)) => Ok(Some((DeviceSource::new(source, options, side), c))),
         Err(e) => {
             tracing::error!("audio capture: {e}");
             let key = if matches!(request, SourceRequest::VirtualDevice { .. }) {
@@ -758,6 +808,36 @@ fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSourc
                 "error.wasapi_init"
             };
             Err(Msg::new(key))
+        }
+    }
+}
+
+/// Opens `source`. A render device another app holds exclusively: its paired
+/// recording side instead (true), if it has one. A virtual cable passes the
+/// exclusive app's audio through to that side; a loopback gets nothing.
+fn open_or_recording_side(source: &Source, options: &CaptureOptions) -> Result<(Capture, bool), CaptureError> {
+    let held = match Capture::open(source, options) {
+        Ok(c) => return Ok((c, false)),
+        Err(e) if e.in_exclusive_use() => e,
+        Err(e) => return Err(e),
+    };
+    let render = match source {
+        Source::RenderDevice { id } => Some(id.clone()),
+        Source::SystemLoopback => audio_capture::default_render_device(),
+        _ => None,
+    };
+    let Some(side) = render.as_deref().and_then(audio_capture::paired_capture_device) else {
+        tracing::info!("audio capture: another app holds the device exclusively; it has no recording side");
+        return Err(held);
+    };
+    match Capture::open(&Source::CaptureDevice { id: side }, options) {
+        Ok(c) => {
+            tracing::info!("audio capture: another app holds the device exclusively, capturing its recording side");
+            Ok((c, true))
+        }
+        Err(e) => {
+            tracing::warn!("audio capture: another app holds the device exclusively; its recording side: {e}");
+            Err(held)
         }
     }
 }
@@ -1176,9 +1256,64 @@ fn rom_or(host: &BtHost, msg: Msg) -> Msg {
     Msg::new("firmware.rom_running")
 }
 
-/// Earbuds of a vendor's protocol: by the name they give now, asked once a
-/// connection into `given`, unless developer mode says always or never
-fn vendor_named(host: &BtHost, req: &StreamRequest, given: &mut Option<Option<String>>, id: &str) -> bool {
+/// The SDP records of the device streamed to, asked once a session: for
+/// the vendor checks and the device's Services tag
+/// ([`Inner::learn_services`])
+enum Records {
+    NotAsked,
+    /// The services thread asks
+    Asking(std::sync::mpsc::Receiver<Option<Vec<SdpRecord>>>),
+    Known(Option<Vec<SdpRecord>>),
+}
+
+impl Records {
+    fn get(&mut self, host: &BtHost, device: [u8; 6]) -> Option<&[SdpRecord]> {
+        if let Records::Asking(rx) = self {
+            let got = rx.recv_timeout(bt_host::sdp_services::DEADLINE + Duration::from_secs(3)).ok().flatten();
+            // Its query failed (the link went down meanwhile): asked again
+            *self = if got.is_some() { Records::Known(got) } else { Records::NotAsked };
+        }
+        if let Records::NotAsked = self {
+            *self = Records::Known(ask_records(host, device));
+        }
+        match self {
+            Records::Known(r) => r.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The records known now, taken (for the services thread)
+    fn take_known(&mut self) -> Option<Vec<SdpRecord>> {
+        match std::mem::replace(self, Records::NotAsked) {
+            Records::Known(r) => r,
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+}
+
+/// The device's SDP records; a moment's wait while the dialog's query runs
+fn ask_records(host: &BtHost, device: [u8; 6]) -> Option<Vec<SdpRecord>> {
+    for _ in 0..5 {
+        match host.device_services(device) {
+            Ok(r) => return Some(r),
+            Err(bt_host::ServicesError::Busy) => std::thread::sleep(Duration::from_millis(500)),
+            Err(e) => {
+                tracing::info!("SDP records not known ({e:?})");
+                return None;
+            }
+        }
+    }
+    tracing::info!("SDP records not known (another query runs)");
+    None
+}
+
+/// Earbuds of a vendor's protocol: by the maker's id in their Device ID
+/// record, never by their name (the user may choose that), unless developer
+/// mode says always or never
+fn vendor_made(host: &BtHost, req: &StreamRequest, records: &mut Records, id: &str) -> bool {
     let Some(v) = vendor::vendor(id) else { return false };
     match vendor::mode(id) {
         vendor::Mode::Never => {
@@ -1186,26 +1321,25 @@ fn vendor_named(host: &BtHost, req: &StreamRequest, given: &mut Option<Option<St
             return false;
         }
         vendor::Mode::Always => {
-            tracing::info!("{}: its protocol whatever the name (developer mode)", v.name);
+            tracing::info!("{}: its protocol whatever the Device ID (developer mode)", v.name);
             return true;
         }
         vendor::Mode::Auto => {}
     }
-    // The name the device gives: the saved one is the user's to change
-    // (issue #237: an old profile had none). That one only when it does
-    // not answer.
-    let name = match given.get_or_insert_with(|| host.remote_name(req.device)) {
-        Some(name) => name.as_str(),
-        None => {
-            tracing::info!(
-                "{}: no name from the device, the saved one {}",
-                v.name,
-                crate::diag::quoted(&req.device_name)
-            );
-            &req.device_name
-        }
+    let Some(d) = records.get(host, req.device).and_then(bt_host::device_id) else {
+        tracing::info!("{}: no Device ID from the device, left alone", v.name);
+        return false;
     };
-    (v.named)(name)
+    let made = v.made(d);
+    tracing::info!(
+        "{}: Device ID {}:{:04X}:{:04X} ({})",
+        v.name,
+        d.source,
+        d.vendor,
+        d.product,
+        if made { "theirs" } else { "not theirs" }
+    );
+    made
 }
 
 /// Whether the device lists a codec AirPods never offer (they list SBC and AAC)
@@ -1626,14 +1760,14 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // Huawei earbuds that do not list LDAC: asked for, not for Auto, as the
     // mode stays set on them and trades connection stability for it. No LDAC
     // from it: earbuds that had it off get it back, and a connection after it.
-    let mut given_name = None;
+    let mut records = Records::NotAsked;
     // Earbuds another vendor's protocol took are not AirPods
     let mut other_vendor = false;
     if req.codec == Some(CodecKind::Ldac)
         && !remote.has(CodecKind::Ldac)
         && remote.audio_sinks_in_use == 0
         && !stopped()
-        && vendor_named(&host, &req, &mut given_name, vendor::HUAWEI)
+        && vendor_made(&host, &req, &mut records, vendor::HUAWEI)
     {
         other_vendor = true;
         inner.notify(StreamState::Connecting, Msg::new("status.huawei_ldac"));
@@ -1680,12 +1814,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let oppo_candidate = remote.has(CodecKind::LhdcV5) && (ask_again || !inner.hi_res_asked(&addr)) && !stopped();
     if oppo_candidate
         && let Some(why) = oppo_blocked
-        && vendor_named(&host, &req, &mut given_name, vendor::OPPO)
+        && vendor_made(&host, &req, &mut records, vendor::OPPO)
     {
         other_vendor = true;
         tracing::info!("OPPO: Hi-Res not asked for: {why}");
     }
-    if oppo_candidate && oppo_blocked.is_none() && vendor_named(&host, &req, &mut given_name, vendor::OPPO) {
+    if oppo_candidate && oppo_blocked.is_none() && vendor_made(&host, &req, &mut records, vendor::OPPO) {
         other_vendor = true;
         inner.notify(StreamState::Connecting, Msg::new("status.oppo_hi_res"));
         // Whether they kept the link or not, a new connection follows
@@ -1719,7 +1853,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
     }
     inner.record_codecs(&addr, KnownCodecs::of(&remote));
-    inner.learn_services(host.clone(), req.device);
+    records = Records::Asking(inner.learn_services(host.clone(), req.device, records.take_known()));
     tracing::info!("device connected, choosing the codec");
     tracing::debug!(
         "codec: device offers [{}], best {:?}, audio sinks {} ({} in use), aptX Adaptive {}",
@@ -2110,16 +2244,15 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // AirPods: each bud's battery and noise control over their own channel,
     // for as long as the session streams (after a reconnect anew). Developer
     // mode only until it was tried with real AirPods (issue #595).
-    // AirPods list only SBC and AAC. Other earbuds are not asked for their
-    // name for it, unless developer mode says always.
+    // AirPods list only SBC and AAC. Other earbuds are not checked for it,
+    // unless developer mode says always.
     let maybe_airpods = !other_vendor && !lists_codec_airpods_lack(&remote);
     let airpods = !stopped()
         && inner.developer()
         && (maybe_airpods || vendor::mode(vendor::APPLE) == vendor::Mode::Always)
-        && vendor_named(&host, &req, &mut given_name, vendor::APPLE);
-    let airpods_name = given_name.clone().flatten().unwrap_or_else(|| req.device_name.clone());
+        && vendor_made(&host, &req, &mut records, vendor::APPLE);
     let _airpods = airpods.then(|| {
-        inner.start_apple(host.clone(), req.device, &airpods_name);
+        inner.start_apple(host.clone(), req.device);
         AppleMark(inner)
     });
 
@@ -2156,6 +2289,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // by Windows)
     let mut input_format = format;
     let mut reopen_ticks = 0u32;
+    let mut side_ticks = 0u32;
     let mut lost_for_good = false;
     let mut discontinuities = DiscontinuityLog::default();
     set_queue_max_wait(&host, &encoder_config.peer);
@@ -2337,7 +2471,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
         // Device capture that Windows ended (device removed, disabled, its
         // format changed or taken in exclusive mode) is opened again: at
-        // once, every second for ten tries, then every ten seconds
+        // once, every second for ten tries, then every ten seconds (every
+        // second while another app holds it exclusively). While a cable's
+        // recording side stands in for a device held exclusively, the device
+        // itself is tried every second.
         if let ActiveSource::Capture(dev) = &mut active
             && !headset.active()
         {
@@ -2347,44 +2484,47 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 dev.detach();
                 reopen_ticks = 0;
             }
+            let mut next = None;
             if dev.running.is_none() {
                 reopen_ticks += 1;
-                let every = if reopen_ticks <= 50 { 5 } else { 50 };
-                if reopen_ticks % every == 1
-                    && let Some(capture) = dev.reopen()
-                {
-                    let new_format = capture.format();
-                    if new_format != input_format {
-                        tracing::info!(
-                            "audio capture: format {} Hz {} ch {:?} -> {} Hz {} ch {:?}, starting the pipeline anew",
-                            input_format.sample_rate,
-                            input_format.channels,
-                            input_format.sample_format,
-                            new_format.sample_rate,
-                            new_format.channels,
-                            new_format.sample_format
-                        );
-                        input_format = new_format;
-                        info.source_channels = new_format.channels as u32;
-                        info.source_bits = (new_format.sample_format.bytes_per_sample() * 8) as u32;
-                        let renewed = restart_pipeline(
-                            &mut pipeline,
-                            kind,
-                            &encoder_config,
-                            input_format,
-                            channels,
-                            &input,
-                            &host,
-                        );
-                        if let Err(m) = renewed {
-                            inner.notify(StreamState::Error, m);
-                            lost_for_good = true;
-                            break;
-                        }
-                        inner.stream_info(info.clone());
-                    }
-                    dev.start(capture, &input);
+                // Held exclusively: back within a second of the app letting go
+                let every = if reopen_ticks <= 50 || dev.held { 5 } else { 50 };
+                if reopen_ticks % every == 1 {
+                    next = dev.reopen();
                 }
+            } else if dev.on_recording_side {
+                side_ticks += 1;
+                if side_ticks.is_multiple_of(5) {
+                    next = dev.device_free();
+                }
+            }
+            if let Some(capture) = next {
+                // The recording side stops before the device starts again
+                dev.detach();
+                let new_format = capture.format();
+                if new_format != input_format {
+                    tracing::info!(
+                        "audio capture: format {} Hz {} ch {:?} -> {} Hz {} ch {:?}, starting the pipeline anew",
+                        input_format.sample_rate,
+                        input_format.channels,
+                        input_format.sample_format,
+                        new_format.sample_rate,
+                        new_format.channels,
+                        new_format.sample_format
+                    );
+                    input_format = new_format;
+                    info.source_channels = new_format.channels as u32;
+                    info.source_bits = (new_format.sample_format.bytes_per_sample() * 8) as u32;
+                    let renewed =
+                        restart_pipeline(&mut pipeline, kind, &encoder_config, input_format, channels, &input, &host);
+                    if let Err(m) = renewed {
+                        inner.notify(StreamState::Error, m);
+                        lost_for_good = true;
+                        break;
+                    }
+                    inner.stream_info(info.clone());
+                }
+                dev.start(capture, &input);
             }
         }
         if active.waiting() != info.source.waiting {
@@ -2733,7 +2873,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         beside_after = Instant::now() + BESIDE_STATUS_HOLD;
         // The control channel went with the connection
         if airpods {
-            inner.start_apple(host.clone(), req.device, &airpods_name);
+            inner.start_apple(host.clone(), req.device);
         }
     }
 

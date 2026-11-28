@@ -97,9 +97,11 @@ pub fn connect(host: &BtHost, address: [u8; 6]) -> Result<HearingAid, String> {
         Some(found) => (found.addr, found.name),
         None => (LeAddr { addr: address, addr_type: LeAddr::PUBLIC }, String::new()),
     };
-    let device = host.le_connect_bare(addr, &name, CONNECT_TIMEOUT)?;
-    // In the background while its service is read: the 20 ms interval, the
-    // 2M PHY and long link layer PDUs
+    // The link starts at the 20 ms it streams with: a hearing aid may drop
+    // a link at another interval within its first connection events
+    let device = host.le_connect_bare_at(addr, &name, CONNECT_TIMEOUT, bt_host::ASHA_INTERVAL_20_MS)?;
+    // In the background while its service is read: the connection update
+    // as Android sends it, the 2M PHY and long link layer PDUs
     host.asha_prepare_link(device);
     let services = host.le_services(device);
     let Some(service) = services.iter().find(|s| s.uuid16 == bt_host::ASHA_SERVICE) else {

@@ -443,11 +443,15 @@ impl Render for DeviceCard {
             .gap(theme::S2)
             .min_w_0()
             .when(card.battery, |d| {
-                // Each bud and the case when the earbuds report them
-                let battery = bud_batteries(&key, stream, cx).unwrap_or_else(|| {
-                    battery_level(SharedString::from(format!("battery-{key}")), stream.battery, false, cx)
-                });
-                d.child(battery).child(div().text_color(p.text_2).child("|"))
+                // Each bud and the case when the earbuds report them; no
+                // separator after them, since they wrap and it was left on a
+                // line of its own (#595)
+                match bud_batteries(&key, stream, cx) {
+                    Some(buds) => d.child(buds),
+                    None => d
+                        .child(battery_level(SharedString::from(format!("battery-{key}")), stream.battery, false, cx))
+                        .child(div().text_color(p.text_2).child("|")),
+                }
             })
             .child(
                 div()
@@ -475,8 +479,9 @@ impl Render for DeviceCard {
             .flatten();
         let mic = card.live.then(|| mic_row(&entry, cx)).flatten();
         let noise = card.live.then(|| noise_row(&key, stream, cx)).flatten();
-        // The application it captures is not playing yet (the source is
-        // chosen on Audio Devices)
+        // The application it captures is not playing yet, or another app
+        // holds the device exclusively (the source is chosen on Audio
+        // Devices)
         let waiting = card.waiting.as_ref().map(|w| {
             div()
                 .id(SharedString::from(format!("capture-{key}")))
