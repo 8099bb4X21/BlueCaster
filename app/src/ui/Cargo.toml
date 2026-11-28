@@ -22,6 +22,8 @@ gpui-kit = { version = "0.11", default-features = false, features = ["component"
 tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt"] }
 tracing.workspace = true
 ui-model.workspace = true
+# Developer > Measurements: WAV files of the test signals
+test-signal.workspace = true
 ui-host.workspace = true
 raw-window-handle = "0.6"
 windows-version = "0.1"

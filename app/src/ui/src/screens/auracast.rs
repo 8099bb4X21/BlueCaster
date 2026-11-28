@@ -21,7 +21,7 @@ use ui_model::t;
 use ui_model::view::auracast::{
     Arrangement, Channels, Choices, DeviceNames, MAX_BIGS, PairMode, Quality, ReceiverPick, SOURCE_SETTLE_MS, Session,
     SingleLayout, Source, SourceParams, arrangements, auracast_adapter_choices, followable, receiver_options,
-    receiver_status_text, settled_source, show_adapter, source_options, source_params,
+    receiver_status_text, settled_source, show_adapter, source_of_info, source_options, source_params,
 };
 
 use crate::app;
@@ -92,6 +92,8 @@ pub struct Auracast {
     inputs: Vec<AudioDevice>,
     audio_key: String,
     settle: Option<Task<()>>,
+    /// What the broadcast played when last looked at (its stream info)
+    seen_source: Option<ipc::SourceInfo>,
     /// The saved LE Audio devices to choose receivers from, and what the
     /// broadcast's receivers do (auracast.receivers, read every second)
     candidates: Vec<AuracastReceiverCandidate>,
@@ -122,6 +124,7 @@ impl Auracast {
                     this.audio_key = key;
                     this.read_devices(cx);
                 }
+                this.follow_source(cx);
             }),
             cx.observe_in(&core, window, |this, _, window, cx| this.sync_mixer(window, cx)),
             cx.observe_in(&session, window, |this, _, window, cx| this.sync_mixer(window, cx)),
@@ -174,6 +177,7 @@ impl Auracast {
             inputs: Vec::new(),
             audio_key,
             settle: None,
+            seen_source: None,
             candidates: Vec::new(),
             live_receivers: Vec::new(),
             _poll: poll,
@@ -379,6 +383,23 @@ impl Auracast {
                 }
             });
         }));
+    }
+
+    /// The broadcast's source changed from elsewhere (the measurements'
+    /// test signal and back): the choice shows what plays
+    fn follow_source(&mut self, cx: &mut Context<Self>) {
+        let st = self.stream(cx);
+        let live = self.session.read(cx).s.live(&st);
+        let info = st.info.as_ref().and_then(|i| i.source.clone()).filter(|_| live);
+        if info == self.seen_source {
+            return;
+        }
+        self.seen_source = info.clone();
+        if let Some(playing) = source_of_info(info.as_ref(), &self.outputs, &self.inputs)
+            && playing != self.session.read(cx).choices.source
+        {
+            self.set(cx, |c| c.source = playing);
+        }
     }
 
     /// Follow the Windows volume: kept for the next broadcast, taken by the running one

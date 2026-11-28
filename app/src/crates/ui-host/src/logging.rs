@@ -58,6 +58,22 @@ impl FormatTime for LocalTimer {
     }
 }
 
+/// The local time now as the logs write it ("2026-10-21 23:11:18"), and
+/// today's day folder of the logs (the measurements' log goes there)
+pub fn local_stamp() -> (String, std::path::PathBuf) {
+    let t = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let text = format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second()
+    );
+    (text, paths::day_log_dir(&paths::user_config_dir(), &paths::day_name(t.date())))
+}
+
 /// The settings folder of 2.0.x is moved by whichever process comes first,
 /// but not under a 2.0.x core or v1 that still writes to it (the core
 /// stops them and moves it then). Call before [`init`].

@@ -82,7 +82,13 @@ pub struct UplinkConsumer {
     primed: Primed,
     /// The microphone test: its recording plays in place of the capture
     tap: Option<crate::MicTap>,
+    /// Sees what goes to the encoder (the rate and the samples)
+    watch: Option<Watch>,
 }
+
+/// A watcher of the samples popped: on the encoder's thread, so it must not
+/// block or allocate as a rule
+pub type Watch = Box<dyn FnMut(u32, &[i16]) + Send>;
 
 impl UplinkSink {
     /// An uplink at `rate` Hz whose queue holds `capacity_ms` (at least
@@ -102,8 +108,14 @@ impl UplinkSink {
             resampled: Vec::with_capacity(rate as usize / 10),
             resampler: None,
         };
-        let consumer =
-            UplinkConsumer { rate, consumer, shared, primed: Primed::new(rate, prefill, tolerance), tap: None };
+        let consumer = UplinkConsumer {
+            rate,
+            consumer,
+            shared,
+            primed: Primed::new(rate, prefill, tolerance),
+            tap: None,
+            watch: None,
+        };
         (sink, consumer)
     }
 
@@ -200,7 +212,15 @@ impl UplinkConsumer {
         if let Some(tap) = &self.tap {
             tap.play_into(self.rate, out);
         }
+        if let Some(watch) = self.watch.as_mut() {
+            watch(self.rate, out);
+        }
         r.got
+    }
+
+    /// `watch` sees every pop's samples as they go to the encoder
+    pub fn set_watch(&mut self, watch: Watch) {
+        self.watch = Some(watch);
     }
 
     /// While `tap` plays its recording, it goes to the headphones instead of

@@ -571,6 +571,8 @@ pub struct LeEncoder {
     eq_was_on: bool,
     /// The broadcast's volume, last before resampling; None: none
     gain: Option<crate::gain::GainRamp>,
+    /// A round's copy for Developer > Measurements (grown once while used)
+    measured: Vec<u8>,
 }
 
 impl LeEncoder {
@@ -664,6 +666,7 @@ impl LeEncoder {
             eq: None,
             eq_buf: Vec::new(),
             eq_was_on: false,
+            measured: Vec::new(),
             gain: None,
         })
     }
@@ -760,6 +763,17 @@ impl LeEncoder {
     pub fn push(&mut self, raw: &[u8], sink: &dyn SduSink) {
         let in_ch = usize::from(self.input.channels);
         let t = self.input.sample;
+        // Developer > Measurements: the source's channel options, the
+        // spectrum (a copy, in a buffer kept for it)
+        let mut measured = std::mem::take(&mut self.measured);
+        let raw = if crate::measure::active() {
+            measured.clear();
+            measured.extend_from_slice(raw);
+            crate::measure::process(&mut measured, t, in_ch, self.input.sample_rate);
+            &measured[..]
+        } else {
+            raw
+        };
         let used = in_ch.min(MAX_INPUT);
         let mut ch = [0.0f32; MAX_INPUT];
         let frames = raw.len() / (in_ch * t.bytes());
@@ -828,6 +842,7 @@ impl LeEncoder {
                 }
             }
         }
+        self.measured = measured;
     }
 
     /// Drops the partly filled frame and the resampler's history (buffered

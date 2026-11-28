@@ -58,7 +58,7 @@ impl Sink for ProbeSink {
 type Probe = Option<(Running, Arc<Counters>)>;
 
 fn start(label: &str, source: &Source) -> Probe {
-    let options = CaptureOptions { preferred_rate: None, fill_silence: true };
+    let options = CaptureOptions { preferred_rate: None, fill_silence: true, raw: false };
     match Capture::open(source, &options) {
         Ok(c) => {
             println!("{label}: opened, {:?}", c.format());

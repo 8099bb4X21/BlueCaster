@@ -226,6 +226,16 @@ Development / testing:
                         back left / right: 500, 750, 1000, 1500 Hz), channel
                         n beeping n times every 2 s; for an Auracast matrix
                         layout (single, pairs, ...): each output its own
+  --test-signal <signal>
+                        a test signal instead of the test tone (stereo):
+                        tone, sine:<Hz>, sweep:<from>-<to>:<s>, pink, white
+                        (pink:stereo / white:stereo: each channel its own),
+                        clicks:<ms>, ident (1 beep left, 2 right every 2 s)
+                        or beeps:<beep ms>:<every ms> (each at a random
+                        500-2000 Hz, at least 100 Hz from the last),
+                        then ,level=<dBFS>, ,ch=left|right and ,swap /
+                        ,invert (right channel) / ,mono in that order; e.g.
+                        sweep:20-20000:10,level=-18
   --session-agent       do the session's work (capture, the test tone, device
                         lists) in a second process, the session agent
                         (--capture-agent: the same)
@@ -320,6 +330,8 @@ struct Args {
     test_tone: bool,
     /// --test-tone-quad: the test tone in four channels
     test_tone_quad: bool,
+    /// --test-signal: a test signal in place of the test tone
+    test_signal: Option<bluecaster_core::measure::Signal>,
     /// --session-agent (or --capture-agent): the session-bound work runs in
     /// the session agent (agent.rs)
     session_agent: bool,
@@ -473,6 +485,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         hci_capture: None,
         test_tone: false,
         test_tone_quad: false,
+        test_signal: None,
         session_agent: false,
         eq: Vec::new(),
         duration: None,
@@ -634,6 +647,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--test-tone-quad" => {
                 a.test_tone = true;
                 a.test_tone_quad = true;
+            }
+            "--test-signal" => {
+                let v = value(&mut it, "--test-signal")?;
+                a.test_tone = true;
+                a.test_signal =
+                    Some(bluecaster_core::measure::Signal::parse(&v).map_err(|e| format!("--test-signal: {e}"))?);
             }
             "--session-agent" | "--capture-agent" => a.session_agent = true,
             "--duration" => a.duration = Some(value(&mut it, "--duration")?.parse().map_err(|_| "bad --duration")?),
@@ -1114,6 +1133,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     };
+    bluecaster_core::measure::set_signal(a.test_signal);
     let source = if a.test_tone {
         SourceRequest::TestTone
     } else {
@@ -1992,6 +2012,7 @@ fn le_setup(
 /// device, or system audio
 fn le_source(a: &Args) -> SourceRequest {
     audio_capture::set_test_tone_quad(a.test_tone_quad);
+    bluecaster_core::measure::set_signal(a.test_signal);
     if a.test_tone_quad {
         // Each channel to its own output: the auto matrix, not the one
         // saved in the app (a manual matrix may fold the back into the

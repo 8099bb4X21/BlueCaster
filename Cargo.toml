@@ -20,6 +20,7 @@ members = [
     "app/src/crates/ipc",
     "app/src/crates/voice-link",
     "app/src/crates/dsp",
+    "app/src/crates/test-signal",
     "app/src/crates/hid-input",
     "app/src/crates/input-helper",
     "app/src/crates/pcm-link",
@@ -62,6 +63,7 @@ lc3-sys = { path = "app/src/crates/lc3-sys" }
 aptx-adaptive = { path = "app/src/crates/aptx-adaptive" }
 voice-link = { path = "app/src/crates/voice-link" }
 dsp = { path = "app/src/crates/dsp" }
+test-signal = { path = "app/src/crates/test-signal" }
 hid-input = { path = "app/src/crates/hid-input" }
 input-helper = { path = "app/src/crates/input-helper" }
 pcm-link = { path = "app/src/crates/pcm-link" }

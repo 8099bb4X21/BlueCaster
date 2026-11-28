@@ -39,6 +39,7 @@ pub use remote::{
     AgentChannel, CAPTURE_RING_BYTES, CaptureAgent, CaptureWireError, CaptureWorker, Link, capture_agent_in_use,
     use_capture_agent, valid_channel,
 };
+pub use test_signal as signal;
 pub use tone::RIGHT_HZ as TEST_TONE_RIGHT_HZ;
 pub use tone::{AMPLITUDE as TEST_TONE_AMPLITUDE, LEFT_HZ as TEST_TONE_LEFT_HZ};
 pub use tone::{QUAD_HZ as TEST_TONE_QUAD_HZ, set_quad as set_test_tone_quad};
@@ -63,6 +64,9 @@ pub enum Source {
     /// 1 kHz left / 1.5 kHz right, amplitude 0.5, f32 stereo, 10 ms blocks,
     /// paced in real time (48 kHz unless a rate is given)
     TestTone,
+    /// A test signal ([`signal::Signal`] in its text form) in place of the
+    /// tone, delivered the same way
+    Signal { text: String },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -75,6 +79,11 @@ pub struct CaptureOptions {
     /// nothing, so the stream keeps flowing. Without it a silent device
     /// delivers nothing at all.
     pub fill_silence: bool,
+    /// A recording device as it is: a raw stream, past Windows' processing
+    /// (noise suppression, levelling), where the device allows it. For
+    /// measurements.
+    #[serde(default)]
+    pub raw: bool,
 }
 
 /// Receives the audio. Called on the capture thread, which runs at MMCSS
@@ -139,6 +148,9 @@ pub enum CaptureError {
     Thread(String),
     #[error("the capture thread stopped unexpectedly")]
     ThreadGone,
+    /// A test signal whose text does not parse
+    #[error("test signal: {0}")]
+    Signal(String),
     /// The capture agent failed (it did not start, answer or stay)
     #[error("capture agent: {0}")]
     Agent(String),
@@ -242,7 +254,8 @@ pub(crate) fn register_mmcss() -> Option<win_sys::mmcss::MmcssGuard> {
 
 enum Backend {
     Loopback(loopback::Opened),
-    Tone,
+    /// The test tone, or a test signal in its place
+    Tone(Option<signal::Signal>),
     /// Opened in the session agent (another process)
     Remote(Box<dyn AgentChannel>),
 }
@@ -295,7 +308,17 @@ impl Capture {
                 let rate = options.preferred_rate.filter(|&r| r >= 100).unwrap_or(DEFAULT_RATE);
                 tracing::debug!("audio source: test tone, requested {:?}, using {rate} Hz", options.preferred_rate);
                 let mask = if tone::quad() { tone::QUAD_MASK } else { loopback::STEREO_MASK };
-                (tone::format(rate), mask, Backend::Tone)
+                (tone::format(rate), mask, Backend::Tone(None))
+            }
+            Source::Signal { text } => {
+                let s = signal::Signal::parse(text).map_err(CaptureError::Signal)?;
+                let rate = options.preferred_rate.filter(|&r| r >= 1000).unwrap_or(DEFAULT_RATE);
+                tracing::debug!(
+                    "audio source: test signal {s}, requested {:?}, using {rate} Hz",
+                    options.preferred_rate
+                );
+                let fmt = Format { sample_rate: rate, channels: 2, sample_format: SampleFormat::F32 };
+                (fmt, loopback::STEREO_MASK, Backend::Tone(Some(s)))
             }
         };
         Ok(Capture { format, channel_mask, backend: Some(backend) })
@@ -324,18 +347,21 @@ impl Capture {
         let (thread, shared) = match self.backend.take().expect("backend present until start") {
             Backend::Loopback(o) => o.start(sink)?,
             Backend::Remote(channel) => return remote::start(channel, format, sink),
-            Backend::Tone => {
+            Backend::Tone(signal) => {
                 let shared = Arc::new(Shared::default());
                 let thread_shared = shared.clone();
                 let rate = format.sample_rate;
+                match &signal {
+                    Some(s) => tracing::info!("audio source: test signal {s} at {rate} Hz"),
+                    None => tracing::info!("audio source: test tone at {rate} Hz"),
+                }
                 let thread = thread::Builder::new()
                     .name("test-tone".into())
                     .spawn(move || {
                         let _guard = PanicGuard(thread_shared.clone());
-                        tone::run(rate, sink, thread_shared)
+                        tone::run(rate, signal, sink, thread_shared)
                     })
                     .map_err(|e| CaptureError::Thread(e.to_string()))?;
-                tracing::info!("audio source: test tone at {rate} Hz");
                 (thread, shared)
             }
         };
@@ -475,7 +501,7 @@ mod tests {
 
     #[test]
     fn test_tone_runs_in_real_time() {
-        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: false };
+        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: false, raw: false };
         let cap = Capture::open(&Source::TestTone, &opts).unwrap();
         assert_eq!(cap.format(), Format { sample_rate: 44_100, channels: 2, sample_format: SampleFormat::F32 });
         let counts = Arc::new(Mutex::new(Counts::default()));
@@ -560,7 +586,7 @@ mod tests {
         )
         .spawn()
         .unwrap();
-        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: true };
+        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: true, raw: false };
         let cap = Capture::open(&Source::Application { process_id: child.id() }, &opts).unwrap();
         assert_eq!(cap.format(), Format { sample_rate: 44_100, channels: 2, sample_format: SampleFormat::F32 });
         let counts = Arc::new(Mutex::new(Counts::default()));
