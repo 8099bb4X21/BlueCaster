@@ -153,6 +153,17 @@ BlueCaster 也會持續記錄部分資料，即使問題只發生過一次，事
 
 **設定 > 隨 Windows 啟動** 會在您登入時啟動 BlueCaster。開啟 **在系統匣中啟動** 時，BlueCaster 會在背景啟動：只顯示系統匣圖示，您可以從圖示開啟視窗。關閉此設定時（預設），會開啟主視窗。此設定儲存為 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` 下名為 `BlueCaster` 的值，資料為 `"<folder>\bluecaster-core.exe"`；開啟 **在系統匣中啟動** 時，後面會加上 `--background`。若要手動關閉，請刪除該值。在 v1 上覆蓋安裝 v2 時，會開啟 **在系統匣中啟動**，因為 v1 一律在系統匣中啟動。
 
+## 設定資料夾 {#settings-folder}
+
+BlueCaster 會將設定、已儲存的裝置、配對資訊和記錄檔儲存在 `%AppData%\BlueCaster` 中（**設定 > 開啟設定資料夾**）。若要改用其他資料夾，例如同一台電腦上多個 Windows 系統共用的資料夾，請將環境變數 `BLUECASTER_CONFIG_DIR` 設為該資料夾：
+
+1. 結束 BlueCaster（**設定 > 結束 BlueCaster**）。
+2. 若要保留目前的設定，請將 `%AppData%\BlueCaster` 中的所有內容複製到新資料夾。
+3. 從開始功能表開啟 **編輯您帳戶的環境變數**。新增名為 `BLUECASTER_CONFIG_DIR` 的變數，並將值設為該資料夾，例如 `D:\BlueCaster`。
+4. 登出後重新登入，然後啟動 BlueCaster。
+
+不同 Windows 系統中的磁碟機代號可能不同，因此請在每個系統中輸入該系統看到的路徑。使用同一個藍牙介面卡的系統也會共用配對資訊：在一個系統中配對的耳機，在其他系統中不必重新配對即可連線。請勿在使用同一資料夾的兩個系統中同時執行 BlueCaster。
+
 ## CLI 模式
 
 `bluecaster-core.exe --cli` 會在主控台中串流，使用與視窗相同的核心。請先結束 BlueCaster（系統匣 > **結束**），因為同一時間只有一個程式能使用介面卡。CLI 不會讀取已儲存裝置的設定；所有內容都以選項指定。

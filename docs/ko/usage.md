@@ -153,6 +153,17 @@ BlueCaster는 창이 열려 있든 닫혀 있든 시스템 트레이에서 계�
 
 **설정 > Windows 시작 시 실행**을 켜면 로그인할 때 BlueCaster가 시작됩니다. **트레이에서 시작**이 켜져 있으면 백그라운드에서 시작되어 트레이 아이콘만 나타나며, 창은 트레이 아이콘에서 열 수 있습니다. 꺼져 있으면(기본값) 기본 창이 열립니다. 이 설정은 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` 아래의 `BlueCaster` 값으로 저장됩니다. 데이터는 `"<folder>\bluecaster-core.exe"`이며, **트레이에서 시작**이 켜져 있으면 뒤에 `--background`가 붙습니다. 직접 끄려면 이 값을 삭제하세요. v1 위에 v2를 설치하면 **트레이에서 시작**이 켜집니다. v1은 항상 트레이에서 시작했기 때문입니다.
 
+## 설정 폴더 {#settings-folder}
+
+BlueCaster는 설정, 저장한 장치, 페어링, 로그를 `%AppData%\BlueCaster`에 저장합니다(**설정 > 설정 폴더 열기**). 같은 PC에 설치된 여러 Windows가 함께 쓰는 폴더처럼 다른 폴더를 사용하려면 환경 변수 `BLUECASTER_CONFIG_DIR`을 그 폴더로 설정하세요.
+
+1. BlueCaster를 종료합니다(**설정 > BlueCaster 종료**).
+2. 현재 설정을 유지하려면 `%AppData%\BlueCaster`의 내용을 모두 새 폴더로 복사합니다.
+3. 시작 메뉴에서 **계정의 환경 변수 편집**을 엽니다. 이름이 `BLUECASTER_CONFIG_DIR`인 변수를 추가하고 값에 폴더를 입력합니다(예: `D:\BlueCaster`).
+4. 로그아웃했다가 다시 로그인한 다음 BlueCaster를 시작합니다.
+
+드라이브 문자는 Windows마다 다를 수 있으므로, 각 Windows에서 보이는 경로를 입력하세요. 같은 Bluetooth 어댑터를 쓰는 Windows끼리는 페어링도 공유됩니다. 한쪽에서 페어링한 헤드폰은 다른 쪽에서도 다시 페어링하지 않고 연결됩니다. 같은 폴더를 쓰는 두 Windows에서 BlueCaster를 동시에 실행하지 마세요.
+
 ## CLI 모드
 
 `bluecaster-core.exe --cli`는 창과 같은 코어를 사용해 콘솔에서 스트리밍합니다. 어댑터는 한 번에 한 프로그램만 쓸 수 있으므로 먼저 BlueCaster를 종료하세요(트레이 > **종료**). CLI는 저장된 장치의 설정을 읽지 않으므로, 모든 설정을 옵션으로 지정합니다.

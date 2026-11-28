@@ -152,6 +152,17 @@ Con **Configuración** > **Minimizar en la bandeja del sistema** activado (el va
 
 **Configuración** > **Iniciar con Windows** inicia BlueCaster al iniciar sesión. Con **Iniciar en la bandeja** activado, se inicia en segundo plano: solo aparece el icono de la bandeja, desde el que puede abrir la ventana. Si está desactivado (el valor predeterminado), se abre la ventana principal. El ajuste se guarda como el valor `BlueCaster` en `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, con los datos `"<folder>\bluecaster-core.exe"`, seguidos de `--background` si **Iniciar en la bandeja** está activado. Para desactivarlo manualmente, elimine ese valor. Al instalar la v2 sobre la v1 se activa **Iniciar en la bandeja**, porque la v1 siempre se iniciaba en la bandeja.
 
+## Carpeta de configuración {#settings-folder}
+
+BlueCaster guarda su configuración, los dispositivos guardados, los emparejamientos y los registros en `%AppData%\BlueCaster` (**Configuración > Abrir la carpeta de configuración**). Para usar otra carpeta, por ejemplo una que comparten varias instalaciones de Windows en el mismo equipo, establezca la variable de entorno `BLUECASTER_CONFIG_DIR` en esa carpeta:
+
+1. Salga de BlueCaster (**Configuración > Salir de BlueCaster**).
+2. Para conservar su configuración actual, copie todo el contenido de `%AppData%\BlueCaster` en la nueva carpeta.
+3. Abra **Editar las variables de entorno de esta cuenta** desde el menú Inicio. Agregue una variable llamada `BLUECASTER_CONFIG_DIR` y escriba la carpeta como valor, por ejemplo `D:\BlueCaster`.
+4. Cierre la sesión, vuelva a iniciarla e inicie BlueCaster.
+
+Las letras de unidad pueden variar entre instalaciones, así que en cada instalación escriba la ruta tal como la ve esa instalación. Las instalaciones que usan el mismo adaptador Bluetooth también comparten los emparejamientos: unos auriculares emparejados en una instalación se conectan en las demás sin volver a emparejarlos. No ejecute BlueCaster en dos instalaciones con la misma carpeta a la vez.
+
 ## Modo CLI
 
 `bluecaster-core.exe --cli` transmite desde una consola con el mismo núcleo que la ventana. Cierre antes BlueCaster (bandeja > **Salir**), porque solo un programa a la vez puede usar el adaptador. La CLI no lee los ajustes de los dispositivos guardados; todo se indica mediante opciones.

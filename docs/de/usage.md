@@ -153,6 +153,17 @@ Ist **Einstellungen > In den Infobereich minimieren** eingeschaltet (Standard), 
 
 **Einstellungen > Mit Windows starten** startet BlueCaster bei der Anmeldung. Ist **Im Infobereich starten** eingeschaltet, startet es im Hintergrund: Nur das Symbol im Infobereich erscheint, und Sie öffnen das Fenster darüber. Ist die Option aus (Standard), öffnet sich das Hauptfenster. Gespeichert wird die Einstellung als Wert `BlueCaster` unter `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` mit den Daten `"<folder>\bluecaster-core.exe"`, gefolgt von `--background`, wenn **Im Infobereich starten** eingeschaltet ist. Um die Funktion von Hand auszuschalten, löschen Sie diesen Wert. Wird v2 über v1 installiert, wird **Im Infobereich starten** eingeschaltet, da v1 immer im Infobereich startete.
 
+## Einstellungsordner {#settings-folder}
+
+BlueCaster speichert seine Einstellungen, gespeicherten Geräte, Kopplungen und Protokolle in `%AppData%\BlueCaster` (**Einstellungen > Einstellungsordner öffnen**). Um einen anderen Ordner zu verwenden, etwa einen, den mehrere Windows-Installationen auf demselben PC gemeinsam nutzen, setzen Sie die Umgebungsvariable `BLUECASTER_CONFIG_DIR` auf diesen Ordner:
+
+1. Beenden Sie BlueCaster (**Einstellungen > BlueCaster beenden**).
+2. Um Ihre aktuellen Einstellungen zu behalten, kopieren Sie den gesamten Inhalt von `%AppData%\BlueCaster` in den neuen Ordner.
+3. Öffnen Sie über das Startmenü **Umgebungsvariablen für dieses Konto bearbeiten**. Fügen Sie eine Variable namens `BLUECASTER_CONFIG_DIR` hinzu, und geben Sie als Wert den Ordner ein, zum Beispiel `D:\BlueCaster`.
+4. Melden Sie sich ab und wieder an, und starten Sie BlueCaster.
+
+Laufwerksbuchstaben können sich zwischen Installationen unterscheiden. Geben Sie deshalb in jeder Installation den Pfad so ein, wie diese Installation ihn sieht. Installationen mit demselben Bluetooth-Adapter teilen auch die Kopplungen: Kopfhörer, die in einer Installation gekoppelt wurden, verbinden sich in den anderen ohne erneute Kopplung. Führen Sie BlueCaster nicht gleichzeitig in zwei Installationen mit demselben Ordner aus.
+
 ## CLI-Modus
 
 `bluecaster-core.exe --cli` streamt aus einer Konsole und nutzt denselben Kern wie das Fenster. Beenden Sie BlueCaster vorher (Infobereich > **Beenden**), denn nur ein Programm kann den Adapter gleichzeitig verwenden. Die CLI liest die Einstellungen der gespeicherten Geräte nicht; Sie übergeben alles als Optionen.
