@@ -76,7 +76,8 @@ pub fn fft_len(asked: usize) -> usize {
 /// [`LOW_HZ`] up to `high_hz` (half the rate when 0)
 pub fn spectrum(rate: u32, frames: &[[f32; 2]], bands: usize, high_hz: f64) -> Spectrum {
     let bands = bands.clamp(MIN_BANDS, MAX_BANDS);
-    let n = if frames.len() < 2 { 2 } else { 1 << frames.len().ilog2() };
+    // At least 4 points (3 bins): the peak below needs a bin either side
+    let n = if frames.len() < 4 { 4 } else { 1 << frames.len().ilog2() };
     let frames = &frames[frames.len().saturating_sub(n)..];
     let window = hann(n);
     let gain: f64 = window.iter().sum::<f64>() / 2.0;
@@ -112,7 +113,8 @@ pub fn spectrum(rate: u32, frames: &[[f32; 2]], bands: usize, high_hz: f64) -> S
     // The strongest bin above the lowest band, refined between its neighbours
     let both: Vec<f64> = ml.iter().zip(&mr).map(|(a, b)| a.max(*b)).collect();
     let k_low = ((LOW_HZ / bin_hz).ceil() as usize).max(1);
-    let k = (k_low..both.len() - 1).max_by(|&a, &b| both[a].total_cmp(&both[b])).unwrap_or(k_low);
+    let k =
+        (k_low..both.len() - 1).max_by(|&a, &b| both[a].total_cmp(&both[b])).unwrap_or(k_low).clamp(1, both.len() - 2);
     let (a, b, c) = (db(both[k - 1]), db(both[k]), db(both[k + 1]));
     let d = a - 2.0 * b + c;
     let shift = if d.abs() > 1e-9 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
@@ -463,6 +465,15 @@ mod tests {
         let above = s.bands_hz.iter().position(|&f| f > 25_000.0).unwrap();
         assert!(s.left[above..].iter().all(|&v| v == FLOOR_DB));
         assert!((s.peak_hz - 1_000.0).abs() < 5.0);
+    }
+
+    #[test]
+    fn a_few_frames_or_none_give_a_spectrum() {
+        for n in 0..6 {
+            let s = spectrum(48_000, &sine(1_000.0, 0.5, 48_000, n), 64, 0.0);
+            assert_eq!(s.left.len(), 64, "{n}");
+            assert!(s.peak_hz.is_finite(), "{n}");
+        }
     }
 
     #[test]

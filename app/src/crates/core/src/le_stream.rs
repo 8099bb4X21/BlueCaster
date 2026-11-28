@@ -692,50 +692,51 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut mic_streams = 1;
     let mut mic = open_mic(inner, &mut started, mic_target.as_ref(), mic_streams, &mut mic_note);
 
-    let report = |started: &LeStreamStarted, audio: Option<&LeAudioPath>, note: Option<&Msg>| {
-        // Which earbuds of a set play (a member may be left out: not found,
-        // or its link went down)
-        inner.notify(StreamState::Streaming, note.cloned().unwrap_or_else(|| set_status(&host, started, &[], 0)));
-        let details = LeStreamDetails::of(started);
-        let plan = &started.status.plan;
-        let channels = plan.channel_count() as u32;
-        let rate = plan.preset.sampling_hz;
-        let format = audio.map(LeAudioPath::format);
-        // What the TWS mixer shows of the capture
-        if let (Some(_), Some(a)) = (&tws_mix, audio) {
-            crate::matrix_mix::set_live(
-                crate::matrix_mix::Target::Tws,
-                Some(crate::matrix_mix::Live {
-                    channels: usize::from(a.format().channels),
-                    mask: a.channel_mask(),
-                    rear: false,
-                    sub: ipc::AuracastSub::None,
-                }),
-            );
-        }
-        inner.set_le_stream(Some(details));
-        inner.mic_rates(plan.source.as_ref().map(|s| s.rates.clone()).unwrap_or_default());
-        inner.stream_info(StreamInfo {
-            codec: CODEC_NAME.into(),
-            bitrate_kbps: plan.preset.kbps_per_channel() * channels,
-            sample_rate: rate,
-            channels,
-            bits: 0,
-            source_sample_rate: format.map_or(rate, |f| f.sample_rate),
-            source_channels: format.map_or(2, |f| f.channels as u32),
-            source_bits: format.map_or(16, |f| (f.sample_format.bytes_per_sample() * 8) as u32),
-            requested_codec: None,
-            requested_in_use: false,
-            abr: false,
-            bitrate_capped: false,
-            hi_res_set: false,
-            low_latency: false,
-            source: req.source.info(),
-            details: None,
-        });
-        tracing::info!("LE Audio streaming: {}", started.status.summary);
-    };
-    report(&started, audio.as_ref(), mic_note.as_ref());
+    let report =
+        |started: &LeStreamStarted, audio: Option<&LeAudioPath>, note: Option<&Msg>, source: &SourceRequest| {
+            // Which earbuds of a set play (a member may be left out: not found,
+            // or its link went down)
+            inner.notify(StreamState::Streaming, note.cloned().unwrap_or_else(|| set_status(&host, started, &[], 0)));
+            let details = LeStreamDetails::of(started);
+            let plan = &started.status.plan;
+            let channels = plan.channel_count() as u32;
+            let rate = plan.preset.sampling_hz;
+            let format = audio.map(LeAudioPath::format);
+            // What the TWS mixer shows of the capture
+            if let (Some(_), Some(a)) = (&tws_mix, audio) {
+                crate::matrix_mix::set_live(
+                    crate::matrix_mix::Target::Tws,
+                    Some(crate::matrix_mix::Live {
+                        channels: usize::from(a.format().channels),
+                        mask: a.channel_mask(),
+                        rear: false,
+                        sub: ipc::AuracastSub::None,
+                    }),
+                );
+            }
+            inner.set_le_stream(Some(details));
+            inner.mic_rates(plan.source.as_ref().map(|s| s.rates.clone()).unwrap_or_default());
+            inner.stream_info(StreamInfo {
+                codec: CODEC_NAME.into(),
+                bitrate_kbps: plan.preset.kbps_per_channel() * channels,
+                sample_rate: rate,
+                channels,
+                bits: 0,
+                source_sample_rate: format.map_or(rate, |f| f.sample_rate),
+                source_channels: format.map_or(2, |f| f.channels as u32),
+                source_bits: format.map_or(16, |f| (f.sample_format.bytes_per_sample() * 8) as u32),
+                requested_codec: None,
+                requested_in_use: false,
+                abr: false,
+                bitrate_capped: false,
+                hi_res_set: false,
+                low_latency: false,
+                source: source.info(),
+                details: None,
+            });
+            tracing::info!("LE Audio streaming: {}", started.status.summary);
+        };
+    report(&started, audio.as_ref(), mic_note.as_ref(), &source);
     // The set first: the other earbud is never saved as a device of its own
     inner.learn_le_set(&host, &req.device, &started.status.devices, le.extra_devices.is_empty());
     inner.save_le_device(&addr, &req.device_name);
@@ -830,6 +831,11 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             volume = crate::volume_sync::EndpointChoice::for_stream(&req.volume_sync, &source)
                 .map(crate::volume_sync::VolumeSyncer::new);
             mutes_output = req.mutes_output(&source);
+            // The window shows the new source and its format (and the TWS
+            // mixer its channels)
+            if audio.is_some() {
+                report(&started, audio.as_ref(), mic_note.as_ref(), &source);
+            }
         }
         // The flag after the count: a stream lost ends its sending, which
         // looks like no stalled CIS and is no reason to say "Connected". The
@@ -1054,7 +1060,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                             break;
                         }
                     };
-                    report(&started, audio.as_ref(), mic_note.as_ref());
+                    report(&started, audio.as_ref(), mic_note.as_ref(), &source);
                     continue;
                 }
                 None => rejoin.restored(Instant::now(), false),
@@ -1218,7 +1224,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             default_guard = switch_default(&source);
             switch_default_again = false;
         }
-        report(&started, audio.as_ref(), mic_note.as_ref());
+        report(&started, audio.as_ref(), mic_note.as_ref(), &source);
     }
 
     // Still looking for or connecting a member: the stop cancels that

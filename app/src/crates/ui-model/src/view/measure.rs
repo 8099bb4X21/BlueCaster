@@ -43,13 +43,23 @@ pub fn build(kind: &str, params: &[String], level: Option<i32>, channels: Channe
         "beeps" => format!("beeps:{}:{}", p(0), p(1)),
         k => k.to_string(),
     };
-    if let Some(db) = level {
-        text.push_str(&format!(",level={db}"));
-    }
-    if channels != Channels::Both {
-        text.push_str(&format!(",ch={}", channels.name()));
+    // The stream's own source keeps its level and channels: only swap,
+    // invert and mono apply to it
+    if takes_level(kind) {
+        if let Some(db) = level {
+            text.push_str(&format!(",level={db}"));
+        }
+        if channels != Channels::Both {
+            text.push_str(&format!(",ch={}", channels.name()));
+        }
     }
     Signal::parse(&text)
+}
+
+/// Whether the kind takes a level and a channel choice (the stream's own
+/// source does not: nothing is generated)
+pub fn takes_level(kind: &str) -> bool {
+    kind != "source"
 }
 
 /// The fields of a signal: its kind's name and parameters
@@ -433,6 +443,9 @@ mod tests {
             assert_eq!((k, p.len()), (kind, fields(kind).len()));
         }
         assert_eq!(build("tone", &[], None, Channels::Both).unwrap(), Signal::default());
+        // The stream's own source: no level, no channel choice
+        assert_eq!(build("source", &[], Some(-18), Channels::Left).unwrap().to_string(), "source");
+        assert!(takes_level("pink") && !takes_level("source"));
     }
 
     #[test]

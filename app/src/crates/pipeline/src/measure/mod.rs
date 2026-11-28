@@ -164,12 +164,21 @@ pub fn process(raw: &mut [u8], t: SampleType, in_ch: usize, rate: u32) {
     if (bits & ON == 0 || bits == ON) && !keep {
         return;
     }
-    let mut kept = keep.then(|| INPUT.lock().unwrap_or_else(|e| e.into_inner()));
-    if let Some(m) = kept.as_mut() {
-        m.ready(rate);
-        m.at_us = now_us();
+    if !keep {
+        apply(raw, t, in_ch, bits, None);
+        return;
     }
-    apply(raw, t, in_ch, bits, kept.as_deref_mut());
+    // Through a Keeper of this encode thread: it never waits for the
+    // window's copy of the ring (the frames wait for the next round)
+    thread_local! {
+        static INPUT_KEEPER: std::cell::RefCell<(Keeper, Vec<[f32; 2]>)> =
+            std::cell::RefCell::new((Keeper::new(Side::Input), Vec::new()));
+    }
+    INPUT_KEEPER.with_borrow_mut(|(keeper, frames)| {
+        frames.clear();
+        apply(raw, t, in_ch, bits, Some(frames));
+        keeper.keep(rate, frames);
+    });
 }
 
 /// Which ring a [`Keeper`] fills
@@ -235,7 +244,7 @@ impl Keeper {
 }
 
 /// [`process`] with the options `bits`, keeping the frames in `kept`
-fn apply(raw: &mut [u8], t: SampleType, in_ch: usize, bits: u8, mut kept: Option<&mut Ring>) {
+fn apply(raw: &mut [u8], t: SampleType, in_ch: usize, bits: u8, mut kept: Option<&mut Vec<[f32; 2]>>) {
     let frame = in_ch * t.bytes();
     if frame == 0 {
         return;
@@ -334,7 +343,12 @@ pub fn analyse(bands: usize, fft_len: usize) -> Analysis {
             }
             _ => 0,
         };
-        let frames = INPUT.lock().unwrap_or_else(|e| e.into_inner()).last(n, skip);
+        let m = INPUT.lock().unwrap_or_else(|e| e.into_inner());
+        // Not that much held yet (the ring started again, at another
+        // rate, say): the newest frames
+        let skip = if skip + n <= m.held() { skip } else { 0 };
+        let frames = m.last(n, skip);
+        drop(m);
         spectrum(rate, &frames, bands, high)
     });
     let output = output.map(|o| spectrum(o.rate, &o.frames, bands, high));
@@ -348,13 +362,12 @@ mod tests {
     #[test]
     fn the_options_turn_the_channels_in_place() {
         // (Not through the process-wide options: other tests encode meanwhile)
-        let mut m = Ring::new();
-        m.ready(48_000);
+        let mut kept = Vec::new();
         let mut raw: Vec<u8> = [0.5f32, 0.25].iter().flat_map(|v| v.to_le_bytes()).collect();
-        apply(&mut raw, SampleType::F32, 2, bits_of(Some((true, true, false))), Some(&mut m));
+        apply(&mut raw, SampleType::F32, 2, bits_of(Some((true, true, false))), Some(&mut kept));
         let out: Vec<f32> = raw.chunks(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         assert_eq!(out, [0.25, -0.5]);
-        assert_eq!((m.frames[0], m.pos, m.total), ([0.25, -0.5], 1, 1));
+        assert_eq!(kept, [[0.25, -0.5]]);
         // Antiphase and mono: silence
         let mut raw: Vec<u8> = [1000i16, 1000].iter().flat_map(|v| v.to_le_bytes()).collect();
         apply(&mut raw, SampleType::I16, 2, bits_of(Some((false, true, true))), None);

@@ -36,7 +36,7 @@ use ui_model::view::measure::{
     SPECTRUM_DEFAULT_FFT_LEN, SPECTRUM_FFT_LENS, SPECTRUM_KEY_MARKS_HZ, SPECTRUM_MARKS_HZ, WAV_DEFAULT_RATE,
     WAV_DEFAULT_SECONDS, WAV_FOLDER, WAV_RATES, WAV_SECONDS, build, db_field, default_params, diff_y, fft_resolution,
     fields, freq_x, hz_field, hz_text, kinds, level_of, level_y, params_of, saves_wav, scope_xy, sonogram_row,
-    sonogram_runs, wav_name,
+    sonogram_runs, takes_level, wav_name,
 };
 use ui_model::view::measure_summary::{
     DEFAULT_EDGE_DB, EDGE_DBS, Stat, SummaryAcc, codec_band, edge_text, hz_short, log_line as summary_log_line,
@@ -215,6 +215,13 @@ impl Measure {
             cx.notify();
         })
         .detach();
+        // The recorder and the second output end with the tab: no
+        // microphone left open, no speaker left playing the signal
+        cx.on_release(|_: &mut Measure, cx| {
+            app::request::<serde_json::Value>(Method::MeasureRecord { device: None }, cx).detach();
+            app::request::<serde_json::Value>(Method::MeasureSecondOutput { device: None }, cx).detach();
+        })
+        .detach();
         // The spectrum while the tab shows (the task ends with it)
         cx.spawn(async move |this: WeakEntity<Measure>, cx: &mut gpui_kit::AsyncApp| {
             loop {
@@ -353,7 +360,11 @@ impl Measure {
         let name = |list: &[AudioDevice], id: &Option<String>| {
             id.as_ref().map_or_else(
                 || "off".to_string(),
-                |id| list.iter().find(|d| &d.id == id).map_or_else(|| id.clone(), |d| d.name.clone()),
+                |id| {
+                    list.iter()
+                        .find(|d| &d.id == id)
+                        .map_or_else(|| "a device no longer listed".to_string(), |d| d.name.clone())
+                },
             )
         };
         let stream = match (&st.info, st.state) {
@@ -871,13 +882,14 @@ impl Measure {
             std::fs::create_dir_all(&dir)
                 .and_then(|()| std::fs::write(&path, test_signal::wav(&s, rate, f64::from(seconds))))
                 .map(|()| path.display().to_string())
-                .map_err(|e| format!("{}: {e}", path.display()))
+                .map_err(|e| {
+                    // The log gets the kind of error, not the user's path
+                    tracing::warn!("measurements: WAV not saved: {:?}", e.kind());
+                    format!("{}: {e}", path.display())
+                })
         });
         cx.spawn(async move |this: WeakEntity<Measure>, cx: &mut gpui_kit::AsyncApp| {
             let result = write.await;
-            if let Err(e) = &result {
-                tracing::warn!("measurements: WAV not saved: {e}");
-            }
             let _ = this.update(cx, |this, cx| {
                 this.saving = false;
                 this.saved = Some(result);
@@ -917,24 +929,35 @@ impl Measure {
                 Choice::new(*l, label)
             })
             .collect();
-        let level = ui::select("measure-level", &self.level, level_choices, false, move |l: &Option<i32>, _, cx| {
-            let l = *l;
-            let _ = this.update(cx, |this, cx| {
-                this.level = l;
-                cx.notify();
-            });
-        });
+        let level = ui::select(
+            "measure-level",
+            &self.level,
+            level_choices,
+            !takes_level(self.kind),
+            move |l: &Option<i32>, _, cx| {
+                let l = *l;
+                let _ = this.update(cx, |this, cx| {
+                    this.level = l;
+                    cx.notify();
+                });
+            },
+        );
         let this = cx.weak_entity();
         let channel_choices =
             Channels::ALL.into_iter().map(|c| Choice::new(c, t(&format!("ui.dev.measure_ch_{}", c.name())))).collect();
-        let channels =
-            ui::select("measure-channels", &self.channels, channel_choices, false, move |c: &Channels, _, cx| {
+        let channels = ui::select(
+            "measure-channels",
+            &self.channels,
+            channel_choices,
+            !takes_level(self.kind),
+            move |c: &Channels, _, cx| {
                 let c = *c;
                 let _ = this.update(cx, |this, cx| {
                     this.channels = c;
                     cx.notify();
                 });
-            });
+            },
+        );
         let text = match signal {
             Ok(s) => {
                 div().font_family(theme::FONT_MONO).text_size(theme::FS_SMALL).child(s.to_string()).into_any_element()

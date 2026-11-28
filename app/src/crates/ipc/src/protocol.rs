@@ -2561,15 +2561,14 @@ pub enum Method {
         #[serde(default)]
         signal: Option<String>,
     },
-    /// -> bool: the A2DP stream (or broadcast) streaming plays the test
-    /// signal. Developer mode only.
+    /// -> bool: the stream streaming (A2DP, LE Audio or a broadcast) plays
+    /// the test signal. Developer mode only.
     #[serde(rename = "measure.playing")]
     MeasurePlaying,
     /// -> bool: the test signal in place of the streaming source (`on`),
     /// the stream's link kept, or that source back (off). Error
-    /// measure.not_streaming: no A2DP stream or broadcast streams (an LE
-    /// Audio unicast stream does not change its source). Developer mode
-    /// only.
+    /// measure.not_streaming: nothing streams (it connects, reconnects,
+    /// starts or stops). Developer mode only.
     #[serde(rename = "measure.play")]
     MeasurePlay { on: bool },
     /// -> MeasureAnalysis: the spectra of what the stream sends (before the

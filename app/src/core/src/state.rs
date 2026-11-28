@@ -3443,7 +3443,7 @@ impl CoreState {
         }
         let Some(id) = device else { return Ok(None) };
         let rec = bluecaster_core::measure::Recorder::open(id).map_err(|e| {
-            tracing::warn!("measurements: recorder {id}: {e}");
+            tracing::warn!("measurements: the recorder does not open: {e}");
             ErrorInfo {
                 code: "measure.record_failed".into(),
                 message: Msg { key: "error.measure_record_failed".into(), args: vec![e] },
@@ -4552,31 +4552,36 @@ impl CoreState {
             Method::MeasureSpectrum { bands, fft_len } => {
                 self.developer_only()?;
                 pipeline::measure::keep_samples();
-                let a = pipeline::measure::analyse(bands as usize, fft_len as usize);
-                let side = |s: pipeline::measure::Spectrum| ipc::MeasureSpectrum {
-                    rate: s.rate,
-                    bands_hz: s.bands_hz.iter().map(|&v| v as f32).collect(),
-                    left: s.left.iter().map(|&v| v as f32).collect(),
-                    right: s.right.iter().map(|&v| v as f32).collect(),
-                    peak_hz: s.peak_hz as f32,
-                    peak_db: s.peak_db as f32,
-                    rms_left: s.rms_left as f32,
-                    rms_right: s.rms_right as f32,
-                    correlation: s.correlation.map(|c| c as f32),
-                    lr_lag_ms: s.lr_lag_ms.map(|v| v as f32),
-                    scope: s.scope,
-                };
-                let recorder =
-                    self.measure_recorder.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.info());
-                let second = self.measure_second.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|o| o.info());
-                Ok(json(&ipc::MeasureAnalysis {
-                    input: a.input.map(side),
-                    output: a.output.map(side),
-                    delay_ms: a.delay.map(|d| d.ms as f32),
-                    delay_match: a.delay.map(|d| d.score as f32),
-                    recorder,
-                    second,
+                // FFTs and, once a second, the delay search: not on the
+                // async runtime
+                blocking(Box::new(move |me| {
+                    let a = pipeline::measure::analyse(bands as usize, fft_len as usize);
+                    let side = |s: pipeline::measure::Spectrum| ipc::MeasureSpectrum {
+                        rate: s.rate,
+                        bands_hz: s.bands_hz.iter().map(|&v| v as f32).collect(),
+                        left: s.left.iter().map(|&v| v as f32).collect(),
+                        right: s.right.iter().map(|&v| v as f32).collect(),
+                        peak_hz: s.peak_hz as f32,
+                        peak_db: s.peak_db as f32,
+                        rms_left: s.rms_left as f32,
+                        rms_right: s.rms_right as f32,
+                        correlation: s.correlation.map(|c| c as f32),
+                        lr_lag_ms: s.lr_lag_ms.map(|v| v as f32),
+                        scope: s.scope,
+                    };
+                    let recorder =
+                        me.measure_recorder.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.info());
+                    let second = me.measure_second.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|o| o.info());
+                    Ok(json(&ipc::MeasureAnalysis {
+                        input: a.input.map(side),
+                        output: a.output.map(side),
+                        delay_ms: a.delay.map(|d| d.ms as f32),
+                        delay_match: a.delay.map(|d| d.score as f32),
+                        recorder,
+                        second,
+                    }))
                 }))
+                .await
             }
             Method::MeasureRecord { device } => {
                 self.developer_only()?;

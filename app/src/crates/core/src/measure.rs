@@ -113,20 +113,29 @@ pub struct Recorder {
     running: audio_capture::Running,
 }
 
+/// A capture error's text without the device ID it may hold (it goes to
+/// the log)
+fn without_id(e: &audio_capture::CaptureError) -> String {
+    match e {
+        audio_capture::CaptureError::DeviceNotFound(_) => "recording device not found".into(),
+        other => other.to_string(),
+    }
+}
+
 impl Recorder {
     /// Records from the device `id` (in the session agent once one is
     /// installed) at its own rate
     pub fn open(id: &str) -> Result<Recorder, String> {
         let source = Source::CaptureDevice { id: id.to_string() };
         let options = audio_capture::CaptureOptions { preferred_rate: None, fill_silence: false, raw: true };
-        let capture = audio_capture::Capture::open(&source, &options).map_err(|e| e.to_string())?;
+        let capture = audio_capture::Capture::open(&source, &options).map_err(|e| without_id(&e))?;
         let f = capture.format();
         tracing::info!("measurements: recorder {} Hz, {} channel(s), {:?}", f.sample_rate, f.channels, f.sample_format);
         let sink = RecorderSink {
             keeper: pipeline::measure::Keeper::new(pipeline::measure::Side::Output),
             frames: Vec::new(),
         };
-        let running = capture.start(Box::new(sink)).map_err(|e| e.to_string())?;
+        let running = capture.start(Box::new(sink)).map_err(|e| without_id(&e))?;
         Ok(Recorder { id: id.to_string(), running })
     }
 

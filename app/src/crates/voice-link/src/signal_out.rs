@@ -160,7 +160,11 @@ fn thread_main(
     let (name, rate, channels, client, event, render) = match result {
         Ok(s) => s,
         Err(e) => {
-            tracing::warn!("measurements: second output: {e}");
+            // (Not the device ID that DeviceNotFound holds)
+            match &e {
+                RenderError::DeviceNotFound(_) => tracing::warn!("measurements: second output: device not found"),
+                e => tracing::warn!("measurements: second output: {e}"),
+            }
             let _ = ready.send(Err(e));
             return;
         }
