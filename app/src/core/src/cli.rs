@@ -90,7 +90,8 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
                         statistics of a measuring receiver (tools/linux_sink);
                         without -d, stream to that receiver
   --scan [seconds]      list nearby devices and exit (with --le-audio: the LE
-                        Audio devices too)
+                        Audio devices too; with --asha: scan first, then
+                        connect, as the window does)
   --probe               read what the adapter answers (read commands only, no
                         HCI init; for adapters BlueCaster cannot use yet), save it
                         to logs\\probe and exit
@@ -1005,7 +1006,22 @@ pub fn run(args: &[String]) -> i32 {
         return code;
     }
 
-    if let Some(secs) = a.scan {
+    if let (Some(secs), false) = (a.scan, a.asha.aids.is_empty()) {
+        // Hearing aids: the app's device scan first, then the stream, as in
+        // the window (a hearing aid is recognized by what the scan saw)
+        service.set_hearing_aids_cli(true);
+        match service.scan_devices(secs, &mut |_| {}) {
+            Ok(found) => print_scanned(&found),
+            Err(m) => {
+                eoutln!("{m}");
+                service.shutdown();
+                capture.stop();
+                return 1;
+            }
+        }
+    }
+
+    if let Some(secs) = a.scan.filter(|_| a.asha.aids.is_empty()) {
         let code = match service.scan(secs) {
             Ok(found) => {
                 for d in found {

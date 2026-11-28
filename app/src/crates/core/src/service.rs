@@ -222,7 +222,15 @@ fn hearing_aid_entries(results: &[LeScanResult], saved_le: &[SavedDevice]) -> Ve
     let mut out: Vec<Seen> = Vec::new();
     for r in results.iter().filter(|r| r.connectable && (!r.le_audio || r.appearance_only)) {
         let Some(aid) = r.hearing_aid else { continue };
+        // A saved hearing aid that advertises with a new private address is
+        // listed under the saved one (found again by its HiSyncId)
         let address = r.identity.unwrap_or(r.addr).to_string();
+        let address = saved_le
+            .iter()
+            .find(|d| {
+                bt_host::parse_addr(&d.address).and_then(crate::asha::remembered).is_some_and(|(_, seen)| seen == aid)
+            })
+            .map_or(address, |d| d.address.clone());
         if let Some(seen) = out.iter_mut().find(|s| s.entry.address == address) {
             if !r.name.is_empty() {
                 seen.entry.name = r.name.clone();
@@ -2653,6 +2661,7 @@ impl Service {
                 list.extend(le);
             }
             if aids_le {
+                crate::asha::remember_seen(&results);
                 list.extend(hearing_aid_entries(&results, &saved_le));
             }
             if hid_le {
@@ -2690,6 +2699,9 @@ impl Service {
             let hid = if hid_le { hid_le_entries(&results) } else { Vec::new() };
             if hid_le {
                 tracing::info!("LE scan: {} keyboard(s) or mice", hid.len());
+            }
+            if aids_le {
+                crate::asha::remember_seen(&results);
             }
             let aids = if aids_le { hearing_aid_entries(&results, &saved_le) } else { Vec::new() };
             if !aids.is_empty() {
@@ -3350,6 +3362,26 @@ mod tests {
         let by_appearance = LeScanResult { appearance_only: true, ..both };
         assert!(le_scan_entries(std::slice::from_ref(&by_appearance), &[], &[], &no_sets()).0.is_empty());
         assert_eq!(hearing_aid_entries(&[by_appearance], &[]).len(), 1);
+    }
+
+    #[test]
+    fn a_saved_hearing_aid_with_a_new_private_address_keeps_its_entry() {
+        let advert = bt_host::HearingAidAdvert { right: false, binaural: false, set: [0xC5, 0x94, 0x4B, 0xE4] };
+        let at = |addr: &str| LeScanResult {
+            le_audio: false,
+            connectable: true,
+            hearing_aid: Some(advert),
+            addr: bt_host::LeAddr { addr: bt_host::parse_addr(addr).unwrap(), addr_type: bt_host::LeAddr::RANDOM },
+            ..le(addr, "AudioStream Adapter", None)
+        };
+        // Saved while it advertised as 7E:5A:..., seen as 67:78:... now
+        crate::asha::remember_seen(&[at("7E:5A:23:4A:8E:3E")]);
+        let saved = [SavedDevice { address: "7E:5A:23:4A:8E:3E".into(), name: "Aid".into(), le_audio: true }];
+        let now = [at("67:78:77:2E:D5:6A")];
+        crate::asha::remember_seen(&now);
+        assert_eq!(hearing_aid_entries(&now, &saved)[0].address, "7E:5A:23:4A:8E:3E");
+        // Not saved: listed as it advertises
+        assert_eq!(hearing_aid_entries(&now, &[])[0].address, "67:78:77:2E:D5:6A");
     }
 
     #[test]

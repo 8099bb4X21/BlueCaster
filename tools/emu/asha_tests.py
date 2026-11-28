@@ -12,6 +12,9 @@ hearing aid beside an A2DP stream of asha.rs):
                 hearing aid beside it, delayed 40 ms
   asha-retry    emu_asha.py --layout left --drop-first 1: the first link
                 fails to be established (0x3E); BlueCaster connects again
+  asha-new-address  emu_asha.py --layout left --new-address-after-scan:
+                the hearing aid takes a new private address after the scan
+                that found it; BlueCaster finds it again by its HiSyncId
 
 Checked from both logs and the G.722 each hearing aid wrote (decoded with
 g722.py):
@@ -55,6 +58,9 @@ CASES = {
                      {'right': ([1500], [1000])}),
     'asha-retry': ('emu_asha.py', ['--layout', 'left', '--drop-first', '1'], ['--asha', LEFT],
                    {'left': ([1000, 1500], [])}),
+    # {aid}: the private address the hearing aid advertised first
+    'asha-new-address': ('emu_asha.py', ['--layout', 'left', '--new-address-after-scan'],
+                         ['--asha', '{aid}', '--scan', '3'], {'left': ([1000, 1500], [])}),
 }
 
 
@@ -79,6 +85,9 @@ def run_case(rt, args, case, port):
     emu = rt.start_sink(port, os.path.join(out, 'emu.pklg'), emu_log, script=script,
                         extra=emu_args + ['--asha-out' if bimodal else '--out', base])
     try:
+        ready = re.search(r'aids=(\S+)', emu.ready_line or '')
+        first_aid = ready.group(1).split(',')[0] if ready else ''
+        cli_args = [a.replace('{aid}', first_aid) for a in cli_args]
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
         rc, text = rt.run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
                                '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--test-tone',
@@ -154,6 +163,12 @@ def run_case(rt, args, case, port):
         failures.append(f'links dropped by the hearing aids: {dropped}, expected {expected_drops} at 16-16')
     if expected_drops and 'the link failed to be established, connecting again (1 of 2)' not in text:
         failures.append('BlueCaster did not connect again after the dropped link')
+    if '--new-address-after-scan' in emu_args:
+        new = re.search(r'^asha: left new address (\S+)$', emu_text, re.M)
+        if not new or new.group(1) == first_aid:
+            failures.append('the hearing aid did not take a new address after the scan')
+        elif 'found by its HiSyncId' not in text:
+            failures.append('BlueCaster did not find the hearing aid by its HiSyncId')
     updates = len(re.findall(r'le connection update interval=16 latency=10 timeout=100 ce=12', emu_text))
     if updates < len(sides):
         failures.append(f'{updates} request(s) for the 20 ms connection interval, expected {len(sides)}')

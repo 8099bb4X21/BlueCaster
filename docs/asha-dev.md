@@ -145,6 +145,14 @@ A controller without the 2M PHY rejects the PHY request, and the stream runs
 on 1M. If the interval does not reach 20 ms within 3 seconds, BlueCaster
 logs a warning and starts anyway.
 
+Many hearing aids advertise with a private address that changes every few
+minutes. During a scan, BlueCaster remembers the side and HiSyncId that
+each hearing aid advertises. When a saved address no longer appears,
+BlueCaster connects to the hearing aid with the same side and HiSyncId.
+The scan list then shows that hearing aid under its saved entry. After the
+first pairing, the stored keys also recognize the new addresses.
+BlueCaster forgets this information when it closes.
+
 Each hearing aid has a queue of four SDUs (80 ms). When a hearing aid cannot
 keep up, BlueCaster drops the oldest SDU, so the sound never falls behind.
 
@@ -161,10 +169,11 @@ python tools/emu/run_test.py --asha
 
 This runs four cases against emulated hearing aids
 (`tools/emu/emu_asha.py`): a pair, a single hearing aid, a hearing aid
-alongside an A2DP sink, and a hearing aid that drops its first link (0x3E).
-Each case checks the start command, the number of SDUs, their counters and
-the tone each hearing aid received. An emulated hearing aid drops every link
-that does not start at 20 ms.
+alongside an A2DP sink, a hearing aid that drops its first link (0x3E), and
+a hearing aid that takes a new private address after the scan that found
+it. Each case checks the start command, the number of SDUs, their counters
+and the tone each hearing aid received. An emulated hearing aid drops every
+link that does not start at 20 ms.
 
 ## Not done yet
 

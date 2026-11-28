@@ -264,6 +264,16 @@ class EmuController(Controller):
         print(f'le create connection interval={self.le_connect_interval[0]}-{self.le_connect_interval[1]}',
               flush=True)
         return super().on_hci_le_extended_create_connection_command(command)
+    # Called once each time the host stops an LE scan (emu_asha.py
+    # --new-address-after-scan)
+    scan_stopped_hooks = ()
+
+    def on_hci_le_set_scan_enable_command(self, command):
+        result = super().on_hci_le_set_scan_enable_command(command)
+        if not command.le_scan_enable:
+            for hook in self.scan_stopped_hooks:
+                hook()
+        return result
 
     def on_hci_le_connection_update_command(self, command):
         # Taken as asked (Bumble's controller has no such command): the host

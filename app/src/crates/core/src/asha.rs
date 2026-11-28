@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use audio_capture::{Capture, CaptureOptions, Format, Running, Sink};
-use bt_host::{AshaSink, BtHost, LeAddr, LeDeviceId, LinkStats};
+use bt_host::{AshaSink, BtHost, HearingAidAdvert, LeAddr, LeDeviceId, LeScanResult, LinkStats};
 use pipeline::CaptureInput;
 pub use pipeline::asha::MAX_DELAY_MS;
 use pipeline::asha::{ASHA_RATE, AshaChannel, AshaOut, AshaPipeline, AshaPipelineConfig};
@@ -24,6 +24,8 @@ use pipeline::asha::{ASHA_RATE, AshaChannel, AshaOut, AshaPipeline, AshaPipeline
 use crate::stream::SourceRequest;
 
 const FIND_TIMEOUT: Duration = Duration::from_secs(8);
+/// Hearing aids remembered by address ([`remember_seen`])
+const REMEMBERED: usize = 64;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const CHANNEL_TIMEOUT: Duration = Duration::from_secs(10);
 /// AudioStatus after a start
@@ -90,12 +92,55 @@ fn parse_properties(v: &[u8]) -> Option<(bool, bool, [u8; 8], u16, bool)> {
     ))
 }
 
+/// The hearing aids seen since BlueCaster started: an address as seen (with
+/// its type) and what the hearing aid advertised there (its side and
+/// HiSyncId). A hearing aid with a private address advertises with a new
+/// one every few minutes: until a bond resolves those, BlueCaster
+/// recognizes it by the HiSyncId.
+static SEEN: Mutex<Vec<(LeAddr, HearingAidAdvert)>> = Mutex::new(Vec::new());
+
+/// Remembers the hearing aids among `results` (a scan's)
+pub fn remember_seen(results: &[LeScanResult]) {
+    for r in results.iter().filter(|r| r.connectable) {
+        if let Some(advert) = r.hearing_aid {
+            remember(r.addr, advert);
+            if let Some(identity) = r.identity {
+                remember(identity, advert);
+            }
+        }
+    }
+}
+
+fn remember(addr: LeAddr, advert: HearingAidAdvert) {
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    seen.retain(|(a, _)| a.addr != addr.addr);
+    seen.push((addr, advert));
+    if seen.len() > REMEMBERED {
+        seen.remove(0);
+    }
+}
+
+/// The hearing aid seen at `address` and what it advertised there
+pub fn remembered(address: [u8; 6]) -> Option<(LeAddr, HearingAidAdvert)> {
+    SEEN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(a, _)| a.addr == address).copied()
+}
+
+/// A resolvable private address: random, top bits 01
+fn is_resolvable_private(addr: LeAddr) -> bool {
+    addr.addr_type == LeAddr::RANDOM && addr.addr[0] >> 6 == 0b01
+}
+
 /// Finds and connects a hearing aid, secures the link (pairing when needed)
 /// and reads its ASHA service. Err: why, for the user.
 pub fn connect(host: &BtHost, address: [u8; 6]) -> Result<HearingAid, String> {
-    let (addr, name) = match host.le_find(address, FIND_TIMEOUT) {
+    let seen = remembered(address);
+    let (addr, name) = match host.le_find_hearing_aid(address, seen.map(|(_, a)| a), FIND_TIMEOUT) {
         Some(found) => (found.addr, found.name),
-        None => (LeAddr { addr: address, addr_type: LeAddr::PUBLIC }, String::new()),
+        // A private address it no longer advertises with: a connection
+        // attempt would wait in vain
+        None if seen.is_some_and(|(a, _)| is_resolvable_private(a)) => return Err("not found nearby".into()),
+        // Connected with the type it was seen with
+        None => (seen.map_or(LeAddr { addr: address, addr_type: LeAddr::PUBLIC }, |(a, _)| a), String::new()),
     };
     // The link starts at the 20 ms it streams with: a hearing aid may drop
     // a link at another interval within its first connection events
@@ -149,6 +194,12 @@ pub fn connect(host: &BtHost, address: [u8; 6]) -> Result<HearingAid, String> {
         if right { "right" } else { "left" },
         if binaural { " of a pair" } else { "" }
     );
+    // Recognized by its HiSyncId from now on, under the address it is saved
+    // with and the one it connected with
+    let advert =
+        HearingAidAdvert { right, binaural, set: [hi_sync_id[0], hi_sync_id[1], hi_sync_id[2], hi_sync_id[3]] };
+    remember(seen.map_or(LeAddr { addr: address, addr_type: addr.addr_type }, |(a, _)| a), advert);
+    remember(addr, advert);
     Ok(HearingAid {
         device,
         right,
@@ -670,6 +721,32 @@ pub(crate) fn tap_silence(frames: usize, format: Format) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hearing_aids_are_remembered_by_address_with_what_they_advertise() {
+        let advert = HearingAidAdvert { right: true, binaural: true, set: [0xA1, 0xB2, 0xC3, 0xD4] };
+        let rpa = LeAddr { addr: [0x5A, 1, 2, 3, 4, 5], addr_type: LeAddr::RANDOM };
+        let identity = LeAddr { addr: [0x00, 0xA2, 0xD0, 9, 9, 9], addr_type: LeAddr::PUBLIC };
+        let seen = LeScanResult {
+            addr: rpa,
+            identity: Some(identity),
+            connectable: true,
+            hearing_aid: Some(advert),
+            ..Default::default()
+        };
+        let away =
+            LeScanResult { addr: LeAddr { addr: [0x5B, 1, 2, 3, 4, 5], ..rpa }, connectable: false, ..seen.clone() };
+        remember_seen(&[seen, away]);
+        assert_eq!(remembered(rpa.addr), Some((rpa, advert)));
+        assert_eq!(remembered(identity.addr), Some((identity, advert)));
+        // Not connectable: not a hearing aid to connect to
+        assert_eq!(remembered([0x5B, 1, 2, 3, 4, 5]), None);
+        // Only a random address with the top bits 01 is a resolvable private one
+        assert!(is_resolvable_private(rpa));
+        assert!(!is_resolvable_private(identity));
+        assert!(!is_resolvable_private(LeAddr { addr: [0xC5, 1, 2, 3, 4, 5], addr_type: LeAddr::RANDOM }));
+        assert!(!is_resolvable_private(LeAddr { addr: [0x5A, 1, 2, 3, 4, 5], addr_type: LeAddr::PUBLIC }));
+    }
 
     fn aid(right: bool) -> HearingAid {
         HearingAid {
