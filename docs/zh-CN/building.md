@@ -156,7 +156,7 @@ C 库以 git 子模块形式引入；Rust crate 由 Cargo 获取（版本固定�
 
 | 库 | 方式 | 固定版本 | 许可证 |
 |:--------|:-------|:---------------|:--------|
-| BTstack | git 子模块 | v1.8.3 | BTstack License（BSD-3-Clause 风格，附带非商业条款） |
+| BTstack | git 子模块 | v1.8.3-39-g9edb5d82e | BTstack License（BSD-3-Clause 风格，附带非商业条款） |
 | Bluedroid SBC 编解码器 | 编码器已移植为 Rust；解码器（测试、工具用）取自 BTstack 附带的副本 | 与 BTstack 相同 | Apache-2.0 |
 | rijndael | 随 BTstack 附带（`3rd-party/rijndael`） | 与 BTstack 相同 | 公有领域 |
 | liblc3 (lc3-google) | 随 BTstack 附带（`3rd-party/lc3-google`） | 与 BTstack 相同 | Apache-2.0 |
