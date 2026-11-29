@@ -75,9 +75,8 @@ pub struct StreamRequest {
     /// in a call does: Qualcomm headsets play nothing and send empty
     /// microphone SDUs with a 48 kHz sink next to a 32 kHz microphone, and
     /// TWS earbuds leave the second sink ASE in Enabling (issue #641).
-    /// False: the sink keeps `preset_order` (an explicit preset; GMAP UGTs
-    /// with the Source feature, which declare a 48 kHz sink with a
-    /// microphone).
+    /// False: the sink keeps `preset_order` (an explicit preset; GMAP low
+    /// latency, whose presets are the user's choice).
     pub sinks_follow_microphone: bool,
 }
 
@@ -547,11 +546,20 @@ pub fn plan_stream(
     let mut source = None;
     let mut source_note = String::new();
     if request.conversational {
-        if followed {
-            tracing::info!("LE Audio plan: sinks follow the microphone: {}", preset.name);
-        }
         match plan_source(devices, request, presets, preset, followed, iso_len, max_cis, &mut cis) {
-            Ok(s) => source = Some(s),
+            Ok(s) => {
+                if followed {
+                    tracing::info!("LE Audio plan: sinks follow the microphone: {}", preset.name);
+                }
+                source = Some(s);
+            }
+            // No microphone after all: the sinks have nothing to follow,
+            // planned again with the usual presets
+            Err(why) if followed => {
+                tracing::debug!("LE Audio plan: no microphone ({why}): the sinks keep the usual presets");
+                let usual = StreamRequest { sinks_follow_microphone: false, ..request.clone() };
+                return plan_stream(devices, &usual, presets, iso);
+            }
             Err(why) => {
                 tracing::warn!("LE Audio plan: no microphone: {why}");
                 source_note = why;
@@ -1371,5 +1379,7 @@ mod tests {
         assert_eq!(p.cis.len(), 4);
         assert_eq!(p.source, None);
         assert_eq!(p.source_note, "1 more CIS for the microphone than the adapter can take (4)");
+        // ... and the sinks keep the media preset then
+        assert_eq!(p.preset.name, "48_6_2");
     }
 }

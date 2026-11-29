@@ -410,7 +410,7 @@ pub fn start_mic(
 
 /// Where the microphone of an LE request goes, checked before the stream is
 /// set up (`headset_mic`: the request's mode is not off; Auto is On for LE
-/// Audio, whose conversational stream keeps the media preset): Ok(None)
+/// Audio): Ok(None)
 /// when none is asked for; Err the status message when it
 /// cannot be (no output device, or one that feeds the capture: the stream
 /// then plays without the microphone)
@@ -2191,7 +2191,7 @@ mod tests {
         // The headset microphone: the conversational configuration
         let (r, _) = stream_request(&LeRequest { headset_mic: bt_host::HeadsetMic::On, ..LeRequest::default() });
         assert!(r.conversational);
-        // Auto: the same (the conversational stream keeps the media preset)
+        // Auto: the same
         let (r, _) = stream_request(&LeRequest { headset_mic: bt_host::HeadsetMic::Auto, ..LeRequest::default() });
         assert!(r.conversational);
         assert_eq!(r.source_rate, None);

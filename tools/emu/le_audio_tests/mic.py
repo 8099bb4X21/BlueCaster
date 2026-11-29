@@ -19,15 +19,16 @@ cases tagged 'mic'. The playback direction is checked as in every case
   - the 1 kHz tone (amplitude 0.5) in every 100 ms block of mic.wav but a
     short gap at the start and the end
 
-  mic-stereo     stereo headset with a microphone: 48_6_2 to it, 32_2_2 from
-                 it (high reliability as well), both on the one CIS
+  mic-stereo     stereo headset with a microphone: 32_2_2 to it and from it
+                 (the sinks follow the microphone, issue #641; high
+                 reliability both ways), both on the one CIS
   mic-earbuds    two earbuds, only the left one with a microphone: its CIS
                  carries both directions, the right one plays only
   mic-mono-16k   mono headset, 16_2_1 both ways (its microphone takes 16 kHz
                  only)
   mic-rate-16k   stereo headset whose microphone takes 16 and 32 kHz, 16 kHz
                  chosen (--mic-rate 16000, the rate chosen with Auto-select
-                 off): 16_2_2 from it instead of 32_2_2
+                 off): 16_2_2 from it and to it instead of 32_2_2
   mic-stereo-agent  mic-stereo with the session agent (--session-agent):
                  the microphone decoded in the core, written to mic.wav by
                  the agent; the same checks, the frame count exact
@@ -41,15 +42,18 @@ import wave
 
 from .case import MONO_TONES, Case
 
-STEREO = r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 1 CIS'
-EARBUDS = r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 2 CIS'
+# The sinks take the microphone's preset (plan.rs sinks_follow_microphone)
+STEREO = r'LC3 32000 Hz 10 ms 80 octets, 2 channel\(s\) over 1 CIS'
+EARBUDS = r'LC3 32000 Hz 10 ms 80 octets, 2 channel\(s\) over 2 CIS'
+STEREO_16K = r'LC3 16000 Hz 10 ms 40 octets, 2 channel\(s\) over 1 CIS'
+FOLLOW = 'LE Audio plan: sinks follow the microphone: '
 
 CASES = [
     Case('mic-stereo', 'stereo', STEREO, sink_args=['--mic'], tags=('mic',)),
     Case('mic-earbuds', 'earbuds', EARBUDS, sink_args=['--mic', '1'], tags=('mic',)),
     Case('mic-mono-16k', 'mono', r'LC3 16000 Hz 10 ms 40 octets, 1 channel\(s\) over 1 CIS', tones=MONO_TONES,
          sink_args=['--mic', '--mic-rates', '16000'], bluecaster_args=['--le-preset', '16_2_1'], tags=('mic',)),
-    Case('mic-rate-16k', 'stereo', STEREO, sink_args=['--mic'], bluecaster_args=['--mic-rate', '16000'],
+    Case('mic-rate-16k', 'stereo', STEREO_16K, sink_args=['--mic'], bluecaster_args=['--mic-rate', '16000'],
          tags=('mic',)),
     Case('mic-stereo-agent', 'stereo', STEREO, sink_args=['--mic'], bluecaster_args=['--session-agent'],
          tags=('mic',)),
@@ -164,6 +168,9 @@ def check(case, ctx):
         failures.append('BlueCaster did not plan the microphone ("LE Audio: microphone: LC3 ...")')
     elif (int(m.group(1)) * 1000, m.group(5), int(m.group(4))) != (rate, preset, mic_cis):
         failures.append(f'microphone planned as {m.group(0)} (expected {preset}, {rate} Hz, {mic_cis} CIS)')
+    # Without an explicit preset, the sinks take the microphone's one
+    if ('--le-preset' in case.bluecaster_args) == (FOLLOW in log):
+        failures.append(f'bluecaster.log: "{FOLLOW}..." ' + ('missing' if FOLLOW not in log else 'with --le-preset'))
     if '--session-agent' in case.bluecaster_args:
         failures += [f'bluecaster.log: "{line}" missing' for line in AGENT_LINES if line not in log]
     elif 'voice render:' in log:
