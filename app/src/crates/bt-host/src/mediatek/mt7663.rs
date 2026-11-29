@@ -30,8 +30,8 @@
 use std::time::Instant;
 
 use super::{
-    MAX_POLLS, OP_WMT, POLL_INTERVAL_MS, WMT_FUNC_CTRL, WMT_PATCH_DOWNLOAD, WMT_TIMEOUT_MS, parse_wmt_event,
-    read_register, read_wmt_event, wmt_command,
+    MAX_POLLS, OP_WMT, POLL_INTERVAL_MS, QUICK_POLLS, WMT_FUNC_CTRL, WMT_PATCH_DOWNLOAD, WMT_TIMEOUT_MS,
+    parse_wmt_event, read_register, read_wmt_event, wmt_command,
 };
 use crate::bringup::{Action, FileReader, HciEvent, LoadError, Outcome, parse_event};
 
@@ -299,6 +299,9 @@ impl Mt7663 {
                 return self.unanswered(what);
             }
             self.state = State::Waiting { what, polls: polls + 1, since };
+            if polls < QUICK_POLLS {
+                return vec![Action::UsbControl(read_wmt_event())];
+            }
             return vec![Action::Timer(POLL_INTERVAL_MS)];
         }
         match parse_wmt_event(&data) {
