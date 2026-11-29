@@ -39,7 +39,10 @@ use super::iso_recv::{IsoRx, LeRxStats, RxSdu};
 use super::iso_send::IsoSender;
 use super::module::{LeGroupHooks, LeModule, LeModuleSetup};
 use super::modules::tmap_gmap::TmapGmapModule;
-use super::{LeAddr, LeConfig, LeDeviceId, LeDeviceInfo, LeScanResult, LeStreamRequest, LeStreamStats, LeStreamStatus};
+use super::{
+    HearingAidAdvert, LeAddr, LeConfig, LeDeviceId, LeDeviceInfo, LeScanResult, LeStreamRequest, LeStreamStats,
+    LeStreamStatus,
+};
 use crate::Controls;
 use crate::app::{HostApp, Job};
 use crate::hid::SharedHid;
@@ -1119,6 +1122,14 @@ impl<'a> LeCtx<'a> {
             }
         }
         found
+    }
+
+    /// A connectable hearing aid that advertises `advert` (its side and
+    /// HiSyncId), whatever its address
+    pub(crate) fn find_hearing_aid(&self, advert: HearingAidAdvert) -> Option<LeScanResult> {
+        let r = self.core.scan_results.iter().find(|r| r.connectable && r.hearing_aid == Some(advert))?;
+        tracing::info!("ASHA: the hearing aid advertises as {} now (found by its HiSyncId)", r.addr);
+        Some(r.clone())
     }
 
     // ======================================================================

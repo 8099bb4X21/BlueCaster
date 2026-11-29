@@ -19,7 +19,13 @@ byte followed by 160 bytes of G.722 (16 kHz mono, 64 kbit/s). With --out the
 G.722 bytes of each side are written to <out>-left.g722 / <out>-right.g722,
 without the counter.
 
-Prints "READY <host:port> aids=<addr>[,<addr>]" once BlueCaster can connect,
+With --privacy a hearing aid advertises with a resolvable private address
+(and distributes its IRK when paired). With --new-address-after-scan it
+takes a new one when BlueCaster's first LE scan ends, before BlueCaster
+connects: BlueCaster then has to recognize it by its HiSyncId.
+
+Prints "READY <host:port> aids=<addr>[,<addr>]" once BlueCaster can connect
+(with --privacy: the private addresses advertised first),
 then one line per step for run_test.py:
   asha: <side> start codec=<n> type=<n> volume=<n> other=<n>
   asha: <side> status <n> [<interval>]
@@ -27,6 +33,7 @@ then one line per step for run_test.py:
   asha: <side> stop frames=<n> lost=<n> bad=<n>
   asha: <side> link down frames=<n> lost=<n> bad=<n>
   asha: <side> link dropped interval=<min>-<max>
+  asha: <side> new address <addr>
 A hearing aid drops a link that does not start at the 20 ms connection
 interval (16) with 0x3E, as some real ones do. --drop-first N drops the
 first N links anyway.
@@ -46,7 +53,7 @@ from bumble.profiles.asha import AshaService, DeviceCapabilities, OpCode
 from bumble.transport import open_transport
 
 from le_audio.controller import LeEmuController, LeLocalLink
-from le_audio.sink import SinkContext, create_device, power_on_and_advertise
+from le_audio.sink import SinkContext, create_device, current_address, power_on_and_advertise, rotate_rpa
 
 BLUECASTER_ADDRESS = '00:A2:D0:00:00:11'
 AID_ADDRESSES = {'left': '00:A2:D0:00:00:22', 'right': '00:A2:D0:00:00:23'}
@@ -55,7 +62,6 @@ HI_SYNC_ID = bytes.fromhex('a2d0000000000001')   # manufacturer ID (2) + set ID 
 SDU_BYTES = 161                                  # sequence counter + 160 bytes of G.722 (20 ms)
 INTERVAL_20_MS = 16                              # 1.25 ms units
 CONNECTION_FAILED_TO_BE_ESTABLISHED = 0x3E
-DROP_AFTER_S = 0.02                              # a dropped link goes down this long after it came up
 
 LAYOUTS = {'pair': ['left', 'right'], 'left': ['left'], 'right': ['right']}
 
@@ -116,14 +122,12 @@ class Aid:
             self.drop_first -= 1
         shown = f'{interval[0]}-{interval[1]}' if interval else 'unknown'
         say(self.side, f'link dropped interval={shown}')
-
-        async def drop():
-            # Before the pairing is done, as on air (the real one went down
-            # mid-pairing), and not at once: Bumble's controller fails a
-            # command for a link already gone
-            await asyncio.sleep(DROP_AFTER_S)
-            await connection.disconnect(reason=CONNECTION_FAILED_TO_BE_ESTABLISHED)
-        asyncio.get_running_loop().create_task(drop())
+        # Once pairing starts, as on air (the real one went down
+        # mid-pairing): not at once, where Bumble's controller fails a
+        # command for a link already gone, and not after a timer, which a
+        # fast set-up outruns
+        connection.once(connection.EVENT_PAIRING_START, lambda: asyncio.get_running_loop().create_task(
+            connection.disconnect(reason=CONNECTION_FAILED_TO_BE_ESTABLISHED)))
 
     def on_started(self):
         service = self.service
@@ -153,7 +157,8 @@ class Aid:
         say(self.side, f'{what} frames={self.frames} lost={self.lost} bad={self.bad}')
 
 
-async def start_aids(link, sides, out=None, capture=None, render_delay_ms=160, central=None, drop_first=0):
+async def start_aids(link, sides, out=None, capture=None, render_delay_ms=160, central=None, drop_first=0,
+                     privacy=False):
     """The hearing aids of `sides` ('left', 'right') on `link`, powered on and
     advertising (emu_sink.py --asha puts one beside its A2DP sink). With
     `central` (BlueCaster's controller) a hearing aid drops a link that does
@@ -161,7 +166,7 @@ async def start_aids(link, sides, out=None, capture=None, render_delay_ms=160, c
     aids = []
     for index, side in enumerate(sides):
         sink = SinkContext(index=index, address=AID_ADDRESSES[side], name=f'BC ASHA {side[0].upper()}',
-                           locations=0, sink_ases=0, channel_counts=[])
+                           locations=0, sink_ases=0, channel_counts=[], privacy=privacy)
         side_capture = None
         if capture:
             root, ext = os.path.splitext(capture)
@@ -179,8 +184,18 @@ async def main(args):
     central = LeEmuController('BlueCaster', host_source=transport.source, host_sink=transport.sink, link=link,
                               public_address=BLUECASTER_ADDRESS)
     aids = await start_aids(link, LAYOUTS[args.layout], args.out, args.capture, args.render_delay_ms,
-                            central, args.drop_first)
-    print(f'READY 127.0.0.1:{args.port} aids={",".join(aid.sink.address for aid in aids)}', flush=True)
+                            central, args.drop_first, args.privacy or args.new_address_after_scan)
+    if args.new_address_after_scan:
+        def new_addresses():
+            central.scan_stopped_hooks = ()
+
+            async def rotate(aid):
+                await rotate_rpa(aid.sink)
+                say(aid.side, f'new address {current_address(aid.sink)}')
+            for aid in aids:
+                asyncio.get_running_loop().create_task(rotate(aid))
+        central.scan_stopped_hooks = (new_addresses,)
+    print(f'READY 127.0.0.1:{args.port} aids={",".join(current_address(aid.sink) for aid in aids)}', flush=True)
     await asyncio.get_running_loop().create_future()
 
 
@@ -195,6 +210,9 @@ if __name__ == '__main__':
                         help='RenderDelay of ReadOnlyProperties (default 160)')
     parser.add_argument('--drop-first', type=int, default=0, metavar='N',
                         help='drop the first N links of each hearing aid with 0x3E (failed to be established)')
+    parser.add_argument('--privacy', action='store_true', help='advertise with resolvable private addresses')
+    parser.add_argument('--new-address-after-scan', action='store_true',
+                        help="a new private address when BlueCaster's first LE scan ends (implies --privacy)")
     parser.add_argument('--log-level', default='WARNING')
     args = parser.parse_args()
     bumble.logging.setup_basic_logging(args.log_level)
