@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -438,7 +437,9 @@ pub fn bud_batteries(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(theme::S3)
+            // Close lines when they wrap (#595)
+            .gap_x(theme::S4)
+            .gap_y(theme::S1)
             .children(parts.into_iter().enumerate().map(|(i, part)| {
                 div()
                     .flex()
@@ -452,37 +453,43 @@ pub fn bud_batteries(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement
     )
 }
 
-/// The earbuds' listening modes, the one in force selected (none while
-/// unknown); a click asks the earbuds for another, which shows once they
-/// confirm it
+/// The earbuds' listening modes in a list, the one in force shown ("—"
+/// while unknown); a choice asks the earbuds for it, which shows once they
+/// confirm it. A list, not a strip of every mode: four modes did not fit a
+/// narrow card (#595).
 pub fn noise_row(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
     let (choices, current) = model::noise_choices(s);
     if choices.is_empty() {
         return None;
     }
     let p = *cx.palette();
-    let modes: Vec<NoiseMode> = choices.iter().map(|(m, _)| *m).collect();
-    let mut bar = TabBar::new(SharedString::from(format!("noise-{key}")))
-        .segmented()
-        .xsmall()
-        .children(choices.into_iter().map(|(_, label)| Tab::new().label(label)));
-    if let Some(i) = current.and_then(|c| modes.iter().position(|m| *m == c)) {
-        bar = bar.selected_index(i);
+    let mut list: Vec<super::Choice<Option<NoiseMode>>> =
+        choices.into_iter().map(|(m, label)| super::Choice::new(Some(m), label)).collect();
+    if current.is_none() {
+        list.insert(0, super::Choice::new(None, t("ui.codec.none")).disabled(true));
     }
-    let bar = bar.on_click(move |index: &usize, _, cx| {
-        if let Some(&mode) = modes.get(*index) {
-            app::send(Method::StreamSetNoiseControl { mode }, cx);
-        }
-    });
+    let label = t("ui.home.noise_control");
+    let select = super::select_labelled(
+        SharedString::from(format!("noise-{key}")),
+        label.clone(),
+        &current,
+        list,
+        false,
+        |mode: &Option<NoiseMode>, _, cx| {
+            if let Some(mode) = *mode {
+                app::send(Method::StreamSetNoiseControl { mode }, cx);
+            }
+        },
+    );
     Some(
         div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .gap(theme::S2)
+            .justify_between()
+            .gap(theme::S3)
             .min_w_0()
-            .child(div().text_color(p.text_2).child(t("ui.home.noise_control")))
-            .child(bar)
+            .child(div().min_w_0().truncate().text_color(p.text_2).child(label))
+            .child(div().flex_none().child(select))
             .into_any_element(),
     )
 }

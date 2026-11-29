@@ -109,6 +109,11 @@ pub struct TrayView {
     pub labels: Vec<String>,
     pub active_profile: Option<String>,
     pub language: String,
+    /// The listening modes the streaming earbuds offer (AirPods, #595), in
+    /// their order; empty: no noise control in the menu
+    pub noise_modes: Vec<ipc::NoiseMode>,
+    /// The one in force, None while unknown
+    pub noise: Option<ipc::NoiseMode>,
 }
 
 pub struct CoreState {
@@ -2694,6 +2699,7 @@ impl CoreState {
         let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
         let shown = tray_profiles(&s.profiles, s.settings.le_audio_experimental && s.settings.developer_mode);
         let labels = shown.iter().map(|p| tray_label(device_name(&s.devices, p), p.le_audio, &le)).collect();
+        let buds = s.stream.buds.as_ref().filter(|_| streaming);
         (self.tray)(TrayView {
             streaming,
             tooltip,
@@ -2701,6 +2707,8 @@ impl CoreState {
             labels,
             active_profile: s.active_profile.clone(),
             language: lang,
+            noise_modes: buds.map(|b| b.noise_modes.clone()).unwrap_or_default(),
+            noise: buds.and_then(|b| b.noise),
         });
     }
 

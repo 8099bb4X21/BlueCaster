@@ -158,6 +158,8 @@ fn first_view() -> TrayView {
         labels: Vec::new(),
         active_profile: None,
         language: "en".into(),
+        noise_modes: Vec::new(),
+        noise: None,
     }
 }
 
@@ -178,6 +180,13 @@ pub(crate) fn tray_model(view: &TrayView) -> TrayModel {
     if !view.profiles.is_empty() {
         items.push(TrayItem::Separator);
     }
+    if let Some(noise) = crate::resident::noise_menu(view) {
+        items.push(item("noise", noise.title, false));
+        for m in noise.modes {
+            items.push(TrayItem::Check { id: m.id, label: m.label, enabled: true, checked: m.checked });
+        }
+        items.push(TrayItem::Separator);
+    }
     items.push(item("disconnect", tr(lang, "tray.disconnect", "Disconnect"), view.streaming));
     items.push(TrayItem::Separator);
     items.push(item("exit", tr(lang, "tray.exit", "Exit"), true));
@@ -192,6 +201,8 @@ fn balloon_model(b: BalloonRequest) -> BalloonModel {
 pub(crate) trait TrayCore {
     fn start_profile(&self, name: &str);
     fn stop(&self);
+    /// The streaming earbuds' listening mode (AirPods)
+    fn set_noise_control(&self, mode: ipc::NoiseMode);
     fn quit(&self);
     fn launch_ui(&self, page: UiPage);
     /// A click on the icon opens the flyout, not the main window
@@ -217,6 +228,10 @@ pub(crate) fn tray_action(core: &dyn TrayCore, view: &TrayView, action: ToCore) 
             "open" => core.launch_ui(UiPage::Main),
             "disconnect" => core.stop(),
             "exit" => core.quit(),
+            other if other.starts_with("noise:") => match crate::resident::noise_mode_of(view, other) {
+                Some(mode) => core.set_noise_control(mode),
+                None => tracing::debug!("tray: listening mode of an older menu"),
+            },
             other => match other.strip_prefix("profile:").and_then(|i| i.parse::<usize>().ok()) {
                 Some(i) => match view.profiles.get(i) {
                     Some(name) => core.start_profile(name),
@@ -330,6 +345,14 @@ impl TrayCore for Core {
 
     fn stop(&self) {
         self.with(|s| s.stop());
+    }
+
+    fn set_noise_control(&self, mode: ipc::NoiseMode) {
+        self.with(|s| {
+            if !s.service.set_noise_control(mode) {
+                tracing::info!("tray: the earbuds take no {mode:?} now");
+            }
+        });
     }
 
     fn quit(&self) {
@@ -607,7 +630,51 @@ mod tests {
             labels: vec!["Sony WH".into(), "Buds".into()],
             active_profile: Some("p2".into()),
             language: "en".into(),
+            noise_modes: Vec::new(),
+            noise: None,
         }
+    }
+
+    /// AirPods: their listening modes between the profiles and Disconnect,
+    /// under a heading, the one in force checked; a click asks for one
+    #[test]
+    fn noise_control_in_the_menu() {
+        use ipc::NoiseMode::*;
+        let v = TrayView {
+            noise_modes: vec![Off, NoiseCancellation, Transparency],
+            noise: Some(Transparency),
+            ..view(true)
+        };
+        let m = tray_model(&v);
+        assert_eq!(
+            m.item_ids().collect::<Vec<_>>(),
+            ["open", "profile:0", "profile:1", "noise", "noise:0", "noise:1", "noise:2", "disconnect", "exit"]
+        );
+        assert!(m.items.contains(&TrayItem::Item {
+            id: "noise".into(),
+            label: "Noise control".into(),
+            enabled: false
+        }));
+        let checked: Vec<&str> = m
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                TrayItem::Check { id, checked: true, .. } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked, ["profile:1", "noise:2"]);
+        assert!(m.items.contains(&TrayItem::Check {
+            id: "noise:1".into(),
+            label: "Noise cancellation".into(),
+            enabled: true,
+            checked: false
+        }));
+        let fake = Fake::default();
+        for id in ["noise:1", "noise:9", "noise:x", "noise"] {
+            tray_action(&fake, &v, ToCore::Menu { id: id.into() });
+        }
+        assert_eq!(*fake.did.borrow(), ["noise NoiseCancellation"]);
     }
 
     #[test]
@@ -673,6 +740,9 @@ mod tests {
         }
         fn stop(&self) {
             self.did.borrow_mut().push("stop".into());
+        }
+        fn set_noise_control(&self, mode: ipc::NoiseMode) {
+            self.did.borrow_mut().push(format!("noise {mode:?}"));
         }
         fn quit(&self) {
             self.did.borrow_mut().push("quit".into());

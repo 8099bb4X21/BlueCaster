@@ -53,6 +53,45 @@ fn tr(lang: &str, key: &str, default: &str) -> String {
     bluecaster_core::messages::translate(lang, key, default)
 }
 
+/// The tray menu's noise control (AirPods, #595): a heading that cannot be
+/// chosen, then each listening mode
+pub(crate) struct NoiseMenu {
+    pub title: String,
+    pub modes: Vec<NoiseItem>,
+}
+
+/// A listening mode in the tray menu: "noise:<i>" of `TrayView::noise_modes`,
+/// checked when in force
+pub(crate) struct NoiseItem {
+    pub id: String,
+    pub label: String,
+    pub checked: bool,
+}
+
+/// None when the earbuds offer no listening modes
+pub(crate) fn noise_menu(view: &TrayView) -> Option<NoiseMenu> {
+    if view.noise_modes.is_empty() {
+        return None;
+    }
+    let lang = view.language.as_str();
+    let modes = view.noise_modes.iter().enumerate().map(|(i, &m)| {
+        let (key, default) = match m {
+            ipc::NoiseMode::Off => ("ui.home.noise_off", "Off"),
+            ipc::NoiseMode::NoiseCancellation => ("ui.home.noise_cancellation", "Noise cancellation"),
+            ipc::NoiseMode::Transparency => ("ui.home.noise_transparency", "Transparency"),
+            ipc::NoiseMode::Adaptive => ("ui.home.noise_adaptive", "Adaptive"),
+        };
+        NoiseItem { id: format!("noise:{i}"), label: tr(lang, key, default), checked: view.noise == Some(m) }
+    });
+    Some(NoiseMenu { title: tr(lang, "ui.home.noise_control", "Noise control"), modes: modes.collect() })
+}
+
+/// The listening mode a "noise:<i>" menu item stands for
+pub(crate) fn noise_mode_of(view: &TrayView, id: &str) -> Option<ipc::NoiseMode> {
+    let i = id.strip_prefix("noise:")?.parse::<usize>().ok()?;
+    view.noise_modes.get(i).copied()
+}
+
 fn build_menu(view: &TrayView) -> Menu {
     let lang = view.language.as_str();
     let menu = Menu::new();
@@ -64,6 +103,13 @@ fn build_menu(view: &TrayView) -> Menu {
         let _ = menu.append(&CheckMenuItem::with_id(format!("profile:{i}"), label, true, active, None));
     }
     if !view.profiles.is_empty() {
+        let _ = menu.append(&PredefinedMenuItem::separator());
+    }
+    if let Some(noise) = noise_menu(view) {
+        let _ = menu.append(&MenuItem::with_id("noise", noise.title, false, None));
+        for m in noise.modes {
+            let _ = menu.append(&CheckMenuItem::with_id(m.id, m.label, true, m.checked, None));
+        }
         let _ = menu.append(&PredefinedMenuItem::separator());
     }
     let _ =
@@ -604,6 +650,8 @@ pub fn run(args: &[String]) -> i32 {
                     labels: Vec::new(),
                     active_profile: None,
                     language: "en".into(),
+                    noise_modes: Vec::new(),
+                    noise: None,
                 });
                 // At the tray's own size: its image from the .ico, not the
                 // large one shrunk (issue #86)
@@ -654,7 +702,11 @@ pub fn run(args: &[String]) -> i32 {
                 "disconnect" => state.stop(),
                 "exit" => state.quit(),
                 other => {
-                    if let Some(i) = other.strip_prefix("profile:").and_then(|i| i.parse::<usize>().ok()) {
+                    if let Some(mode) = view.as_ref().and_then(|v| noise_mode_of(v, other)) {
+                        if !state.service.set_noise_control(mode) {
+                            tracing::info!("tray: the earbuds take no {mode:?} now");
+                        }
+                    } else if let Some(i) = other.strip_prefix("profile:").and_then(|i| i.parse::<usize>().ok()) {
                         let name = view.as_ref().and_then(|v| v.profiles.get(i).cloned());
                         if let Some(name) = name
                             && let Err(e) = state.start_profile(&name)
