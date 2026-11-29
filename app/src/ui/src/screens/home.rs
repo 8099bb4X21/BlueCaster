@@ -423,6 +423,14 @@ impl Render for DeviceCard {
             icon(IconName::Headphones).size(px(35.)),
             cx,
         );
+        // Earbuds that report each bud and the case (AirPods), and their
+        // noise control: the card's whole width, which the column beside
+        // the ring did not leave them (#595)
+        let buds = card.battery.then(|| bud_batteries(&key, stream, cx)).flatten();
+        let noise = card.live.then(|| noise_row(&key, stream, cx)).flatten();
+        let has_buds = buds.is_some();
+        let earbuds = (has_buds || noise.is_some())
+            .then(|| div().flex().flex_col().gap(theme::S3).min_w_0().children(buds).children(noise));
         // The device, battery and state, the codec; the sidebar shows the same
         let name = div()
             .id(SharedString::from(format!("name-{key}")))
@@ -442,16 +450,11 @@ impl Render for DeviceCard {
             .items_center()
             .gap(theme::S2)
             .min_w_0()
-            .when(card.battery, |d| {
-                // Each bud and the case when the earbuds report them; no
-                // separator after them, since they wrap and it was left on a
-                // line of its own (#595)
-                match bud_batteries(&key, stream, cx) {
-                    Some(buds) => d.child(buds),
-                    None => d
-                        .child(battery_level(SharedString::from(format!("battery-{key}")), stream.battery, false, cx))
-                        .child(div().text_color(p.text_2).child("|")),
-                }
+            // Each bud and the case, when the earbuds report them, go on a
+            // row of their own below (#595)
+            .when(card.battery && !has_buds, |d| {
+                d.child(battery_level(SharedString::from(format!("battery-{key}")), stream.battery, false, cx))
+                    .child(div().text_color(p.text_2).child("|"))
             })
             .child(
                 div()
@@ -478,7 +481,6 @@ impl Render for DeviceCard {
             })
             .flatten();
         let mic = card.live.then(|| mic_row(&entry, cx)).flatten();
-        let noise = card.live.then(|| noise_row(&key, stream, cx)).flatten();
         // The application it captures is not playing yet, or another app
         // holds the device exclusively (the source is chosen on Audio
         // Devices)
@@ -505,7 +507,6 @@ impl Render for DeviceCard {
             .children(codec)
             // Close under the codec's details, as their two lines are (issue #86)
             .children(mic.map(|m| div().mt(theme::S1 - theme::S2).child(m)))
-            .children(noise)
             .children(waiting);
 
         let link = self.link.as_ref().map(|(quality, spark)| {
@@ -532,6 +533,7 @@ impl Render for DeviceCard {
             .p(theme::S5)
             .min_w_0()
             .child(div().flex().items_center().gap(theme::S4).min_w_0().child(ring).child(info))
+            .children(earbuds)
             .child(self.volume.clone())
             .children(link)
             .child(div().mt_auto().child(button))
