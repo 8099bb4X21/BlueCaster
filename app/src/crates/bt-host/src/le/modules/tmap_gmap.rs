@@ -495,6 +495,10 @@ impl LeGroupHooks for TmapGmapHooks {
                     request.source_preset_order = gmap_source_preset_order(&request.source_preset_order);
                 }
                 request.source_contexts = CONTEXT_GAME | CONTEXT_CONVERSATIONAL;
+                // A UGT with the Source feature declares its 48 kHz sink
+                // together with the microphone: the sinks keep the GMAP
+                // presets
+                request.sinks_follow_microphone = false;
                 tracing::info!("LE Audio: GMAP: microphone: {} first", GMAP_SOURCE_PRESET_ORDER.join(", "));
             } else {
                 tracing::info!("LE Audio: GMAP: microphone: not every device is a UGT with the Source feature");

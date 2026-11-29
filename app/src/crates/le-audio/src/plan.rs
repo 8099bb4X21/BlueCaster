@@ -70,6 +70,15 @@ pub struct StreamRequest {
     /// The microphone's sampling rate chosen (Hz): the first source preset
     /// at that rate; None, or none at that rate: the first one that fits
     pub source_rate: Option<u32>,
+    /// With the microphone in the stream, the sink ASEs take the
+    /// microphone's preset too (32_2_2 with the default order), as a phone
+    /// in a call does: Qualcomm headsets play nothing and send empty
+    /// microphone SDUs with a 48 kHz sink next to a 32 kHz microphone, and
+    /// TWS earbuds leave the second sink ASE in Enabling (issue #641).
+    /// False: the sink keeps `preset_order` (an explicit preset; GMAP UGTs
+    /// with the Source feature, which declare a 48 kHz sink with a
+    /// microphone).
+    pub sinks_follow_microphone: bool,
 }
 
 impl Default for StreamRequest {
@@ -87,6 +96,7 @@ impl Default for StreamRequest {
             source_preset_exact: false,
             source_contexts: CONTEXT_CONVERSATIONAL,
             source_rate: None,
+            sinks_follow_microphone: true,
         }
     }
 }
@@ -475,25 +485,39 @@ pub fn plan_stream(
         Some(cis)
     };
 
-    // First preset in the requested order every device supports
+    // First preset in the requested order every device supports. With the
+    // microphone, the microphone's presets first (sinks_follow_microphone),
+    // then the requested ones should the sinks take none of them.
+    let follow = if request.conversational && request.sinks_follow_microphone {
+        microphone_sink_order(devices, request, presets)
+    } else {
+        Vec::new()
+    };
     let mut chosen = None;
     let mut too_many = false;
-    for name in &request.preset_order {
-        let Some(p) = presets.find(name) else {
-            tracing::debug!("LE Audio plan: preset {name} unknown, skipped");
-            continue;
-        };
-        let Some(cis) = layout(p) else {
-            tracing::debug!("LE Audio plan: preset {name} not supported by every device");
-            continue;
-        };
-        if cis.len() > max_cis {
-            tracing::debug!("LE Audio plan: preset {name} needs {} CIS (max {max_cis})", cis.len());
-            too_many = true;
-            continue;
+    let mut followed = false;
+    'orders: for (order, following) in [(&follow, true), (&request.preset_order, false)] {
+        for name in order {
+            let Some(p) = presets.find(name) else {
+                tracing::debug!("LE Audio plan: preset {name} unknown, skipped");
+                continue;
+            };
+            let Some(cis) = layout(p) else {
+                tracing::debug!("LE Audio plan: preset {name} not supported by every device");
+                continue;
+            };
+            if cis.len() > max_cis {
+                tracing::debug!("LE Audio plan: preset {name} needs {} CIS (max {max_cis})", cis.len());
+                too_many = true;
+                continue;
+            }
+            chosen = Some((p, cis));
+            followed = following;
+            break 'orders;
         }
-        chosen = Some((p, cis));
-        break;
+        if following && !order.is_empty() {
+            tracing::info!("LE Audio plan: the sinks take none of the microphone's presets: the usual ones");
+        }
     }
     let Some((preset, mut cis)) = chosen else {
         return Err(if too_many {
@@ -523,7 +547,10 @@ pub fn plan_stream(
     let mut source = None;
     let mut source_note = String::new();
     if request.conversational {
-        match plan_source(devices, request, presets, preset, iso_len, max_cis, &mut cis) {
+        if followed {
+            tracing::info!("LE Audio plan: sinks follow the microphone: {}", preset.name);
+        }
+        match plan_source(devices, request, presets, preset, followed, iso_len, max_cis, &mut cis) {
             Ok(s) => source = Some(s),
             Err(why) => {
                 tracing::warn!("LE Audio plan: no microphone: {why}");
@@ -563,14 +590,57 @@ pub fn plan_stream(
     })
 }
 
+/// The high-reliability preset with the same rate, frame and octets (p
+/// itself if none)
+fn high_reliability_twin<'a>(presets: &'a PresetTable, p: &'a StreamPreset) -> &'a StreamPreset {
+    presets
+        .presets()
+        .iter()
+        .find(|q| {
+            q.target_latency == TARGET_LATENCY_HIGH_RELIABILITY
+                && (q.sampling_hz, q.frame_us, q.octets) == (p.sampling_hz, p.frame_us, p.octets)
+        })
+        .unwrap_or(p)
+}
+
+/// The sink presets of [`StreamRequest::sinks_follow_microphone`]: the
+/// microphone's ones (high reliability, as the media sink, unless given
+/// exactly), at the chosen microphone rate first, that every device with a
+/// source ASE takes. Empty: no device has one.
+fn microphone_sink_order(devices: &[PlanDevice], request: &StreamRequest, presets: &PresetTable) -> Vec<String> {
+    let mics: Vec<&PlanDevice> = devices.iter().filter(|d| d.ases.iter().any(|a| !a.sink)).collect();
+    if mics.is_empty() {
+        return Vec::new();
+    }
+    let mut order: Vec<&StreamPreset> = request
+        .source_preset_order
+        .iter()
+        .filter_map(|n| presets.find(n))
+        .map(|p| if request.source_preset_exact { p } else { high_reliability_twin(presets, p) })
+        .filter(|p| mics.iter().all(|d| pacs_support(&d.source_pacs, p, 1)))
+        .collect();
+    if let Some(hz) = request.source_rate {
+        order.sort_by_key(|p| p.sampling_hz != hz);
+    }
+    let mut names: Vec<String> = Vec::new();
+    for p in order {
+        if !names.contains(&p.name) {
+            names.push(p.name.clone());
+        }
+    }
+    names
+}
+
 /// The source direction of a conversational plan: preset, and one source
 /// ASE per device with one on its first sink CIS (or a source-only CIS).
 /// Err(why) when there is none.
+#[allow(clippy::too_many_arguments)]
 fn plan_source(
     devices: &[PlanDevice],
     request: &StreamRequest,
     presets: &PresetTable,
     sink: &StreamPreset,
+    sink_follows: bool,
     iso_len: u32,
     max_cis: usize,
     cis: &mut Vec<CisPlan>,
@@ -594,16 +664,11 @@ fn plan_source(
     // and EarFun earbuds refused the second CIS then (0x1E, issue #86).
     if sink.target_latency == TARGET_LATENCY_HIGH_RELIABILITY && !request.source_preset_exact {
         for p in candidates.iter_mut() {
-            if let Some(hr) = presets.presets().iter().find(|q| {
-                q.target_latency == TARGET_LATENCY_HIGH_RELIABILITY
-                    && (q.sampling_hz, q.frame_us, q.octets) == (p.sampling_hz, p.frame_us, p.octets)
-            }) {
-                *p = hr;
-            }
+            *p = high_reliability_twin(presets, p);
         }
     }
     candidates.sort_by_key(|p| p.frame_us != sink.frame_us);
-    let fitting: Vec<&StreamPreset> = candidates
+    let mut fitting: Vec<&StreamPreset> = candidates
         .into_iter()
         .filter(|p| u32::from(p.octets) + 4 <= iso_len && mics.iter().all(|(d, _)| pacs_support(&d.source_pacs, p, 1)))
         .collect();
@@ -612,6 +677,12 @@ fn plan_source(
         if !rates.contains(&p.sampling_hz) {
             rates.push(p.sampling_hz);
         }
+    }
+    // Sinks on the microphone's preset: that one first (after the rates,
+    // which keep the order asked for)
+    if sink_follows {
+        fitting
+            .sort_by_key(|p| (p.sampling_hz, p.frame_us, p.octets) != (sink.sampling_hz, sink.frame_us, sink.octets));
     }
     let chosen = request.source_rate.and_then(|hz| fitting.iter().find(|p| p.sampling_hz == hz));
     if let Some(hz) = request.source_rate.filter(|_| chosen.is_none()) {
@@ -623,7 +694,19 @@ fn plan_source(
 
     let mut extra = 0;
     for (d, ase_id) in &mics {
-        let allocation = if d.source_locations.count_ones() == 1 { d.source_locations } else { LOCATION_MONO };
+        // One source location: that one. Several: the one the microphone's
+        // CIS carries (Front Left first), as the ASE shares that CIS; a
+        // device with 0x3 got no Channel Allocation before (issue #641)
+        let shared = cis.iter().find(|c| c.device_id == d.id).map_or(0, |c| c.allocation()) & d.source_locations;
+        let allocation = if d.source_locations.count_ones() == 1 {
+            d.source_locations
+        } else if shared & LOCATION_FRONT_LEFT != 0 {
+            LOCATION_FRONT_LEFT
+        } else if shared.count_ones() == 1 {
+            shared
+        } else {
+            LOCATION_MONO
+        };
         let dir = SourceDir { ase_id: *ase_id, channels: 1, allocation, octets: preset.octets };
         match cis.iter_mut().find(|c| c.device_id == d.id) {
             Some(c) => c.source_ase = Some(dir),
@@ -1097,7 +1180,15 @@ mod tests {
     #[test]
     fn conversational_headset() {
         // 'mic-stereo': one 2-channel sink ASE, the mic on the same CIS
-        let p = plan(&[with_mic(sink(1, FL | FR, 2, 0x03), FL)], &conversational(), EMU_ISO).unwrap();
+        // The sinks take the microphone's preset (issue #641)
+        let follows = plan(&[with_mic(sink(1, FL | FR, 2, 0x03), FL)], &conversational(), EMU_ISO).unwrap();
+        assert_eq!(follows.describe(), "LC3 32 kHz 10 ms 80 octets (64 kbps/ch), 2 ch over 1 CIS, 32_2_2");
+        assert_eq!(follows.source.as_ref().unwrap().preset.name, "32_2_2");
+        assert_eq!(layout(&follows), vec![(1, 1, 0, vec![(FL, Left), (FR, Right)])]);
+        // Unless told otherwise (an explicit preset, a GMAP UGT with the
+        // Source feature): the media preset
+        let keep = StreamRequest { sinks_follow_microphone: false, ..conversational() };
+        let p = plan(&[with_mic(sink(1, FL | FR, 2, 0x03), FL)], &keep, EMU_ISO).unwrap();
         assert_eq!(p.preset.name, "48_6_2");
         assert_eq!(layout(&p), vec![(1, 1, 0, vec![(FL, Left), (FR, Right)])]);
         let s = p.source.as_ref().unwrap();
@@ -1106,7 +1197,7 @@ mod tests {
         assert_eq!((s.preset.name.as_str(), s.preset.rtn, s.preset.max_transport_latency_ms), ("32_2_2", 13, 95));
         // Developer > Debug's microphone preset is taken as it is
         let exact =
-            StreamRequest { source_preset_order: vec!["32_2_1".into()], source_preset_exact: true, ..conversational() };
+            StreamRequest { source_preset_order: vec!["32_2_1".into()], source_preset_exact: true, ..keep.clone() };
         let d = with_mic(sink(1, FL | FR, 2, 0x03), FL);
         assert_eq!(plan(&[d], &exact, EMU_ISO).unwrap().source.unwrap().preset.name, "32_2_1");
         assert_eq!((s.requested_contexts, s.contexts), (CONTEXT_CONVERSATIONAL, CONTEXT_CONVERSATIONAL));
@@ -1135,11 +1226,35 @@ mod tests {
             source_codec_config_ltvs(&p, &p.cis[0].source_ase.unwrap()),
             [2, 1, 6, 2, 2, 1, 5, 3, 1, 0, 0, 0, 3, 4, 80, 0, 2, 5, 1]
         );
-        // A microphone without a single location: mono
-        let p = plan(&[with_mic(sink(1, FL | FR, 2, 0x03), FL | FR)], &conversational(), EMU_ISO).unwrap();
+        // A microphone with both locations: the one its CIS carries, Front
+        // Left first (issue #641: no Channel Allocation before)
+        let p = plan(&[with_mic(sink(1, FL | FR, 2, 0x03), FL | FR)], &keep, EMU_ISO).unwrap();
         let dir = p.cis[0].source_ase.unwrap();
-        assert_eq!(dir.allocation, LOCATION_MONO);
-        assert_eq!(source_codec_config_ltvs(&p, &dir), [2, 1, 6, 2, 2, 1, 3, 4, 80, 0, 2, 5, 1]);
+        assert_eq!(dir.allocation, FL);
+        assert_eq!(source_codec_config_ltvs(&p, &dir), [2, 1, 6, 2, 2, 1, 5, 3, 1, 0, 0, 0, 3, 4, 80, 0, 2, 5, 1]);
+    }
+
+    #[test]
+    fn sinks_follow_the_microphone() {
+        // TWS earbuds, the left one with the microphone: both sinks at the
+        // microphone's preset, two CIS
+        let devices = [with_mic(sink(1, FL, 1, 0x01), FL), sink(2, FR, 1, 0x01)];
+        let p = plan(&devices, &conversational(), EMU_ISO).unwrap();
+        assert_eq!(p.describe(), "LC3 32 kHz 10 ms 80 octets (64 kbps/ch), 2 ch over 2 CIS, 32_2_2");
+        assert_eq!(p.source.as_ref().unwrap().preset.name, "32_2_2");
+        // Without the microphone: the media preset
+        let p = plan(&devices, &StreamRequest::default(), EMU_ISO).unwrap();
+        assert_eq!(p.preset.name, "48_6_2");
+        // A 16 kHz microphone chosen: the sinks follow it
+        let request = StreamRequest { source_rate: Some(16000), ..conversational() };
+        let p = plan(&devices, &request, EMU_ISO).unwrap();
+        assert_eq!((p.preset.name.as_str(), p.source.unwrap().preset.name.as_str()), ("16_2_2", "16_2_2"));
+        // Sinks that take none of the microphone's presets: the media one,
+        // the microphone as before
+        let mut only48 = with_mic(sink(1, FL | FR, 2, 0x03), FL);
+        only48.sink_pacs[0].caps.sampling_frequencies = SF_BIT_48000;
+        let p = plan(&[only48], &conversational(), EMU_ISO).unwrap();
+        assert_eq!((p.preset.name.as_str(), p.source.unwrap().preset.name.as_str()), ("48_6_2", "32_2_2"));
     }
 
     #[test]
@@ -1147,7 +1262,8 @@ mod tests {
         // 16 kHz only: 16_2_1 ('mic-mono-16k')
         let mut d = with_mic(sink(1, 0, 1, 0x01), 0);
         d.source_pacs[0].caps.sampling_frequencies = SF_BIT_16000;
-        let request = StreamRequest { preset_order: vec!["16_2_1".into()], ..conversational() };
+        let request =
+            StreamRequest { preset_order: vec!["16_2_1".into()], sinks_follow_microphone: false, ..conversational() };
         let p = plan(&[d.clone()], &request, EMU_ISO).unwrap();
         // A low-latency sink preset keeps the low-latency microphone
         assert_eq!(p.source.as_ref().unwrap().preset.name, "16_2_1");
@@ -1157,13 +1273,15 @@ mod tests {
         let mut d2 = with_mic(sink(1, FL | FR, 2, 0x03), FL);
         d2.source_pacs[0].caps.frame_durations = FD_BIT_7500US | FD_BIT_10000US;
         d2.source_pacs[0].caps.min_octets = 30;
-        let request = StreamRequest { preset_order: vec!["48_3_gr".into()], ..conversational() };
+        let request =
+            StreamRequest { preset_order: vec!["48_3_gr".into()], sinks_follow_microphone: false, ..conversational() };
         let p = plan(&[d2.clone()], &request, EMU_ISO).unwrap();
         assert_eq!(p.source.as_ref().unwrap().preset.name, "32_1_1");
         // The GMAP order
         let request = StreamRequest {
             preset_order: vec!["48_3_gr".into()],
             source_preset_order: vec!["32_1_gs".into(), "32_2_gs".into()],
+            sinks_follow_microphone: false,
             ..conversational()
         };
         let s = plan(&[d2], &request, EMU_ISO).unwrap().source.unwrap();

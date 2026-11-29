@@ -469,6 +469,8 @@ pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
     let mut request = LeStreamRequest::default();
     if let Some(p) = &le.preset {
         request.preset_order = vec![p.clone()];
+        // An explicit preset is the sinks' one, microphone or not
+        request.sinks_follow_microphone = false;
     }
     request.conversational = le.headset_mic.is_on();
     request.source_rate = le.mic_rate;
@@ -2180,6 +2182,12 @@ mod tests {
         assert_eq!(r.preset_order, ["48_2_2"]);
         assert!(!ll);
         assert!(!r.conversational);
+        // With the microphone too: the sinks keep the explicit preset
+        let le =
+            LeRequest { preset: Some("48_2_2".into()), headset_mic: bt_host::HeadsetMic::On, ..LeRequest::default() };
+        let (r, _) = stream_request(&le);
+        assert!(r.conversational);
+        assert!(!r.sinks_follow_microphone);
         // The headset microphone: the conversational configuration
         let (r, _) = stream_request(&LeRequest { headset_mic: bt_host::HeadsetMic::On, ..LeRequest::default() });
         assert!(r.conversational);
