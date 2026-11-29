@@ -170,14 +170,35 @@ pub fn db_text(db: f32) -> String {
     if db <= -119.5 { "-inf".into() } else { format!("{db:.1}") }
 }
 
-/// [`hz_text`] and [`db_text`] at a fixed width (spaces in front), so the
-/// readout in a monospace font keeps its place as the numbers change
+/// A frequency mark's label under a chart, short so neighbours fit: 50,
+/// 500, 1k, 12k, 22.05k
+pub fn axis_hz(hz: f32) -> String {
+    if hz < 1_000.0 {
+        return format!("{hz:.0}");
+    }
+    let k = format!("{:.2}", hz / 1_000.0);
+    let k = k.trim_end_matches('0');
+    format!("{}k", k.strip_suffix('.').unwrap_or(k))
+}
+
+/// A figure space: as wide as a digit in the UI font, so a number padded
+/// with it keeps its width without a monospace font
+pub const FIGURE_SPACE: char = '\u{2007}';
+
+/// `text` padded in front to `width` characters with figure spaces
+fn pad_figures(text: String, width: usize) -> String {
+    let n = width.saturating_sub(text.chars().count());
+    std::iter::repeat_n(FIGURE_SPACE, n).chain(text.chars()).collect()
+}
+
+/// [`hz_text`] and [`db_text`] at a fixed width (figure spaces in front), so
+/// the readout keeps its place as the numbers change
 pub fn hz_field(hz: f32) -> String {
-    format!("{:>8}", hz_text(hz))
+    pad_figures(hz_text(hz), 8)
 }
 
 pub fn db_field(db: f32) -> String {
-    format!("{:>6}", db_text(db))
+    pad_figures(db_text(db), 6)
 }
 
 /// The difference chart's range: +-this (dB)
@@ -422,11 +443,18 @@ mod tests {
         assert_eq!(db_text(-120.0), "-inf");
         // Every width the same
         for hz in [20.0, 950.4, 1234.0, 12_345.0, 47_999.0] {
-            assert_eq!(hz_field(hz).len(), 8, "{hz}");
+            assert_eq!(hz_field(hz).chars().count(), 8, "{hz}");
         }
         for db in [0.0, -6.02, -60.0, -119.0, -120.0] {
-            assert_eq!(db_field(db).len(), 6, "{db}");
+            assert_eq!(db_field(db).chars().count(), 6, "{db}");
         }
+        assert_eq!(db_field(-6.02), "\u{2007}\u{2007}-6.0");
+        assert_eq!(axis_hz(50.0), "50");
+        assert_eq!(axis_hz(500.0), "500");
+        assert_eq!(axis_hz(1_000.0), "1k");
+        assert_eq!(axis_hz(12_000.0), "12k");
+        assert_eq!(axis_hz(22_050.0), "22.05k");
+        assert_eq!(axis_hz(32_000.0), "32k");
         assert!(saves_wav("pink_stereo") && !saves_wav("source"));
     }
 

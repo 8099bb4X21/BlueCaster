@@ -8,7 +8,9 @@
 //! `BLUECASTER_UI_SIZE=<width>x<height>` sets its size. With a route set,
 //! three more open one part of a screen: `BLUECASTER_UI_SETUP_STEP=<n>` the
 //! setup's step n (0 is the first), `BLUECASTER_UI_DIAG_TAB=<tab>` that tab
-//! of Diagnostics ("radio", "capture", "mic", "flow", "log"), and
+//! of Diagnostics ("radio", "capture", "mic", "flow", "log"),
+//! `BLUECASTER_UI_DEV_TAB=<tab>` that tab of Developer ("auracast", "tws",
+//! "measure", ...), and
 //! `BLUECASTER_UI_DIAG_SCAN=1` starts the Wi-Fi scan of Diagnostics > Radio.
 //! `BLUECASTER_UI_DEMO_CALLS=<file>` writes every request to that file.
 
@@ -49,6 +51,11 @@ pub fn setup_step() -> Option<usize> {
 /// The Diagnostics tab to open on
 pub fn diag_tab() -> Option<String> {
     with_route("BLUECASTER_UI_DIAG_TAB")
+}
+
+/// The Developer tab to open on
+pub fn dev_tab() -> Option<String> {
+    with_route("BLUECASTER_UI_DEV_TAB")
 }
 
 /// Diagnostics > Radio scans for Wi-Fi at once
