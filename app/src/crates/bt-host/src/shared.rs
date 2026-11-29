@@ -85,6 +85,11 @@ pub struct State {
     pub target_acl_down_reason: u8,
     /// HCI status of the last Authentication Complete on that link
     pub target_auth_status: Option<u8>,
+    /// The stored link key encrypted that link: a failed authentication
+    /// after this is no refused key (issue #602: BTstack drops the link
+    /// with 0x05 when the device's RFCOMM request beats the Encryption
+    /// Change to the host)
+    pub target_encrypted: bool,
     /// Device of the last ACL link that came up (also one the device
     /// opened itself, e.g. headphones turned back on)
     pub acl_up_from: Option<[u8; 6]>,

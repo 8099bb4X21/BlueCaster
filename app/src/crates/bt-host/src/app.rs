@@ -1564,6 +1564,9 @@ impl HostApp {
                     let handle = handle & 0x0FFF;
                     if self.shared.lock().target_acl_handle == Some(handle) {
                         if status == 0 {
+                            if on != 0 {
+                                self.shared.update(|s| s.target_encrypted = true);
+                            }
                             tracing::info!("encryption {} (handle 0x{handle:04x})", if on != 0 { "on" } else { "off" });
                         } else {
                             tracing::warn!(
@@ -1617,6 +1620,7 @@ impl HostApp {
                         if target {
                             s.target_acl_down_reason = 0;
                             s.target_acl_handle = Some(handle & 0x0FFF);
+                            s.target_encrypted = false;
                         }
                     });
                 }

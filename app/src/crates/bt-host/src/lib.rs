@@ -1379,6 +1379,7 @@ impl BtHost {
             s.target_acl_handle = s.acl_link_to(&addr);
             s.target_acl_down_reason = 0;
             s.target_auth_status = None;
+            s.target_encrypted = false;
             // A fresh user-initiated operation: clear a cancel left by an
             // earlier stop, or the wait below aborts at once
             s.cancel = false;
@@ -1700,12 +1701,25 @@ impl BtHost {
                             | ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION
                     )
                 );
-                if collision && !collided {
+                // The stored key encrypted the link: the device took it, and
+                // the failure came from the link going down (BTstack drops a
+                // link when the device's RFCOMM request reaches the host
+                // before the Encryption Change). Pairing again would drop a
+                // good key and fail on headphones not in pairing mode.
+                let encrypted = self.shared.lock().target_encrypted;
+                if (collision || encrypted) && !collided {
                     collided = true;
-                    tracing::warn!(
-                        "authentication collided with the device's own (0x{:02X}): trying again with the stored link key",
-                        status.unwrap_or(0)
-                    );
+                    if encrypted {
+                        tracing::warn!(
+                            "authentication failed (0x{:02X}) after the stored link key encrypted the link: trying again with it",
+                            status.unwrap_or(0)
+                        );
+                    } else {
+                        tracing::warn!(
+                            "authentication collided with the device's own (0x{:02X}): trying again with the stored link key",
+                            status.unwrap_or(0)
+                        );
+                    }
                     on_retry(attempt + 1, CONNECT_ATTEMPTS);
                     self.drop_acl_link(Duration::from_secs(5));
                     for _ in 0..10 {
