@@ -56,10 +56,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use crate::consts::{
-    ERROR_CODE_UNKNOWN_HCI_COMMAND, HCI_COMMAND_DATA_PACKET, HCI_EVENT_COMMAND_COMPLETE, HCI_EVENT_PACKET,
-    HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS, HCI_OPCODE_READ_LOCAL_SUPPORTED_FEATURES,
-    HCI_OPCODE_WRITE_LE_HOST_SUPPORTED, OGF_LE_CONTROLLER,
+    ERROR_CODE_UNKNOWN_HCI_COMMAND, HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_COMMAND_COMPLETE,
+    HCI_EVENT_PACKET, HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS, HCI_OPCODE_READ_LOCAL_SUPPORTED_FEATURES,
+    HCI_OPCODE_WRITE_LE_HOST_SUPPORTED, OGF_LE_CONTROLLER, TIMER_ENCRYPTION_GATE,
 };
+use crate::encryption_gate::{Gate, HOLD_LIMIT_MS};
 use crate::{GENERATION, WAKE_APP, WAKE_FLAGS, post_wake};
 
 /// An HCI transport for BTstack
@@ -288,6 +289,9 @@ thread_local! {
     /// The controller's address resolution is hidden from BTstack (module
     /// docs)
     static RESOLUTION_HIDDEN: Cell<bool> = const { Cell::new(true) };
+    /// Channel requests held until their link is encrypted
+    /// ([`crate::encryption_gate`])
+    static GATE: RefCell<Gate> = RefCell::new(Gate::default());
 }
 
 /// Whether the controller lists LE Set Address Resolution Enable, as it
@@ -650,6 +654,7 @@ pub(crate) fn close() {
 /// Closes and drops the backend (end of a run)
 pub(crate) fn uninstall() {
     close();
+    GATE.with(|g| *g.borrow_mut() = Gate::default());
     BACKEND.with(|b| b.borrow_mut().take());
 }
 
@@ -701,6 +706,9 @@ pub(crate) fn send(packet_type: u8, packet: &[u8]) -> bool {
         answer_locally(opcode);
         return true;
     }
+    if packet_type == HCI_COMMAND_DATA_PACKET {
+        GATE.with(|g| g.borrow_mut().on_command(packet));
+    }
     let ok = BACKEND.with(|b| b.borrow_mut().as_mut().is_some_and(|b| b.send(packet_type, packet)));
     tracing::trace!(target: "hci", "send type 0x{packet_type:02X}, {} bytes: {ok}", packet.len());
     ok
@@ -745,14 +753,88 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
         if RAW.with(|r| r.get()) {
             tracing::trace!(target: "hci", "raw deliver type 0x{packet_type:02X}, {} bytes", buf.len());
             raw(packet_type, &buf);
+        } else if packet_type == HCI_ACL_DATA_PACKET && gate_hold(&buf) {
+            // Kept by the gate until its link is encrypted
         } else {
+            let event = packet_type == HCI_EVENT_PACKET;
+            if event {
+                GATE.with(|g| g.borrow_mut().on_event(&buf));
+            }
             deliver(packet_type, &mut buf, le_hidden());
+            if event {
+                gate_release(false);
+            }
         }
         let mut q = RX.lock().unwrap_or_else(|e| e.into_inner());
         if q.free.len() < 64 {
             q.free.push(buf);
         }
     }
+}
+
+/// Holds `acl` back if its link is not encrypted yet (true)
+fn gate_hold(acl: &[u8]) -> bool {
+    let (held, first, overfull) = GATE.with(|g| {
+        let mut g = g.borrow_mut();
+        if !g.waiting_any() {
+            return (false, false, false);
+        }
+        // SAFETY: on the run loop thread; BTstack only looks the handle up.
+        g.settle(|h| unsafe { crate::ffi::gap_encryption_key_size(h) });
+        let first = !g.holding();
+        let held = g.hold(acl);
+        (held, first, g.overfull())
+    });
+    if held && first {
+        tracing::debug!(target: "hci", "holding a channel request until its link is encrypted");
+        // SAFETY: on the run loop thread.
+        unsafe { crate::ffi::bluecaster_timer_start(TIMER_ENCRYPTION_GATE, HOLD_LIMIT_MS) };
+    }
+    if overfull {
+        gate_release(true);
+    }
+    held
+}
+
+/// Delivers the held packets whose link is encrypted now (all of them with
+/// `all`: time limit)
+fn gate_release(all: bool) {
+    let (packets, still) = GATE.with(|g| {
+        let mut g = g.borrow_mut();
+        // Every event while a link waits: one encrypted without anything
+        // held must not hold a later request
+        if !all && g.waiting_any() {
+            // SAFETY: on the run loop thread; BTstack only looks the handle up.
+            g.settle(|h| unsafe { crate::ffi::gap_encryption_key_size(h) });
+        }
+        if !g.holding() {
+            return (Vec::new(), false);
+        }
+        let packets = g.release(all);
+        (packets, g.holding())
+    });
+    if packets.is_empty() {
+        return;
+    }
+    tracing::debug!(
+        target: "hci",
+        "{} held packet(s) delivered {}",
+        packets.len(),
+        if all { "at the time limit" } else { "after encryption" }
+    );
+    if !still {
+        // SAFETY: on the run loop thread.
+        unsafe { crate::ffi::bluecaster_timer_stop(TIMER_ENCRYPTION_GATE) };
+    }
+    let hidden = le_hidden();
+    for mut p in packets {
+        deliver(HCI_ACL_DATA_PACKET, &mut p, hidden);
+    }
+}
+
+/// The gate's time limit ([`TIMER_ENCRYPTION_GATE`])
+pub(crate) fn gate_timeout() {
+    gate_release(true);
 }
 
 /// One received packet to BTstack

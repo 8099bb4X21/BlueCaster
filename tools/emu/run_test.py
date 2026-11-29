@@ -1439,6 +1439,18 @@ LINK_CASES = {
                            r'.*rfcomm\.c\.\d+: channel closed cid.*dropping the ACL link.*Connecting again', True),
         ('bluecaster.log', r'not confirmed|suspend not answered', False),
     ]),
+    # The device opens RFCOMM the moment the link is encrypted, and its
+    # request reaches BlueCaster before BlueCaster's own Encryption Change
+    # (USB endpoints, #602): held until BTstack knows the key size, not
+    # refused as an unencrypted request (BTstack drops such a link with 0x05)
+    # The second session authenticates with the stored key, as in the capture.
+    'encryption-late': (['--ssp-host', '--encryption-change-delay', '0.05', '--rfcomm-on-encryption'],
+                        ['--duration', '4', '--sessions', '2'], [
+        ('bluecaster.log', r'Connecting again.*holding a channel request until its link is encrypted'
+                           r'.*held packet\(s\) delivered after encryption.*state Streaming', True),
+        ('sink.log', r'RFCOMM L2CAP channel opened right after encryption', True),
+        ('bluecaster.log', r'authentication failed|reason 0x05|at the time limit', False),
+    ]),
     'device-link': (['--turn-off-after', '4'], ['--duration', '16', '--wait-off'], [
         ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),
