@@ -12,6 +12,10 @@ hearing aid beside an A2DP stream of asha.rs):
                 hearing aid beside it, delayed 40 ms
   asha-retry    emu_asha.py --layout left --drop-first 1: the first link
                 fails to be established (0x3E); BlueCaster connects again
+  asha-retry-new-address  emu_asha.py --layout left --drop-first 1
+                --privacy: the first link fails (0x3E), the hearing aid then
+                advertises with a new private address; BlueCaster finds it
+                again by its HiSyncId and connects
   asha-new-address  emu_asha.py --layout left --new-address-after-scan:
                 the hearing aid takes a new private address after the scan
                 that found it; BlueCaster finds it again by its HiSyncId
@@ -19,7 +23,8 @@ hearing aid beside an A2DP stream of asha.rs):
 Checked from both logs and the G.722 each hearing aid wrote (decoded with
 g722.py):
   - each link started at the 20 ms connection interval (emu_asha.py drops
-    one that does not, as some real hearing aids do)
+    one that does not, as some real hearing aids do), latency 10 and a 1 s
+    supervision timeout
   - the 2M PHY and the 20 ms connection interval was asked for, with a connection event
     length, and each hearing aid was told about it before its start
   - each hearing aid was started with G.722, the audio type Android sends
@@ -58,6 +63,8 @@ CASES = {
                      {'right': ([1500], [1000])}),
     'asha-retry': ('emu_asha.py', ['--layout', 'left', '--drop-first', '1'], ['--asha', LEFT],
                    {'left': ([1000, 1500], [])}),
+    'asha-retry-new-address': ('emu_asha.py', ['--layout', 'left', '--drop-first', '1', '--privacy'],
+                               ['--asha', '{aid}', '--scan', '3'], {'left': ([1000, 1500], [])}),
     # {aid}: the private address the hearing aid advertised first
     'asha-new-address': ('emu_asha.py', ['--layout', 'left', '--new-address-after-scan'],
                          ['--asha', '{aid}', '--scan', '3'], {'left': ([1000, 1500], [])}),
@@ -161,8 +168,13 @@ def run_case(rt, args, case, port):
     expected_drops = len(sides) if '--drop-first' in emu_args else 0
     if any(interval != '16-16' for _, interval in dropped) or len(dropped) != expected_drops:
         failures.append(f'links dropped by the hearing aids: {dropped}, expected {expected_drops} at 16-16')
-    if expected_drops and 'the link failed to be established, connecting again (1 of 2)' not in text:
-        failures.append('BlueCaster did not connect again after the dropped link')
+    if expected_drops and 'the link failed to be established (try 1), looking for the hearing aid again' not in text:
+        failures.append('BlueCaster did not look for the hearing aid again after the dropped link')
+    if expected_drops and '--privacy' in emu_args and 'found by its HiSyncId' not in text:
+        failures.append('BlueCaster did not find the hearing aid by its HiSyncId after the dropped link')
+    connects = re.findall(r'^le create connection (.*)$', emu_text, re.M)
+    if not connects or any(c != 'interval=16-16 latency=10 timeout=100' for c in connects):
+        failures.append(f'LE connections not started at 20 ms, latency 10, 1 s: {connects}')
     if '--new-address-after-scan' in emu_args:
         new = re.search(r'^asha: left new address (\S+)$', emu_text, re.M)
         if not new or new.group(1) == first_aid:

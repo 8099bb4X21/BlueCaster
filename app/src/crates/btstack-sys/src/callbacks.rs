@@ -151,6 +151,10 @@ extern "C" fn bluecaster_rs_on_timer(id: u32) {
     guard((), || {
         let stack = Stack::new();
         tracing::trace!(target: "btstack", "timer {id} fired");
+        if id == crate::consts::TIMER_ENCRYPTION_GATE {
+            crate::transport::gate_timeout();
+            return;
+        }
         if dispatch(&stack, Pending::Timer(id)) {
             drain_pending(&stack);
         }

@@ -18,6 +18,7 @@ unsafe extern "C" {
     pub fn bluecaster_timer_start(id: u32, timeout_ms: u32) -> c_int;
     pub fn bluecaster_timer_stop(id: u32);
     pub fn bluecaster_timers_clear();
+    pub fn gap_encryption_key_size(con_handle: u16) -> u8;
 
     // ---- shim.c: transport, dump, link keys, handlers ----
     pub fn bluecaster_hci_init(kind: c_int);
@@ -237,7 +238,7 @@ unsafe extern "C" {
     pub fn bluecaster_gap_auto_connection_start(addr_type: u8, addr: *const u8) -> u8;
     pub fn bluecaster_gap_auto_connection_stop_all() -> u8;
     pub fn bluecaster_gap_connection_scan(interval: u16, window: u16);
-    pub fn bluecaster_gap_connection_interval(min: u16, max: u16);
+    pub fn bluecaster_gap_connection_link(min: u16, max: u16, latency: u16, supervision_timeout: u16);
     pub fn bluecaster_le_supported() -> c_int;
 
     // ---- shim.c: TLV ----

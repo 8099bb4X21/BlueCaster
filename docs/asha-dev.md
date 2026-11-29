@@ -121,10 +121,12 @@ The steps follow Android's
 [ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha)
 and, where the specification leaves a choice, what Android itself sends:
 
-1. Connect at a 20 ms connection interval, pair the hearing aid, then read
-   its GATT services. Some hearing aids drop a link that starts at another
-   interval within the first few connection events (0x3E). If the link
-   drops this way, BlueCaster reconnects immediately, up to 2 times.
+1. Connect with the parameters ASHA streams on (20 ms interval, latency 10,
+   supervision timeout 1 s), pair the hearing aid, then read its GATT
+   services. Some hearing aids drop a new link within the first few
+   connection events (0x3E). When this happens, BlueCaster searches for
+   the hearing aid again and reconnects, for up to a minute. Many
+   hearing aids advertise with a new private address after such a drop.
 2. Request the link parameters ASHA streams on: a 20 ms connection interval
    (latency 10, supervision timeout 1 s, connection event length 7.5 ms),
    the 2M PHY and 167-byte link layer packets. The changes take effect in
@@ -167,13 +169,21 @@ for it every 5 seconds while the A2DP stream keeps playing.
 python tools/emu/run_test.py --asha
 ```
 
-This runs four cases against emulated hearing aids
-(`tools/emu/emu_asha.py`): a pair, a single hearing aid, a hearing aid
-alongside an A2DP sink, a hearing aid that drops its first link (0x3E), and
-a hearing aid that takes a new private address after the scan that found
-it. Each case checks the start command, the number of SDUs, their counters
-and the tone each hearing aid received. An emulated hearing aid drops every
-link that does not start at 20 ms.
+This runs six cases against emulated hearing aids
+(`tools/emu/emu_asha.py`):
+
+- a pair
+- a single hearing aid
+- a hearing aid alongside an A2DP sink
+- a hearing aid that drops its first link (0x3E)
+- the same with a new private address after the drop
+- a hearing aid that takes a new private address after the scan that found
+  it
+
+Each case checks the start command, the number of SDUs, their counters and
+the tone each hearing aid received. An emulated hearing aid drops every
+link that does not start at 20 ms. Each case also checks that every link
+starts at 20 ms, latency 10 and a 1 s supervision timeout.
 
 ## Not done yet
 

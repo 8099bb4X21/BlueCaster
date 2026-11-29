@@ -86,9 +86,10 @@ until
 `start_profile` then sets `StreamRequest::headset_mic` (the mode) /
 `mic_output = Some(mic_device_id)` and, for an LE Audio entry, the same in
 `LeRequest::headset_mic` / `mic_output` (`set_headset_mic`; never for a
-broadcast). LE Audio treats Auto as On: its conversational stream keeps the
-media preset, so there is no quality to regain while no app is recording. The
-stack offers voice (`voice_wanted`) for On and Auto alike.
+broadcast). LE Audio treats Auto as On. Its sinks then take the microphone's
+preset (32_2_2 by default) for as long as the stream runs, also while no app
+is recording; an explicit preset and GMAP low latency keep theirs (issue
+#641). The stack offers voice (`voice_wanted`) for On and Auto alike.
 
 `profile.save` of the profile in use that changes only `headset_mic` /
 `mic_device_*` (`headset_change`):
@@ -127,8 +128,8 @@ stack offer voice from the start).
 
 Language keys (all 8 files): `ui.headset_mic` ("Headset microphone"),
 `ui.headset_mic_hint`, `ui.mic_output` ("Microphone output"),
-`ui.headset_mic_quality` (the call-quality warning, shown only for classic
-devices), `ui.headset_mic_no_output` (no output device chosen),
+`ui.headset_mic_quality` (the quality warning: classic devices play at call
+quality, LE Audio devices at the microphone's preset), `ui.headset_mic_no_output` (no output device chosen),
 `status.voice_codec` ("Voice: %s"), codec names `codec.cvsd`,
 `codec.msbc`, `codec.lc3_swb` ("lc3" shows as plain "LC3"),
 `error.headset_mic_loop` (the feedback-loop refusal, a status message),

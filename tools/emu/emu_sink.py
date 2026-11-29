@@ -132,6 +132,10 @@ class EmuController(Controller):
     # Seconds between an HCI Disconnect and its Disconnection Complete: the
     # link stays up meanwhile, as with headphones that take their time
     disconnect_delay = 0
+    # Seconds BlueCaster's own Encryption Change comes after the sink's
+    # (--encryption-change-delay): over USB a real adapter can deliver the
+    # device's next ACL packet first (issue #602)
+    encryption_change_delay = 0
 
     # Link details BlueCaster reads, none of which Bumble answers: link quality,
     # supervision timeout and the remote version as a controller has them,
@@ -256,13 +260,14 @@ class EmuController(Controller):
     def on_hci_le_create_connection_command(self, command):
         self.le_connect_interval = (command.connection_interval_min, command.connection_interval_max)
         print(f'le create connection interval={command.connection_interval_min}-'
-              f'{command.connection_interval_max}', flush=True)
+              f'{command.connection_interval_max} latency={command.max_latency} '
+              f'timeout={command.supervision_timeout}', flush=True)
         return super().on_hci_le_create_connection_command(command)
 
     def on_hci_le_extended_create_connection_command(self, command):
         self.le_connect_interval = (command.connection_interval_mins[0], command.connection_interval_maxs[0])
-        print(f'le create connection interval={self.le_connect_interval[0]}-{self.le_connect_interval[1]}',
-              flush=True)
+        print(f'le create connection interval={self.le_connect_interval[0]}-{self.le_connect_interval[1]} '
+              f'latency={command.max_latencies[0]} timeout={command.supervision_timeouts[0]}', flush=True)
         return super().on_hci_le_extended_create_connection_command(command)
     # Called once each time the host stops an LE scan (emu_asha.py
     # --new-address-after-scan)
@@ -376,11 +381,13 @@ class EmuController(Controller):
         if enabled and self.aes_ccm:
             # Secure Connections: AES-CCM, as a real link after SC pairing
             enabled = 2
-        self.send_hci_packet(
-            hci.HCI_Encryption_Change_Event(
-                status=0, connection_handle=connection.handle, encryption_enabled=enabled
-            )
+        own = hci.HCI_Encryption_Change_Event(
+            status=0, connection_handle=connection.handle, encryption_enabled=enabled
         )
+        if self.encryption_change_delay:
+            asyncio.get_running_loop().call_later(self.encryption_change_delay, self.send_hci_packet, own)
+        else:
+            self.send_hci_packet(own)
         peer = self.link.find_classic_controller(connection.peer_address)
         peer_connection = peer.classic_connections.get(self.public_address) if peer else None
         if peer_connection:
@@ -695,19 +702,23 @@ class EchoService:
         dlc.on('close', lambda: print('echo: channel closed', flush=True))
 
 
-def device_id_record(handle, source, vendor, product):
+def device_id_record(handle, source, vendor, product, protocols=True):
     """A Device ID (PnP Information) record: what BlueCaster tells the
-    vendors apart by."""
+    vendors apart by. Without protocols, a search for L2CAP misses it
+    (issue #595)."""
     from bumble.core import BT_L2CAP_PROTOCOL_ID, BT_PNP_INFORMATION_SERVICE, BT_SDP_PROTOCOL_ID
     from bumble.sdp import DataElement, ServiceAttribute
     u16 = DataElement.unsigned_integer_16
-    return [
+    attributes = [
         ServiceAttribute(0x0000, DataElement.unsigned_integer_32(handle)),
         ServiceAttribute(0x0001, DataElement.sequence([DataElement.uuid(BT_PNP_INFORMATION_SERVICE)])),
-        ServiceAttribute(0x0004, DataElement.sequence([
+    ]
+    if protocols:
+        attributes.append(ServiceAttribute(0x0004, DataElement.sequence([
             DataElement.sequence([DataElement.uuid(BT_L2CAP_PROTOCOL_ID), u16(0x0001)]),
             DataElement.sequence([DataElement.uuid(BT_SDP_PROTOCOL_ID)]),
-        ])),
+        ])))
+    return attributes + [
         ServiceAttribute(0x0200, u16(0x0103)),
         ServiceAttribute(0x0201, u16(vendor)),
         ServiceAttribute(0x0202, u16(product)),
@@ -872,10 +883,27 @@ async def main(args):
         public_address=BLUECASTER_ADDRESS,
     )
     bluecaster_controller.disconnect_delay = args.disconnect_delay
+    bluecaster_controller.encryption_change_delay = args.encryption_change_delay
     bluecaster_controller.silent_remote_version = args.silent_remote_version
     if args.dual_mode or args.asha:
         bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
     sink_controller = controller_class('SINK', link=link, public_address=SINK_ADDRESS)
+    if args.ssp_host:
+        # Secure Simple Pairing in the controller's features and (page 1,
+        # bit 0) the host's, as real headphones report it. BTstack's Security
+        # Mode 4 check drops a link only for such a device.
+        sink_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT | (1 << 64)
+        # ...and in BlueCaster's controller, as a real adapter: BTstack checks
+        # both sides
+        bluecaster_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT
+        sink_controller.lmp_features_max_page_number = max(sink_controller.lmp_features_max_page_number, 1)
+        # BTstack reads page 1 only with the command in the supported ones
+        bluecaster_controller.supported_commands = bluecaster_controller.supported_commands | {
+            hci.HCI_READ_REMOTE_EXTENDED_FEATURES_COMMAND,
+        }
+        # A later connection authenticates with the stored link key, as
+        # with paired headphones
+        bluecaster_controller.link_key_request = True
     if args.hfp:
         from hfp_audio import VOICE_LMP_FEATURES
         bluecaster_controller.lmp_features |= VOICE_LMP_FEATURES
@@ -911,7 +939,8 @@ async def main(args):
     if device_id is None:
         device_id = next((VENDOR_DEVICE_IDS[v] for v in VENDOR_DEVICE_IDS if getattr(args, v)), None)
     if device_id:
-        device.sdp_service_records[0x00010010] = device_id_record(0x00010010, *device_id)
+        device.sdp_service_records[0x00010010] = device_id_record(
+            0x00010010, *device_id, protocols=not args.device_id_without_protocols)
     if args.ctkd:
         bluecaster_controller.aes_ccm = sink_controller.aes_ccm = True
         bluecaster_controller.link_key_request = True
@@ -1171,6 +1200,21 @@ async def main(args):
                     print('classic pairing', flush=True)
             connection.on('pairing', on_pairing)
         on_connection.count += 1
+        if args.rfcomm_on_encryption:
+            async def open_rfcomm():
+                try:
+                    await connection.create_l2cap_channel(spec=l2cap.ClassicChannelSpec(psm=0x0003))
+                    print('RFCOMM L2CAP channel opened right after encryption', flush=True)
+                except Exception as e:
+                    print(f'RFCOMM L2CAP channel after encryption failed: {e}', flush=True)
+
+            opened = []
+
+            def on_encryption():
+                if connection.is_encrypted and not opened:
+                    opened.append(True)
+                    asyncio.ensure_future(open_rfcomm())
+            connection.on('connection_encryption_change', on_encryption)
         if args.ctkd:
             smp_over_br_edr(on_connection.count)
             # The keys as the sink has them (virtual ones: printed for run_test.py)
@@ -1230,6 +1274,12 @@ if __name__ == '__main__':
                         help='end the link when the PC replaces an A2DP connection the sink opened with its own')
     parser.add_argument('--disconnect-delay', type=float, default=0, metavar='S',
                         help="seconds until an HCI Disconnect from BlueCaster takes effect")
+    parser.add_argument('--encryption-change-delay', type=float, default=0, metavar='S',
+                        help="seconds BlueCaster's Encryption Change comes after the sink's")
+    parser.add_argument('--ssp-host', action='store_true',
+                        help='report Secure Simple Pairing host support in feature page 1')
+    parser.add_argument('--rfcomm-on-encryption', action='store_true',
+                        help='open an RFCOMM L2CAP channel to the PC as soon as the link is encrypted')
     parser.add_argument('--crossed-page', action='store_true',
                         help="page the PC at its first page, which its controller then refuses (0x0B)")
     parser.add_argument('--silent-remote-version', action='store_true',
@@ -1300,6 +1350,8 @@ if __name__ == '__main__':
     parser.add_argument('--device-id', type=device_id_arg, metavar='SOURCE:VENDOR:PRODUCT',
                         help='the Device ID record listed, in hex (e.g. 1:004C:2014), or "none"; default: the one '
                              'of the vendor given with --huawei, --oppo or --airpods, else none')
+    parser.add_argument('--device-id-without-protocols', action='store_true',
+                        help='list the Device ID record without a ProtocolDescriptorList (no L2CAP in it)')
     parser.add_argument('--ctkd', action='store_true',
                         help='encrypt with AES-CCM (Secure Connections) and answer SMP over BR/EDR: the LE keys '
                              'derived from the link key (cross-transport key derivation, issue #86)')

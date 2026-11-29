@@ -209,6 +209,10 @@ pub const COMPANY_ID_REALTEK: u16 = 0x005D;
 /// bt-host's other ids: 1 AFH, 2 playback)
 pub const TIMER_LE: u32 = 3;
 
+/// Timer id btstack-sys keeps for itself: the time limit of a channel
+/// request held until its link is encrypted (never reaches the app)
+pub const TIMER_ENCRYPTION_GATE: u32 = 15;
+
 /// The LE controller commands' OGF (opcode >> 10)
 pub const OGF_LE_CONTROLLER: u16 = 0x08;
 pub const HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS: u16 = 0x1002;

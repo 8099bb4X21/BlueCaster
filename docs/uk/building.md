@@ -156,7 +156,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 
 | Бібліотека | Спосіб | Зафіксована версія | Ліцензія |
 |:--------|:-------|:---------------|:--------|
-| BTstack | підмодуль git | v1.8.3 | BTstack License (у стилі BSD-3-Clause з умовою щодо некомерційного використання) |
+| BTstack | підмодуль git | v1.8.3-39-g9edb5d82e | BTstack License (у стилі BSD-3-Clause з умовою щодо некомерційного використання) |
 | Кодек SBC з Bluedroid | кодувальник перенесено на Rust; декодер (тести, інструменти) — з копії в BTstack | як у BTstack | Apache-2.0 |
 | rijndael | входить до BTstack (`3rd-party/rijndael`) | як у BTstack | Суспільне надбання |
 | liblc3 (lc3-google) | входить до BTstack (`3rd-party/lc3-google`) | як у BTstack | Apache-2.0 |

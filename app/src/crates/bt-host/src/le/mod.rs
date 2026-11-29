@@ -132,8 +132,8 @@ pub struct LeRequest {
     pub broadcast: Option<LeBroadcast>,
     /// Headset microphone: the conversational configuration (a source ASE
     /// sends the microphone; `--headset-mic`). [`HeadsetMic::Auto`] is
-    /// [`HeadsetMic::On`] here: the conversational stream keeps the media
-    /// preset, so there is no quality to win back while nobody records.
+    /// [`HeadsetMic::On`] here, so the sinks play at the microphone's
+    /// preset while nobody records too (issue #641).
     ///
     /// [`HeadsetMic::Auto`]: crate::HeadsetMic::Auto
     /// [`HeadsetMic::On`]: crate::HeadsetMic::On

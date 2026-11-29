@@ -74,6 +74,10 @@ const SMP_NEEDS_MORE_THAN_JUST_WORKS: [u8; 3] = [0x01, 0x03, 0x05];
 /// none (BTstack's: 10 to 30 ms, 1.25 ms units)
 const CONNECT_INTERVAL_MIN: u16 = 0x0008;
 const CONNECT_INTERVAL_MAX: u16 = 0x0018;
+/// No peripheral latency and a 5 s supervision timeout (10 ms units), as
+/// bluecaster_le_init sets them
+const CONNECT_LATENCY: u16 = 0;
+const CONNECT_SUPERVISION_TIMEOUT: u16 = 500;
 /// A link that failed to be established (0x3E: the device did not answer
 /// in its first connection events) is connected again at once this many
 /// times. Hearing aids drop the first link now and then.
@@ -366,6 +370,19 @@ struct RpaEntry {
 pub(crate) struct ConnectResult {
     pub id: Option<u32>,
     pub error: String,
+    /// The HCI status or reason that ended the attempt (0: none)
+    pub reason: u8,
+}
+
+/// The parameters a link starts with
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeLinkParams {
+    /// Connection interval, 1.25 ms units
+    pub interval: u16,
+    /// Connection events the peripheral may skip
+    pub latency: u16,
+    /// Supervision timeout, 10 ms units
+    pub supervision_timeout: u16,
 }
 
 /// How a connection attempt sets the link up
@@ -377,9 +394,14 @@ pub(crate) struct ConnectOptions {
     /// Secured and its services discovered, nothing more: no PACS / ASCS
     /// reads, no profile modules (VCP, CSIP, ...) on it
     pub bare: bool,
-    /// The connection interval the link starts with (1.25 ms units); None:
-    /// the controller chooses between 10 and 30 ms
-    pub interval: Option<u16>,
+    /// The parameters the link starts with; None: the controller chooses
+    /// an interval between 10 and 30 ms, no latency, 5 s supervision
+    /// timeout
+    pub link: Option<LeLinkParams>,
+    /// A link that failed to be established is not connected again here
+    /// (the caller looks for the device anew: a hearing aid may advertise
+    /// with a new address after it)
+    pub no_retry: bool,
 }
 
 /// The gap_connect in progress
@@ -390,16 +412,20 @@ struct ConnectAttempt {
     result: Arc<Mutex<ConnectResult>>,
     done: LeDone,
     error: String,
+    /// The HCI status or reason that ended the attempt (0: none)
+    reason: u8,
     /// No pairing or encryption: GATT discovery as soon as the link is up
     /// (the probe, for a receiver that pairs with its phone only)
     open: bool,
     /// Secured and its services discovered, nothing more: no PACS / ASCS
     /// reads, no profile modules (VCP, CSIP, ...) on it
     bare: bool,
-    /// The connection interval asked for (1.25 ms units)
-    interval: Option<u16>,
+    /// The link parameters asked for
+    link: Option<LeLinkParams>,
     /// Connected again after a link that failed to be established
     retries: u8,
+    /// No retry here ([`ConnectOptions::no_retry`])
+    no_retry: bool,
 }
 
 struct Timer {
@@ -1145,7 +1171,7 @@ impl<'a> LeCtx<'a> {
         done: LeDone,
         options: ConnectOptions,
     ) {
-        let ConnectOptions { open, bare, interval } = options;
+        let ConnectOptions { open, bare, link, no_retry } = options;
         tracing::debug!("LE Audio: connect request {addr} (type {}) name “{name}”", addr.addr_type);
         // BTstack has one LE connect at a time: also not while a keyboard or
         // mouse found by its private address is being connected (seconds)
@@ -1198,10 +1224,12 @@ impl<'a> LeCtx<'a> {
             result: result.clone(),
             done,
             error: String::new(),
+            reason: 0,
             open,
             bare,
-            interval,
+            link,
             retries: 0,
+            no_retry,
         });
         if in_progress {
             // Set up in progress: wait for it
@@ -1210,13 +1238,13 @@ impl<'a> LeCtx<'a> {
         // One LE connection attempt at a time: the background connection to
         // keyboards and mice waits until this one is done
         self.stop_background();
-        self.connect_interval(interval);
+        self.connect_link(link);
         let status = self.stack.le_connect(&target.addr, target.addr_type);
         tracing::debug!("LE Audio: gap_connect {target} -> 0x{status:02X}");
         if status != ERROR_CODE_SUCCESS
             && let Some(c) = self.core.connect.take()
         {
-            self.connect_interval(None);
+            self.connect_link(None);
             result.lock().unwrap_or_else(|e| e.into_inner()).error =
                 format!("LE connect could not start (0x{status:02x})");
             (c.done)(false);
@@ -1240,7 +1268,7 @@ impl<'a> LeCtx<'a> {
         if self.core.connect.as_ref().is_some_and(|c| c.device == id) {
             self.core.connect = None;
         }
-        self.connect_interval(None);
+        self.connect_link(None);
         match self.device(id) {
             Some(d) if d.connected() => {
                 self.stack.disconnect(d.acl);
@@ -1252,11 +1280,18 @@ impl<'a> LeCtx<'a> {
         self.refresh_background();
     }
 
-    /// The connection interval range of the next connection attempt: the
-    /// one asked for, or the controller's choice between 10 and 30 ms
-    fn connect_interval(&self, interval: Option<u16>) {
-        let (min, max) = interval.map_or((CONNECT_INTERVAL_MIN, CONNECT_INTERVAL_MAX), |i| (i, i));
-        self.stack.le_connection_interval_range(min, max);
+    /// The link parameters of the next connection attempt: the ones asked
+    /// for, or the controller's choice of interval between 10 and 30 ms
+    fn connect_link(&self, link: Option<LeLinkParams>) {
+        match link {
+            Some(l) => self.stack.le_connection_link(l.interval, l.interval, l.latency, l.supervision_timeout),
+            None => self.stack.le_connection_link(
+                CONNECT_INTERVAL_MIN,
+                CONNECT_INTERVAL_MAX,
+                CONNECT_LATENCY,
+                CONNECT_SUPERVISION_TIMEOUT,
+            ),
+        }
     }
 
     /// A link of the connection attempt for `dev` failed to be established
@@ -1269,11 +1304,11 @@ impl<'a> LeCtx<'a> {
         let Some(c) = self.core.connect.as_mut().filter(|c| c.device == dev && c.error.is_empty()) else {
             return false;
         };
-        if c.retries >= CONNECT_RETRIES {
+        if c.no_retry || c.retries >= CONNECT_RETRIES {
             return false;
         }
         c.retries += 1;
-        let (target, interval, retry) = (c.target, c.interval, c.retries);
+        let (target, link, retry) = (c.target, c.link, c.retries);
         if let Some(d) = self.device_mut(dev) {
             d.pair_attempts = 0;
             tracing::info!(
@@ -1281,13 +1316,13 @@ impl<'a> LeCtx<'a> {
                 d.shown()
             );
         }
-        self.connect_interval(interval);
+        self.connect_link(link);
         let status = self.stack.le_connect(&target.addr, target.addr_type);
         tracing::debug!("LE Audio: gap_connect {target} -> 0x{status:02X}");
         if status == ERROR_CODE_SUCCESS {
             return true;
         }
-        self.connect_interval(None);
+        self.connect_link(None);
         if let Some(c) = self.core.connect.as_mut() {
             c.error = format!("LE connect could not start (0x{status:02x})");
         }
@@ -1298,7 +1333,7 @@ impl<'a> LeCtx<'a> {
         let attempt = self.core.connect.as_ref().map(|c| (c.device, c.target));
         if attempt.is_some() {
             // The parameters asked for served this link only
-            self.connect_interval(None);
+            self.connect_link(None);
         }
         let hid = self.hid_listed_link(&addr.addr);
         tracing::debug!(
@@ -1364,6 +1399,11 @@ impl<'a> LeCtx<'a> {
         let Some((dev, _)) = attempt else { return };
         if status != ERROR_CODE_SUCCESS && self.retry_connect(dev, status) {
             return;
+        }
+        if status != ERROR_CODE_SUCCESS
+            && let Some(c) = self.core.connect.as_mut()
+        {
+            c.reason = status;
         }
         if status != ERROR_CODE_SUCCESS {
             let what = if status == ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER {
@@ -1691,6 +1731,7 @@ impl<'a> LeCtx<'a> {
             r.id = Some(dev.0);
             if !ok {
                 r.error = c.error;
+                r.reason = c.reason;
             }
         }
         (c.done)(ok);
@@ -1967,6 +2008,7 @@ impl<'a> LeCtx<'a> {
                 && c.device == id
             {
                 if c.error.is_empty() {
+                    c.reason = reason;
                     c.error = format!("the link went down during setup (0x{reason:02x})");
                 }
                 self.finish_connect(id, false);

@@ -61,6 +61,7 @@ pub use hid::{HidConfig, HidCounters, HidEvent, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
 pub use le::api::{LE_NO_ANSWER, LE_NO_LINK};
 pub use le::bap::{CigOverrides, set_buffer_margin, set_cig_overrides, set_realign_off};
+pub use le::core::LeLinkParams;
 pub use le::gatt_cache as le_gatt_cache;
 pub use le::gatt_client::{GattChar as LeGattChar, GattService as LeGattService};
 pub use le::iso_recv::{
@@ -68,11 +69,11 @@ pub use le::iso_recv::{
     RxSdu,
 };
 pub use le::modules::asha::{
-    AshaSink, INTERVAL_20_MS as ASHA_INTERVAL_20_MS, SDU_BYTES as ASHA_SDU_BYTES,
-    UUID_AUDIO_CONTROL_POINT as ASHA_AUDIO_CONTROL_POINT, UUID_AUDIO_STATUS as ASHA_AUDIO_STATUS,
-    UUID_LE_PSM_OUT as ASHA_LE_PSM_OUT, UUID_READ_ONLY_PROPERTIES as ASHA_READ_ONLY_PROPERTIES,
-    UUID_SERVICE_ASHA as ASHA_SERVICE, UUID_VOLUME as ASHA_VOLUME, level_of_volume as asha_level_of_volume,
-    volume_of_level as asha_volume_of_level,
+    AshaSink, INTERVAL_20_MS as ASHA_INTERVAL_20_MS, LATENCY as ASHA_LATENCY, SDU_BYTES as ASHA_SDU_BYTES,
+    SUPERVISION_TIMEOUT as ASHA_SUPERVISION_TIMEOUT, UUID_AUDIO_CONTROL_POINT as ASHA_AUDIO_CONTROL_POINT,
+    UUID_AUDIO_STATUS as ASHA_AUDIO_STATUS, UUID_LE_PSM_OUT as ASHA_LE_PSM_OUT,
+    UUID_READ_ONLY_PROPERTIES as ASHA_READ_ONLY_PROPERTIES, UUID_SERVICE_ASHA as ASHA_SERVICE,
+    UUID_VOLUME as ASHA_VOLUME, level_of_volume as asha_level_of_volume, volume_of_level as asha_volume_of_level,
 };
 pub use le::modules::csip::{forget_stored_file as le_forget_stored_sirk, stored_sets as le_stored_sets};
 pub use le::{
@@ -1379,6 +1380,7 @@ impl BtHost {
             s.target_acl_handle = s.acl_link_to(&addr);
             s.target_acl_down_reason = 0;
             s.target_auth_status = None;
+            s.target_encrypted = false;
             // A fresh user-initiated operation: clear a cancel left by an
             // earlier stop, or the wait below aborts at once
             s.cancel = false;
@@ -1700,12 +1702,25 @@ impl BtHost {
                             | ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION
                     )
                 );
-                if collision && !collided {
+                // The stored key encrypted the link: the device took it, and
+                // the failure came from the link going down (BTstack drops a
+                // link when the device's RFCOMM request reaches the host
+                // before the Encryption Change). Pairing again would drop a
+                // good key and fail on headphones not in pairing mode.
+                let encrypted = self.shared.lock().target_encrypted;
+                if (collision || encrypted) && !collided {
                     collided = true;
-                    tracing::warn!(
-                        "authentication collided with the device's own (0x{:02X}): trying again with the stored link key",
-                        status.unwrap_or(0)
-                    );
+                    if encrypted {
+                        tracing::warn!(
+                            "authentication failed (0x{:02X}) after the stored link key encrypted the link: trying again with it",
+                            status.unwrap_or(0)
+                        );
+                    } else {
+                        tracing::warn!(
+                            "authentication collided with the device's own (0x{:02X}): trying again with the stored link key",
+                            status.unwrap_or(0)
+                        );
+                    }
                     on_retry(attempt + 1, CONNECT_ATTEMPTS);
                     self.drop_acl_link(Duration::from_secs(5));
                     for _ in 0..10 {
