@@ -299,11 +299,11 @@ pub fn ask_for_hi_res(host: &BtHost, addr: [u8; 6]) -> Option<(u8, Taken)> {
         tracing::info!("OPPO: spatial audio is on, Hi-Res stays as it is");
         return None;
     }
-    let taken = if capability(&state.capabilities, CAN_WRITE_CODEC) {
-        link.write(CODEC_WRITE, &LHDC_HI_RES)
-    } else {
-        link.write(FEATURE_WRITE, &[HI_RES, 1])
-    };
+    // Some models (e.g. OnePlus Buds 4) report CAN_WRITE_CODEC=1 but unlock
+    // Hi-Res via FEATURE_WRITE (0x0403) [HI_RES, 1] rather than CODEC_WRITE.
+    let taken = link.write(FEATURE_WRITE, &[HI_RES, 1]).or_else(|| {
+        capability(&state.capabilities, CAN_WRITE_CODEC).then(|| link.write(CODEC_WRITE, &LHDC_HI_RES)).flatten()
+    });
     taken.map(|t| (before, t))
 }
 
