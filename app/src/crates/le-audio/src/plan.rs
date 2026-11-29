@@ -699,6 +699,16 @@ fn plan_source(
     let preset = *chosen
         .or(fitting.first())
         .ok_or_else(|| "no microphone configuration supported by every device (source PAC records)".to_string())?;
+    // The rate chosen for the microphone that the sinks do not take: the
+    // two directions differ then, said here for whoever reads the log
+    if sink_follows && preset.sampling_hz != sink.sampling_hz {
+        tracing::info!(
+            "LE Audio plan: the sinks play {} next to the {} microphone: no sink preset at {} Hz",
+            sink.name,
+            preset.name,
+            preset.sampling_hz
+        );
+    }
 
     let mut extra = 0;
     for (d, ase_id) in &mics {
@@ -1263,6 +1273,12 @@ mod tests {
         only48.sink_pacs[0].caps.sampling_frequencies = SF_BIT_48000;
         let p = plan(&[only48], &conversational(), EMU_ISO).unwrap();
         assert_eq!((p.preset.name.as_str(), p.source.unwrap().preset.name.as_str()), ("48_6_2", "32_2_2"));
+        // Sinks without the rate chosen for the microphone: the next of the
+        // microphone's presets for them, the microphone at its rate
+        let mut no16 = with_mic(sink(1, FL | FR, 2, 0x03), FL);
+        no16.sink_pacs[0].caps.sampling_frequencies = SF_BIT_32000 | SF_BIT_48000;
+        let p = plan(&[no16], &request, EMU_ISO).unwrap();
+        assert_eq!((p.preset.name.as_str(), p.source.unwrap().preset.name.as_str()), ("32_2_2", "16_2_2"));
     }
 
     #[test]

@@ -128,8 +128,8 @@ stack offer voice from the start).
 
 Language keys (all 8 files): `ui.headset_mic` ("Headset microphone"),
 `ui.headset_mic_hint`, `ui.mic_output` ("Microphone output"),
-`ui.headset_mic_quality` (the call-quality warning, shown only for classic
-devices), `ui.headset_mic_no_output` (no output device chosen),
+`ui.headset_mic_quality` (the quality warning: classic devices play at call
+quality, LE Audio devices at the microphone's preset), `ui.headset_mic_no_output` (no output device chosen),
 `status.voice_codec` ("Voice: %s"), codec names `codec.cvsd`,
 `codec.msbc`, `codec.lc3_swb` ("lc3" shows as plain "LC3"),
 `error.headset_mic_loop` (the feedback-loop refusal, a status message),
