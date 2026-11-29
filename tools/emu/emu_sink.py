@@ -256,13 +256,14 @@ class EmuController(Controller):
     def on_hci_le_create_connection_command(self, command):
         self.le_connect_interval = (command.connection_interval_min, command.connection_interval_max)
         print(f'le create connection interval={command.connection_interval_min}-'
-              f'{command.connection_interval_max}', flush=True)
+              f'{command.connection_interval_max} latency={command.max_latency} '
+              f'timeout={command.supervision_timeout}', flush=True)
         return super().on_hci_le_create_connection_command(command)
 
     def on_hci_le_extended_create_connection_command(self, command):
         self.le_connect_interval = (command.connection_interval_mins[0], command.connection_interval_maxs[0])
-        print(f'le create connection interval={self.le_connect_interval[0]}-{self.le_connect_interval[1]}',
-              flush=True)
+        print(f'le create connection interval={self.le_connect_interval[0]}-{self.le_connect_interval[1]} '
+              f'latency={command.max_latencies[0]} timeout={command.supervision_timeouts[0]}', flush=True)
         return super().on_hci_le_extended_create_connection_command(command)
     # Called once each time the host stops an LE scan (emu_asha.py
     # --new-address-after-scan)

@@ -237,7 +237,7 @@ unsafe extern "C" {
     pub fn bluecaster_gap_auto_connection_start(addr_type: u8, addr: *const u8) -> u8;
     pub fn bluecaster_gap_auto_connection_stop_all() -> u8;
     pub fn bluecaster_gap_connection_scan(interval: u16, window: u16);
-    pub fn bluecaster_gap_connection_interval(min: u16, max: u16);
+    pub fn bluecaster_gap_connection_link(min: u16, max: u16, latency: u16, supervision_timeout: u16);
     pub fn bluecaster_le_supported() -> c_int;
 
     // ---- shim.c: TLV ----

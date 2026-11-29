@@ -251,11 +251,12 @@ impl Stack {
         unsafe { ffi::bluecaster_gap_connection_scan(interval, window) }
     }
 
-    /// The connection interval range of the next connection attempt (1.25
-    /// ms units)
-    pub fn le_connection_interval_range(&self, min: u16, max: u16) {
+    /// The link parameters of the next connection attempt: the connection
+    /// interval range (1.25 ms units), the peripheral latency and the
+    /// supervision timeout (10 ms units)
+    pub fn le_connection_link(&self, min: u16, max: u16, latency: u16, supervision_timeout: u16) {
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_gap_connection_interval(min, max) }
+        unsafe { ffi::bluecaster_gap_connection_link(min, max, latency, supervision_timeout) }
     }
 
     /// The controller has LE (false while LE is hidden, and before HCI

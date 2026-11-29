@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use le_audio::plan::StreamPlan;
 use le_audio::sdu_queue::{SduQueue, SduSet};
 
-use super::core::{ConnectOptions, ConnectResult, LeCtx, LeDone};
+use super::core::{ConnectOptions, ConnectResult, LeCtx, LeDone, LeLinkParams};
 use super::gatt_client::GattService;
 use super::iso_recv::{LeRxHandle, LeRxStats, LeRxStream, RX_RING_SDUS};
 use super::iso_send::queue_depth;
@@ -257,18 +257,21 @@ impl BtHost {
         self.le_connect_as(addr, name, timeout, timeout, ConnectOptions { bare: true, ..Default::default() })
     }
 
-    /// [`BtHost::le_connect_bare`] with a link that starts at the
-    /// connection interval `interval` (1.25 ms units): a hearing aid drops
-    /// a link that does not start at the 20 ms it streams with
-    pub fn le_connect_bare_at(
+    /// [`BtHost::le_connect_bare`] for a hearing aid: the link starts with
+    /// `link`, the parameters a hearing aid streams with (one may drop a
+    /// link that does not), and a link that fails to be established is not
+    /// connected again here: the hearing aid may advertise with a new
+    /// address after it. Err: why, and the HCI status or reason that ended
+    /// the attempt (0: none).
+    pub fn le_connect_hearing_aid(
         &self,
         addr: LeAddr,
         name: &str,
         timeout: Duration,
-        interval: u16,
-    ) -> Result<LeDeviceId, String> {
-        let options = ConnectOptions { bare: true, interval: Some(interval), ..Default::default() };
-        self.le_connect_as(addr, name, timeout, timeout, options)
+        link: LeLinkParams,
+    ) -> Result<LeDeviceId, (String, u8)> {
+        let options = ConnectOptions { bare: true, link: Some(link), no_retry: true, ..Default::default() };
+        self.le_connect_with_reason(addr, name, timeout, timeout, options)
     }
 
     fn le_connect_as(
@@ -279,8 +282,19 @@ impl BtHost {
         timeout: Duration,
         options: ConnectOptions,
     ) -> Result<LeDeviceId, String> {
+        self.le_connect_with_reason(addr, name, link, timeout, options).map_err(|(e, _)| e)
+    }
+
+    fn le_connect_with_reason(
+        &self,
+        addr: LeAddr,
+        name: &str,
+        link: Duration,
+        timeout: Duration,
+        options: ConnectOptions,
+    ) -> Result<LeDeviceId, (String, u8)> {
         if !self.le_links_ready() {
-            return Err("Bluetooth LE is not running".into());
+            return Err(("Bluetooth LE is not running".into(), 0));
         }
         tracing::info!("LE Audio: connecting to {addr} (address type {})", addr.addr_type);
         let result = Arc::new(Mutex::new(ConnectResult::default()));
@@ -300,9 +314,9 @@ impl BtHost {
             move |ctx, done| ctx.start_connect(addr, name, r, done, options),
             Some((link, &up, &mut no_link)),
         );
-        let (id, error) = {
+        let (id, error, reason) = {
             let r = result.lock().unwrap_or_else(|e| e.into_inner());
-            (r.id, r.error.clone())
+            (r.id, r.error.clone(), r.reason)
         };
         match (ok, id) {
             (true, Some(id)) => {
@@ -327,7 +341,7 @@ impl BtHost {
                     let id = r.lock().unwrap_or_else(|e| e.into_inner()).id;
                     ctx.abandon_connect(id);
                 });
-                Err(error)
+                Err((error, reason))
             }
         }
     }
@@ -867,7 +881,9 @@ impl BtHost {
     }
 
     /// A user stop is pending
-    fn le_cancelled(&self) -> bool {
+    /// The LE operation in progress is being cancelled (stop, a new
+    /// connect)
+    pub fn le_cancelled(&self) -> bool {
         self.shared.lock().cancel
     }
 

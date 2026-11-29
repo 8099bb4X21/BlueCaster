@@ -56,8 +56,8 @@ pub const INTERVAL_20_MS: u16 = 16;
 /// events a hearing aid may skip while nothing is sent, a supervision
 /// timeout of 1 s (10 ms units) and a connection event length of 7.5 ms
 /// (0.625 ms units; the specification wants it non-zero)
-const LATENCY: u16 = 10;
-const SUPERVISION_TIMEOUT: u16 = 100;
+pub const LATENCY: u16 = 10;
+pub const SUPERVISION_TIMEOUT: u16 = 100;
 const CE_LENGTH: u16 = 12;
 /// Link layer PDUs that hold a whole audio SDU: 160 bytes of G.722, the
 /// sequence counter, the SDU length (2) and the L2CAP header (4)
