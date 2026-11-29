@@ -598,20 +598,29 @@ impl AuracastMixer {
             .gap(px(2.))
             .text_size(theme::FS_SMALL)
             .child(
+                // The headings sit on the line above the S/M buttons; the
+                // delay's unit goes under its name. A heading a little wider
+                // than its column (Ausgang, Verzögerung) reaches into the gap
+                // beside it instead of being cut
                 div()
                     .flex()
-                    .items_center()
+                    .items_end()
                     .gap(px(4.))
-                    .child(name_col(div()).truncate().text_color(p.text_2).child(t("ui.dev.auracast_mix_output")))
+                    .child(
+                        name_col(div()).whitespace_nowrap().text_color(p.text_2).child(t("ui.dev.auracast_mix_output")),
+                    )
                     .children(INPUT_NAMES.iter().enumerate().map(|(c, name)| {
                         absent(st.present.get(c).copied().unwrap_or(false) && in_heard(c), head_cell((*name).into()))
                     }))
                     .child(
                         delay_col(div())
-                            .truncate()
-                            .text_center()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .whitespace_nowrap()
                             .text_color(p.text_2)
-                            .child(format!("{} ({unit_label})", t("ui.dev.auracast_mix_delay"))),
+                            .child(t("ui.dev.auracast_mix_delay"))
+                            .child(format!("({unit_label})")),
                     )
                     .child(
                         invert_col(div())
