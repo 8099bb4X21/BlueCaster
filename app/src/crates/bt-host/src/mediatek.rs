@@ -136,7 +136,11 @@ const SECTION_SPEC: std::ops::Range<usize> = 12..64;
 const MAX_SECTIONS: usize = 64;
 
 pub const COMMAND_TIMEOUT_MS: u32 = 2000;
-/// A WMT event read that came back empty is repeated after this
+/// A WMT event read that came back empty is repeated at once this many
+/// times, then after [`POLL_INTERVAL_MS`]. The chip answers a chunk within
+/// 1 or 2 ms, and Windows' timers tick every 15.6 ms: a timer after every
+/// chunk made the MT7925's download take 15 s instead of 1 s (#645)
+const QUICK_POLLS: u32 = 32;
 const POLL_INTERVAL_MS: u32 = 1;
 /// Empty reads before a WMT command counts as unanswered: the timer is
 /// coarse, so the clock decides too ([`WMT_TIMEOUT_MS`])
@@ -579,6 +583,9 @@ impl Loader {
                 })));
             }
             self.state = State::Waiting { what, polls: polls + 1, since };
+            if polls < QUICK_POLLS {
+                return vec![Action::UsbControl(read_wmt_event())];
+            }
             return vec![Action::Timer(POLL_INTERVAL_MS)];
         }
         match parse_wmt_event(&data) {
@@ -1097,6 +1104,18 @@ mod tests {
 
     /// Read Local Version never answered (MT7921 under WinUSB): the chip ID,
     /// then the normal download
+    #[test]
+    fn a_quick_answer_is_read_without_a_timer() {
+        // A timer per chunk is a Windows timer tick per chunk (#645)
+        let r = run(&mut Chip::new(), files(&[600, 250, 1]));
+        assert!(r.result.is_ok(), "{:?}", r.result);
+        assert!(!r.timers.contains(&POLL_INTERVAL_MS), "{:?}", r.timers);
+        // A slower one still gets the timer, and is read in the end
+        let r = run(&mut Chip { empty_reads: QUICK_POLLS + 5, ..Chip::new() }, files(&[600]));
+        assert!(r.result.is_ok(), "{:?}", r.result);
+        assert!(r.timers.contains(&POLL_INTERVAL_MS));
+    }
+
     #[test]
     fn a_chip_silent_to_the_version_is_downloaded_anyway() {
         let mut chip = Chip { lost_versions: u32::MAX, ..Chip::new() };
