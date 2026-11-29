@@ -24,6 +24,9 @@ const ATTR_PRODUCT_ID: u16 = 0x0202;
 const ATTR_VENDOR_ID_SOURCE: u16 = 0x0205;
 /// PnP Information, the Device ID record's class
 const PNP_INFORMATION: &str = "00001200-0000-1000-8000-00805f9b34fb";
+/// Records of the second query, the one for the Device ID record by its
+/// class (it need not list L2CAP), come with this added to their ids (shim.c)
+const DEVICE_ID_RECORDS: u16 = 0x8000;
 /// An attribute value longer than this is cut (a name, or a list of UUIDs,
 /// is far shorter)
 const MAX_VALUE_BYTES: usize = 1024;
@@ -164,7 +167,18 @@ fn records(values: &BTreeMap<(u16, u16), Vec<u8>>) -> Vec<SdpRecord> {
             r.device_id = Some(DeviceId { source, vendor, product });
         }
     }
-    out.into_values().filter(|r| !r.classes.is_empty() || r.name.is_some()).collect()
+    let mut list: Vec<SdpRecord> = Vec::new();
+    for (record, r) in out {
+        if r.classes.is_empty() && r.name.is_none() {
+            continue;
+        }
+        // The Device ID query finds the record again when it lists L2CAP
+        if record >= DEVICE_ID_RECORDS && list.contains(&r) {
+            continue;
+        }
+        list.push(r);
+    }
+    list
 }
 
 /// One data element: its type and its content
@@ -287,6 +301,29 @@ mod tests {
         values.remove(&(1, ATTR_PRODUCT_ID));
         assert_eq!(device_id(&records(&values)), None);
         assert_eq!(uint16(&[0x0A, 0, 0, 0, 1]), None);
+    }
+
+    #[test]
+    fn device_id_of_the_second_query() {
+        let pnp = [
+            (ATTR_SERVICE_CLASS_ID_LIST, vec![0x35, 0x03, 0x19, 0x12, 0x00]),
+            (ATTR_VENDOR_ID, vec![0x09, 0x00, 0x4C]),
+            (ATTR_PRODUCT_ID, vec![0x09, 0x20, 0x1B]),
+        ];
+        let mut values = BTreeMap::new();
+        values.insert((0, ATTR_SERVICE_CLASS_ID_LIST), vec![0x35, 0x03, 0x19, 0x11, 0x0B]);
+        // Found only by its class (no L2CAP listed): one record
+        for (a, v) in &pnp {
+            values.insert((DEVICE_ID_RECORDS, *a), v.clone());
+        }
+        let r = records(&values);
+        assert_eq!(r.len(), 2);
+        assert_eq!(device_id(&r), Some(DeviceId { source: 1, vendor: 0x004C, product: 0x201B }));
+        // Found by both queries: still one record
+        for (a, v) in &pnp {
+            values.insert((1, *a), v.clone());
+        }
+        assert_eq!(records(&values).len(), 2);
     }
 
     #[test]

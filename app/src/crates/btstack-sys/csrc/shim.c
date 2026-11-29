@@ -769,36 +769,33 @@ uint8_t bluecaster_sdp_query_rfcomm(const uint8_t *addr, const uint8_t *uuid128)
 /* The services a device lists (developer mode): every record with L2CAP in
  * its protocols, attributes ServiceClassIDList and ServiceName. Queued like
  * the RFCOMM query above; the results (SDP_EVENT_QUERY_ATTRIBUTE_VALUE per
- * byte, then SDP_EVENT_QUERY_COMPLETE) go to SOURCE_SDP_SERVICES. */
+ * byte, then SDP_EVENT_QUERY_COMPLETE) go to SOURCE_SDP_SERVICES.
+ *
+ * A second query then asks for the Device ID record (PnP Information) by its
+ * class: the Device ID record need not list L2CAP, and AirPods 4 list it
+ * without (#595). Its records come with SDP_SERVICES_DEVICE_ID_RECORDS added
+ * to their record ids, so they never mix with the first query's; one
+ * SDP_EVENT_QUERY_COMPLETE ends both. */
 static btstack_context_callback_registration_t sdp_services_request;
 static btstack_context_callback_registration_t sdp_services_kick;
 static int sdp_services_wanted;
 static int sdp_services_listed;
+/* 0: the services, 1: the Device ID record */
+static int sdp_services_step;
 static bd_addr_t sdp_services_addr;
+#define SDP_SERVICES_DEVICE_ID_RECORDS 0x8000u
 /* Own buffers: the SDP client reads them while the query runs */
 static const uint8_t sdp_services_pattern[] = {0x35, 0x03, 0x19, 0x01, 0x00};
+static const uint8_t sdp_services_device_id_pattern[] = {0x35, 0x03, 0x19, 0x12, 0x00};
 /* Service class list, service name, and the Device ID record's vendor id,
  * product id and vendor id source (other records use these ids for other
  * things: read only where the class is PnP Information) */
 static const uint8_t sdp_services_attributes[] = {0x35, 0x0F, 0x09, 0x00, 0x01, 0x09, 0x01, 0x00, 0x09,
                                                   0x02, 0x01, 0x09, 0x02, 0x02, 0x09, 0x02, 0x05};
 
-static void sdp_services_start(void *context) {
-    (void)context;
-    sdp_services_listed = 0;
-    if (!sdp_services_wanted) return;
-    sdp_services_wanted = 0;
-    uint8_t status = sdp_client_query(&handler_sdp_services, sdp_services_addr, sdp_services_pattern,
-                                      sdp_services_attributes);
-    if (status != ERROR_CODE_SUCCESS) {
-        uint8_t event[3] = {SDP_EVENT_QUERY_COMPLETE, 1, status};
-        handler_sdp_services(HCI_EVENT_PACKET, 0, event, sizeof(event));
-    }
-}
+static void sdp_services_start(void *context);
 
-uint8_t bluecaster_sdp_query_services(const uint8_t *addr) {
-    if (sdp_services_wanted) return ERROR_CODE_COMMAND_DISALLOWED;
-    memcpy(sdp_services_addr, addr, 6);
+static uint8_t sdp_services_register(void) {
     sdp_services_wanted = 1;
     if (!sdp_services_listed) {
         sdp_services_listed = 1;
@@ -816,11 +813,62 @@ uint8_t bluecaster_sdp_query_services(const uint8_t *addr) {
     return ERROR_CODE_SUCCESS;
 }
 
+static void sdp_services_complete(uint8_t status) {
+    sdp_services_step = 0;
+    uint8_t event[3] = {SDP_EVENT_QUERY_COMPLETE, 1, status};
+    handler_sdp_services(HCI_EVENT_PACKET, 0, event, sizeof(event));
+}
+
+static void handler_sdp_services_steps(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) {
+    /* Event code, its length, then (COMPLETE) the status or (ATTRIBUTE_VALUE)
+     * the record id */
+    if (t == HCI_EVENT_PACKET && s >= 3 && p[0] == SDP_EVENT_QUERY_COMPLETE) {
+        uint8_t status = p[2];
+        if (sdp_services_step == 0 && status == ERROR_CODE_SUCCESS) {
+            sdp_services_step = 1;
+            if (sdp_services_register() == ERROR_CODE_SUCCESS) return;
+        }
+        /* The services are listed either way: a Device ID query that failed
+         * only leaves the id unknown */
+        sdp_services_complete(sdp_services_step == 1 ? ERROR_CODE_SUCCESS : status);
+        return;
+    }
+    if (sdp_services_step == 1 && t == HCI_EVENT_PACKET && s >= 4 && s <= 32 &&
+        p[0] == SDP_EVENT_QUERY_ATTRIBUTE_VALUE) {
+        uint8_t event[32];
+        memcpy(event, p, s);
+        little_endian_store_16(event, 2, little_endian_read_16(p, 2) | SDP_SERVICES_DEVICE_ID_RECORDS);
+        handler_sdp_services(t, c, event, s);
+        return;
+    }
+    handler_sdp_services(t, c, p, s);
+}
+
+static void sdp_services_start(void *context) {
+    (void)context;
+    sdp_services_listed = 0;
+    if (!sdp_services_wanted) return;
+    sdp_services_wanted = 0;
+    const uint8_t *pattern = sdp_services_step == 1 ? sdp_services_device_id_pattern : sdp_services_pattern;
+    uint8_t status = sdp_client_query(&handler_sdp_services_steps, sdp_services_addr, pattern, sdp_services_attributes);
+    if (status != ERROR_CODE_SUCCESS) {
+        sdp_services_complete(sdp_services_step == 1 ? ERROR_CODE_SUCCESS : status);
+    }
+}
+
+uint8_t bluecaster_sdp_query_services(const uint8_t *addr) {
+    if (sdp_services_wanted) return ERROR_CODE_COMMAND_DISALLOWED;
+    memcpy(sdp_services_addr, addr, 6);
+    sdp_services_step = 0;
+    return sdp_services_register();
+}
+
 /* sdp_client_deinit, and a services query asked for in this run is
  * forgotten (the next run may ask again) */
 void bluecaster_sdp_client_deinit(void) {
     sdp_client_deinit();
     sdp_services_wanted = 0;
+    sdp_services_step = 0;
 }
 
 /* ======================================================================== */
