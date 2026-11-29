@@ -85,9 +85,10 @@ impl Opened {
             }
         }
         tracing::debug!(
-            "audio capture: opening {target:?}, preferred rate {:?}, fill silence {}",
+            "audio capture: opening {target:?}, preferred rate {:?}, fill silence {}, raw {}",
             options.preferred_rate,
-            options.fill_silence
+            options.fill_silence,
+            options.raw
         );
         let shared = Arc::new(Shared::default());
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
@@ -180,7 +181,12 @@ fn thread_main(
     let stream = match open_stream(&target, &options) {
         Ok(s) => s,
         Err(e) => {
-            tracing::warn!("audio capture: {e}");
+            // Held exclusively: the caller tries again every second
+            if e.in_exclusive_use() {
+                tracing::debug!("audio capture: {e}");
+            } else {
+                tracing::warn!("audio capture: {e}");
+            }
             let _ = ready.send(Err(e));
             return;
         }
@@ -286,6 +292,41 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
         plan.autoconvert,
         BUFFER_HNS / 10_000
     );
+    // A recording device as it is (measurements), set before Initialize; a
+    // device without raw processing records as before
+    let set_raw = |client: &wasapi::AudioClient| {
+        if input && options.raw {
+            let raw = wasapi::AudioClientProperties::new().set_option(wasapi::StreamOption::Raw);
+            match client.set_properties(raw) {
+                Ok(()) => tracing::info!("audio capture: raw stream, past Windows' processing"),
+                Err(e) => tracing::info!("audio capture: no raw stream ({e}): Windows' processing stays"),
+            }
+        }
+    };
+    set_raw(&client);
+    let events = StreamMode::EventsShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
+    let event = match client.initialize_client(&wave, &Direction::Capture, &events) {
+        Ok(()) => Some(client.set_get_eventhandle().map_err(|e| CaptureError::from_wasapi("SetEventHandle", e))?),
+        Err(e) => {
+            let e = CaptureError::from_wasapi("initializing the audio client", e);
+            // Another app holds the device exclusively: polling mode fails
+            // the same way
+            if e.in_exclusive_use() {
+                return Err(e);
+            }
+            // Some drivers do not support event-driven loopback (v1). A
+            // failed Initialize can leave the client unusable, so the
+            // polling attempt uses a fresh one.
+            tracing::warn!("audio capture: event-driven init failed ({e}), trying polling mode");
+            client = device.get_iaudioclient().map_err(|e| CaptureError::activation(&e))?;
+            set_raw(&client);
+            let polling = StreamMode::PollingShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
+            client
+                .initialize_client(&wave, &Direction::Capture, &polling)
+                .map_err(|e| CaptureError::from_wasapi("initializing the audio client", e))?;
+            None
+        }
+    };
     tracing::info!(
         "audio capture: {} \u{201C}{name}\u{201D}: mix {} Hz {} ch {} bit, capturing {} Hz {:?}{}",
         if input { "recording from" } else { "loopback of" },
@@ -296,27 +337,6 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
         plan.format.sample_format,
         if plan.autoconvert { " (converted by Windows)" } else { "" }
     );
-
-    let events = StreamMode::EventsShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
-    let event = match client.initialize_client(&wave, &Direction::Capture, &events) {
-        Ok(()) => Some(client.set_get_eventhandle().map_err(|e| CaptureError::from_wasapi("SetEventHandle", e))?),
-        Err(e) => {
-            // Some drivers do not support event-driven loopback (v1). A
-            // failed Initialize can leave the client unusable, so the
-            // polling attempt uses a fresh one.
-            tracing::warn!("audio capture: event-driven init failed ({e}), trying polling mode");
-            tracing::debug!(
-                "audio capture: event-driven Initialize: {}",
-                CaptureError::from_wasapi("IAudioClient::Initialize", e)
-            );
-            client = device.get_iaudioclient().map_err(|e| CaptureError::activation(&e))?;
-            let polling = StreamMode::PollingShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
-            client
-                .initialize_client(&wave, &Direction::Capture, &polling)
-                .map_err(|e| CaptureError::from_wasapi("initializing the audio client", e))?;
-            None
-        }
-    };
     let device_period = client.get_device_period();
     tracing::debug!("audio capture: device period (default, min) in 100 ns: {device_period:?}");
     let period = device_period

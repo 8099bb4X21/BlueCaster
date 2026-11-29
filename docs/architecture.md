@@ -457,7 +457,9 @@ each new stall there, up to 2 minutes).
 **Extended ABR** (developer mode, `abr_extended`): LHDC V5 gets more stages
 above 400 kbps at the encoder's rates (480 / 500, 900, 1000 kbps), capped by
 the sink's maximum and the MTU. ABR still starts at 400 kbps. Above 400 kbps,
-a backed-up queue drops one stage, and the next drop waits 1 s; at 400 kbps
+a queue that averages 12 packets or more over a second drops one stage, and
+the next drop waits 1 s; a climb step there allows up to 3 queued packets.
+Shorter bursts are normal at these rates and do not count as a stall. At 400 kbps
 and below, Android's drop to the lowest stage still applies. LDAC keeps
 libldac's ABR and adds its own climb: one step up the ladder (MQ, 396,
 492 kbps, SQ, HQ) for each second the queue stays drained, with the same
@@ -559,7 +561,8 @@ renames on its first start, sorting the files into these folders:
 | `adapters\driver\<instance id>.json` | The previous driver of each adapter WinUSB was assigned to |
 | `firmware\` | Firmware files (`*.bin`, `*.hcd`, `ibt-*`; Intel's also in `firmware\intel\`, as linux-firmware lays them out); files earlier versions kept loose in the settings folder are moved there |
 | `logs\<YYYY-MM-DD>\core.log`, `ui.log`, `driver.log` | The logs of the core, the window and the driver helper, one folder per day (UTC); not masked |
-| `logs\hci\*.pklg` | HCI captures: the flight recorder's, written when a stream fails or a connection is lost (the newest 10), and the ones you start yourself (`hci_<date>_<time>.pklg`) |
+| `hci_<date>_<time>.pklg` | HCI captures you start yourself (Diagnostics). They keep the pairing keys, so diagnostic bundles leave them out |
+| `logs\hci\*.pklg` | HCI captures: the flight recorder's, written when a stream fails or a connection is lost (the newest 10) |
 | `logs\probe\` | Chip probe and chip script reports (the newest 10) |
 | `logs\crash\` | Crash reports: a minidump (`*.dmp`) and a text file per crash (the newest 5 per program) |
 | `logs\bundles\*.zip` | Diagnostic bundles (the newest 3) |

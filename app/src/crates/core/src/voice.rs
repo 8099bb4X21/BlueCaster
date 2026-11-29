@@ -381,7 +381,7 @@ pub fn mic_conflict(target: &MicTarget, source: &SourceRequest) -> Option<&'stat
 /// converts); None for an application that does not run (silence goes up)
 fn uplink_source(source: &SourceRequest) -> Option<(Source, bool)> {
     Some(match source {
-        SourceRequest::TestTone => (Source::TestTone, false),
+        SourceRequest::TestTone => (crate::measure::tone_source(), false),
         SourceRequest::SystemLoopback => (Source::SystemLoopback, true),
         SourceRequest::VirtualDevice { id, .. } | SourceRequest::OutputDevice { id, .. } if !id.is_empty() => {
             (Source::RenderDevice { id: id.clone() }, true)
@@ -707,13 +707,16 @@ impl VoiceLink {
         self.app_checked = Instant::now();
         let (sink, mut consumer) = UplinkSink::new(rate, UPLINK_CAPACITY_MS);
         consumer.set_tap(self.tap.clone());
+        // The Measurements spectrum shows what goes to the voice codec
+        let mut keeper = pipeline::measure::Keeper::new(pipeline::measure::Side::Input);
+        consumer.set_watch(Box::new(move |rate, samples| keeper.keep_mono(rate, samples)));
         match uplink_source(source) {
             Some((src, fill_silence)) => {
                 let pid = match &src {
                     Source::Application { process_id } => Some(*process_id),
                     _ => None,
                 };
-                let options = CaptureOptions { preferred_rate: Some(rate), fill_silence };
+                let options = CaptureOptions { preferred_rate: Some(rate), fill_silence, raw: false };
                 match Capture::open(&src, &options).and_then(|c| {
                     let f = c.format();
                     c.start(Box::new(sink)).map(|r| (r, f))

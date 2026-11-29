@@ -201,6 +201,14 @@ fn source_text_names_what_a_stream_captures() {
     let waiting = source_text(&src("app", "foo.exe", true), Some(&p));
     assert!(waiting.waiting);
     assert_eq!(waiting.text, crate::t!("ui.source.waiting", "foo.exe"));
+    // A device another app holds exclusively (issue #625)
+    let held = source_text(&src("virtual", "CABLE Input", true), None);
+    assert!(held.waiting);
+    assert_eq!(held.text, "Another app has exclusive control of CABLE Input");
+    let held = source_text(&src("loopback", "", true), None);
+    assert!(held.waiting);
+    assert_eq!(held.text, "Another app has exclusive control of the default device");
+    assert!(!source_text(&src("tone", "", true), None).waiting);
 }
 
 fn msg(key: &str, args: &[&str]) -> Msg {

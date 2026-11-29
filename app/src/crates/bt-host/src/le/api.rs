@@ -19,13 +19,13 @@ use std::time::{Duration, Instant};
 use le_audio::plan::StreamPlan;
 use le_audio::sdu_queue::{SduQueue, SduSet};
 
-use super::core::{ConnectResult, LeCtx, LeDone};
+use super::core::{ConnectOptions, ConnectResult, LeCtx, LeDone};
 use super::gatt_client::GattService;
 use super::iso_recv::{LeRxHandle, LeRxStats, LeRxStream, RX_RING_SDUS};
 use super::iso_send::queue_depth;
 use super::{
-    LeAddr, LeDeviceId, LeDeviceInfo, LeScanResult, LeSduSink, LeStreamRequest, LeStreamStarted, LeStreamStats,
-    LeStreamStatus,
+    HearingAidAdvert, LeAddr, LeDeviceId, LeDeviceInfo, LeScanResult, LeSduSink, LeStreamRequest, LeStreamStarted,
+    LeStreamStats, LeStreamStatus,
 };
 use crate::BtHost;
 
@@ -155,7 +155,19 @@ impl BtHost {
     /// its index in `addrs` and what was found. None on timeout / cancel or
     /// when `addrs` is empty.
     pub fn le_find_any(&self, addrs: &[[u8; 6]], timeout: Duration) -> Option<(usize, LeScanResult)> {
-        self.find_any(addrs, timeout, false)
+        self.find_any(addrs, timeout, false, None)
+    }
+
+    /// [`BtHost::le_find`] for a hearing aid: also found by what it
+    /// advertises (`advert`: its side and HiSyncId) when it advertises with
+    /// another private address now and has no bond that resolves it
+    pub fn le_find_hearing_aid(
+        &self,
+        addr: [u8; 6],
+        advert: Option<HearingAidAdvert>,
+        timeout: Duration,
+    ) -> Option<LeScanResult> {
+        self.find_any(&[addr], timeout, false, advert).map(|(_, r)| r)
     }
 
     /// [`BtHost::le_find_any`] with a scan that leaves the radio to a
@@ -163,10 +175,16 @@ impl BtHost {
     /// 200 ms, [`QUIET_SCAN_INTERVAL`](super::core::QUIET_SCAN_INTERVAL)): the other earbud of a set looked for while
     /// one plays
     pub fn le_find_any_quietly(&self, addrs: &[[u8; 6]], timeout: Duration) -> Option<(usize, LeScanResult)> {
-        self.find_any(addrs, timeout, true)
+        self.find_any(addrs, timeout, true, None)
     }
 
-    fn find_any(&self, addrs: &[[u8; 6]], timeout: Duration, quiet: bool) -> Option<(usize, LeScanResult)> {
+    fn find_any(
+        &self,
+        addrs: &[[u8; 6]],
+        timeout: Duration,
+        quiet: bool,
+        advert: Option<HearingAidAdvert>,
+    ) -> Option<(usize, LeScanResult)> {
         if !self.le_links_ready() || addrs.is_empty() {
             return None;
         }
@@ -183,7 +201,10 @@ impl BtHost {
             let w = wants.clone();
             found = self
                 .le_run(RUN_TIMEOUT, move |ctx| {
-                    w.iter().enumerate().find_map(|(i, &want)| Some((i, ctx.find_match(want)?)))
+                    w.iter()
+                        .enumerate()
+                        .find_map(|(i, &want)| Some((i, ctx.find_match(want)?)))
+                        .or_else(|| Some((0, ctx.find_hearing_aid(advert?)?)))
                 })
                 .flatten();
         }
@@ -217,7 +238,7 @@ impl BtHost {
         link: Duration,
         timeout: Duration,
     ) -> Result<LeDeviceId, String> {
-        self.le_connect_as(addr, name, link, timeout, false, false)
+        self.le_connect_as(addr, name, link, timeout, ConnectOptions::default())
     }
 
     /// [`BtHost::le_connect`] without pairing or encryption: the GATT
@@ -225,7 +246,7 @@ impl BtHost {
     /// receiver that pairs with its phone only). Reads that need security
     /// fail with their ATT error.
     pub fn le_connect_unsecured(&self, addr: LeAddr, name: &str, timeout: Duration) -> Result<LeDeviceId, String> {
-        self.le_connect_as(addr, name, timeout, timeout, true, false)
+        self.le_connect_as(addr, name, timeout, timeout, ConnectOptions { open: true, ..Default::default() })
     }
 
     /// [`BtHost::le_connect`] that only secures the link (pairing if
@@ -233,7 +254,21 @@ impl BtHost {
     /// profile modules (VCP, CSIP, ...) leave the device alone. A few
     /// seconds; for GATT work of its own (the Auracast assistant).
     pub fn le_connect_bare(&self, addr: LeAddr, name: &str, timeout: Duration) -> Result<LeDeviceId, String> {
-        self.le_connect_as(addr, name, timeout, timeout, false, true)
+        self.le_connect_as(addr, name, timeout, timeout, ConnectOptions { bare: true, ..Default::default() })
+    }
+
+    /// [`BtHost::le_connect_bare`] with a link that starts at the
+    /// connection interval `interval` (1.25 ms units): a hearing aid drops
+    /// a link that does not start at the 20 ms it streams with
+    pub fn le_connect_bare_at(
+        &self,
+        addr: LeAddr,
+        name: &str,
+        timeout: Duration,
+        interval: u16,
+    ) -> Result<LeDeviceId, String> {
+        let options = ConnectOptions { bare: true, interval: Some(interval), ..Default::default() };
+        self.le_connect_as(addr, name, timeout, timeout, options)
     }
 
     fn le_connect_as(
@@ -242,8 +277,7 @@ impl BtHost {
         name: &str,
         link: Duration,
         timeout: Duration,
-        open: bool,
-        bare: bool,
+        options: ConnectOptions,
     ) -> Result<LeDeviceId, String> {
         if !self.le_links_ready() {
             return Err("Bluetooth LE is not running".into());
@@ -263,7 +297,7 @@ impl BtHost {
         let ok = self.le_wait_link(
             timeout,
             true,
-            move |ctx, done| ctx.start_connect(addr, name, r, done, open, bare),
+            move |ctx, done| ctx.start_connect(addr, name, r, done, options),
             Some((link, &up, &mut no_link)),
         );
         let (id, error) = {

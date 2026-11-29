@@ -529,8 +529,10 @@ pub struct SourceInfo {
     /// The virtual or output device's name, or the application's executable; empty
     /// for loopback and the tone
     pub name: String,
-    /// Application capture: the application is not running; the stream
-    /// sends silence until it starts
+    /// Nothing to capture for now: an application capture's application is
+    /// not running (the stream sends silence until it starts), or another
+    /// app holds the device exclusively and the device has no recording side
+    /// to capture instead
     pub waiting: bool,
 }
 
@@ -670,6 +672,70 @@ pub enum CodecStopKind {
     InUse,
     /// The device refused the codec's configuration
     Refused,
+}
+
+/// measure.spectrum: what goes to the codec (the input), what the
+/// recorder hears (the output), and how much later the output hears it
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+pub struct MeasureAnalysis {
+    /// None: nothing streams (or nothing came lately)
+    pub input: Option<MeasureSpectrum>,
+    /// None: no recorder, or it delivers nothing
+    pub output: Option<MeasureSpectrum>,
+    /// The output's delay (ms) while both play a sound that changes, and
+    /// how alike the two are at it (0..1)
+    pub delay_ms: Option<f32>,
+    pub delay_match: Option<f32>,
+    pub recorder: Option<MeasureRecorder>,
+    /// The output device the signal also plays on
+    pub second: Option<MeasureSecondOutput>,
+}
+
+/// measure.second_output: the output device the signal also plays on
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct MeasureSecondOutput {
+    /// The device's endpoint id (audio.devices)
+    pub id: String,
+    /// It stopped (the device went away)
+    pub ended: bool,
+}
+
+/// measure.record: the recording device the output comes from
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct MeasureRecorder {
+    /// The device's endpoint id (audio.input_devices)
+    pub id: String,
+    pub rate: u32,
+    pub channels: u16,
+    /// The device went away (unplugged, or its format changed)
+    pub ended: bool,
+}
+
+/// One side of measure.spectrum: levels in dBFS (a full-scale sine is 0)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+pub struct MeasureSpectrum {
+    /// The side's rate (Hz)
+    pub rate: u32,
+    /// Centre frequencies of the bands (log spaced, 20 Hz up to half the
+    /// higher rate of the two sides: one grid for both)
+    pub bands_hz: Vec<f32>,
+    /// Each band's highest level, left and right
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
+    /// The strongest frequency (a sweep's at the moment) and its level
+    pub peak_hz: f32,
+    pub peak_db: f32,
+    pub rms_left: f32,
+    pub rms_right: f32,
+    /// How alike the channels are: +1 one sound, 0 unrelated, -1 one sound
+    /// in antiphase; None: a channel is silent
+    pub correlation: Option<f32>,
+    /// How much later the right channel has the left's sound (ms, within
+    /// 5 ms; negative: it comes first); None: not alike enough
+    pub lr_lag_ms: Option<f32>,
+    /// The last 20 ms as (left, right), oldest first (512 points at most):
+    /// the XY scope
+    pub scope: Vec<[f32; 2]>,
 }
 
 /// The headset microphone's voice link (StreamStatus.voice)
@@ -2481,6 +2547,53 @@ pub enum Method {
     /// the form shows it again
     #[serde(rename = "auracast.last_start")]
     AuracastLastStart,
+    /// -> string: the test signal that streams of the test tone play
+    /// (Developer > Measurements), in its text form
+    /// (`tone`, `sine:1000`, `sweep:20-20000:10,level=-18`, ...; `tone` for
+    /// the plain test tone). Developer mode only.
+    #[serde(rename = "measure.signal")]
+    MeasureSignal,
+    /// -> string: choose the test signal (its text form; `tone` or null:
+    /// the plain test tone), kept across restarts; the next stream of the
+    /// test tone plays it. Answers its text as kept. Error
+    /// measure.bad_signal. Developer mode only.
+    #[serde(rename = "measure.set_signal")]
+    MeasureSetSignal {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        signal: Option<String>,
+    },
+    /// -> bool: the stream streaming (A2DP, LE Audio or a broadcast) plays
+    /// the test signal. Developer mode only.
+    #[serde(rename = "measure.playing")]
+    MeasurePlaying,
+    /// -> bool: the test signal in place of the streaming source (`on`),
+    /// the stream's link kept, or that source back (off). Error
+    /// measure.not_streaming: nothing streams (it connects, reconnects,
+    /// starts or stops). Developer mode only.
+    #[serde(rename = "measure.play")]
+    MeasurePlay { on: bool },
+    /// -> MeasureAnalysis: the spectra of what the stream sends (before the
+    /// codec) and of what the recorder hears (measure.record), in `bands`
+    /// log-spaced bands (16-512) from FFTs of `fft_len` frames (a power of
+    /// two, 1024-16384), and the delay between them: with it found, the
+    /// input's spectrum is of the moment the output's shows. The samples
+    /// are kept while asked for at least every 2 s. Developer mode only.
+    #[serde(rename = "measure.spectrum")]
+    MeasureSpectrum { bands: u32, fft_len: u32 },
+    /// -> MeasureRecorder | null: record from this recording device (an
+    /// id of audio.input_devices) for measure.spectrum's output; null: stop.
+    /// Errors: measure.record_failed (the device does not open). Developer
+    /// mode only.
+    #[serde(rename = "measure.record")]
+    MeasureRecord { device: Option<String> },
+    /// -> MeasureSecondOutput | null: also play the test signal on this
+    /// output device (an id of audio.devices), generated there; it follows
+    /// measure.set_signal. null: stop. Errors: measure.second_failed (the
+    /// device does not open, or the signal is the stream's own source).
+    /// Developer mode only.
+    #[serde(rename = "measure.second_output")]
+    MeasureSecondOutput { device: Option<String> },
     /// -> AuracastReceivers: the saved LE Audio devices an assistant can
     /// tell (`bass` as their GATT services were kept at the last
     /// connection), and what the receivers of the broadcast running (or of

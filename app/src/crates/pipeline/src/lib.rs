@@ -18,6 +18,7 @@ pub mod eq;
 pub mod gain;
 pub mod le;
 pub mod le_rx;
+pub mod measure;
 pub mod mix;
 pub mod packetizer;
 
@@ -561,6 +562,8 @@ fn encode_thread(
             // Zero is silence in every input sample format
             read_buf[..bytes].fill(0);
         }
+        // Developer > Measurements: the source's channel options, the spectrum
+        measure::process(&mut read_buf[..bytes], input.sample, in_ch, input.sample_rate);
         let raw = &read_buf[..bytes];
         let eq_on = eq.as_mut().is_some_and(eq::EqProcessor::active);
         if eq_on != eq_was_on {

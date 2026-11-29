@@ -13,6 +13,8 @@ pub mod diagnostics;
 pub mod flyout;
 pub mod hid;
 pub mod home;
+pub mod measure;
+pub mod measure_summary;
 pub mod media_eq;
 pub mod mic_processing;
 pub mod mixer;

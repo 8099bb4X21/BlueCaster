@@ -14,6 +14,7 @@ pub mod flyout;
 pub mod hid_enable_dialog;
 pub mod hid_host;
 pub mod home;
+pub mod measure;
 pub mod mixer;
 pub mod placeholder;
 pub mod receiver_test;

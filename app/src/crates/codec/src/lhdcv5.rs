@@ -61,10 +61,13 @@ const ABR_EXT_DOWN_HOLD: Duration = Duration::from_secs(1);
 /// within a second, while a fixed 1000 kbps played clean). There the
 /// queue's average over this long decides a step down ...
 const ABR_EXT_WINDOW: Duration = Duration::from_secs(1);
-/// ... at this average depth (packets) or more
-const ABR_EXT_DOWN_AVG: u32 = 4;
+/// ... at this average depth (packets) or more: 60 ms of 5 ms frames at
+/// 900 / 1000 kbps, as the queue guard's [`GUARD_DOWN_AVG`]. An average of
+/// 4 (20 ms) took bursts that a fixed 1000 kbps plays through clean for
+/// stalls, and each stall doubled the wait to climb back (#600).
+const ABR_EXT_DOWN_AVG: u32 = 12;
 /// ... and a climb step is calm with at most this many queued
-const ABR_EXT_CALM_DEPTH: u32 = 1;
+const ABR_EXT_CALM_DEPTH: u32 = 3;
 
 // The queue guard of low latency without ABR. With the
 // link at its limit the send queue fills and never drains (packets go out
@@ -831,7 +834,7 @@ mod abr_tests {
         assert_eq!(abr.index, 7);
         // A queue that stays: 1000 -> 900 -> 500 -> 400, 1 s apart, then
         // Android's drop to the lowest stage
-        let (_, sw) = feed(&mut abr, t, 5000, 4);
+        let (_, sw) = feed(&mut abr, t, 5000, 12);
         assert_eq!(sw.iter().map(|s| s.1).collect::<Vec<_>>(), vec![6, 5, 4, 0]);
         // Within a second (the queue's average), then after each 1 s hold
         let at: Vec<u64> = sw.iter().map(|s| s.0).collect();
@@ -849,7 +852,7 @@ mod abr_tests {
         let mut t = t;
         while abr.index == 7 {
             t += Duration::from_millis(20);
-            abr.step(t, 5);
+            abr.step(t, 12);
         }
         assert_eq!(abr.index, 6);
         // Back to 1000 only after the stall wait (10 s), not 5 s
@@ -873,6 +876,32 @@ mod abr_tests {
         assert!(sw.is_empty(), "{sw:?}");
         let (_, sw) = feed(&mut abr, t, 5000, 1);
         assert!(sw.is_empty(), "{sw:?}");
+    }
+
+    /// #600: at 900 kbps the queue jumped to about 12 packets now and then
+    /// while a fixed 1000 kbps played clean. A few queued packets do not
+    /// hold back the climb, and such bursts do not step down.
+    #[test]
+    fn extended_climbs_and_holds_through_short_bursts() {
+        let mut abr = extended_48k();
+        let (t, _) = feed(&mut abr, Instant::now(), 4000, 0);
+        assert_eq!(abr.index, 4, "400 kbps");
+        // 3 queued above 400 kbps: 500, 900 and 1000 kbps, 5 s apart
+        let mut t = t;
+        let mut sw = Vec::new();
+        for _ in 0..800 {
+            t += Duration::from_millis(20);
+            let depth = if abr.index > abr.android_top { 3 } else { 0 };
+            sw.extend(abr.step(t, depth));
+        }
+        assert_eq!(sw, vec![5, 6, 7]);
+        // Each second: 300 ms with 12 queued, then 700 ms with 3
+        for _ in 0..30 {
+            let (t1, a) = feed(&mut abr, t, 300, 12);
+            let (t2, b) = feed(&mut abr, t1, 700, 3);
+            assert!(a.is_empty() && b.is_empty(), "{a:?} {b:?}");
+            t = t2;
+        }
     }
 
     #[test]

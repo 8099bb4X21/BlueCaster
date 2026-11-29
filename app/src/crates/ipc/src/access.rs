@@ -90,6 +90,13 @@ pub fn access(m: &Method) -> Access {
         | Method::AuracastSetFollowVolume { .. }
         | Method::AuracastFollowVolume
         | Method::AuracastLastStart
+        | Method::MeasureSignal
+        | Method::MeasureSetSignal { .. }
+        | Method::MeasurePlaying
+        | Method::MeasurePlay { .. }
+        | Method::MeasureSpectrum { .. }
+        | Method::MeasureRecord { .. }
+        | Method::MeasureSecondOutput { .. }
         | Method::AuracastReceivers => Open,
         // Developer mode and what it sets, the chip and firmware settings
         Method::SettingsSet { .. } => Depends,

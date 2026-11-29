@@ -30,7 +30,7 @@ use crate::media::{MediaPacket, RTP_HEADER_SIZE};
 use crate::probe::ProbeReport;
 use crate::rfcomm::{Rfcomm, TIMER_RFCOMM};
 use crate::sdp_services::SdpServices;
-use crate::shared::{CLOSING_AVRCP, CLOSING_HFP, Shared};
+use crate::shared::{CLOSING_AVRCP, CLOSING_HFP, CLOSING_SUSPEND, Shared};
 use crate::stats::LinkStats;
 use crate::{AfhClassification, Button, ConnectFailure, Controls, DiscoveredDevice, HostEvent, InitFailure, MediaKey};
 use crate::{atheros, broadcom, intel, mediatek, qualcomm, realtek_btnic};
@@ -105,6 +105,7 @@ pub(crate) struct Setup {
 /// AVDTP signal identifiers (AVDTP 8.5)
 const AVDTP_SI_SET_CONFIGURATION: u8 = 0x03;
 const AVDTP_SI_START: u8 = 0x07;
+const AVDTP_SI_SUSPEND: u8 = 0x09;
 
 fn is_realtek_rom_lmp(lmp_subver: u16) -> bool {
     matches!(lmp_subver, 0x1200 | 0x8723 | 0x8821 | 0x8761 | 0x8822 | 0x8852 | 0x8851)
@@ -1022,6 +1023,9 @@ impl HostApp {
                 self.a2dp_cid,
                 self.local_seid
             );
+            if status == ERROR_CODE_SUCCESS {
+                self.shared.update(|s| s.profiles_closing |= CLOSING_SUSPEND);
+            }
         }
         self.set_streaming(false);
     }
@@ -2242,12 +2246,18 @@ impl HostApp {
             Some(A2DP_SUBEVENT_STREAM_SUSPENDED) => {
                 tracing::info!("stream suspended");
                 self.set_streaming(false);
-                self.shared.update(|s| s.streaming = false);
+                self.shared.update(|s| {
+                    s.streaming = false;
+                    s.profiles_closing &= !CLOSING_SUSPEND;
+                });
             }
             Some(A2DP_SUBEVENT_STREAM_RELEASED) => {
                 tracing::info!("stream released");
                 self.set_streaming(false);
-                self.shared.update(|s| s.streaming = false);
+                self.shared.update(|s| {
+                    s.streaming = false;
+                    s.profiles_closing &= !CLOSING_SUSPEND;
+                });
             }
             Some(A2DP_SUBEVENT_SIGNALING_CONNECTION_RELEASED) => {
                 let cid = le16(p, 3).unwrap_or(0);
@@ -2277,7 +2287,9 @@ impl HostApp {
                         closing |= CLOSING_HFP;
                     }
                 }
-                self.shared.update(|s| s.profiles_closing |= closing);
+                // A Suspend still open is answered on the channel just
+                // closed, or never
+                self.shared.update(|s| s.profiles_closing = (s.profiles_closing & !CLOSING_SUSPEND) | closing);
                 if let Some(addr) = self.remote_addr {
                     self.rfcomm.close_device(stack, addr);
                     self.l2cap.close_device(stack, addr);
@@ -2334,6 +2346,7 @@ impl HostApp {
                         AVDTP_SI_START => self.shared.update(|s| {
                             s.start_done.get_or_insert(false);
                         }),
+                        AVDTP_SI_SUSPEND => self.shared.update(|s| s.profiles_closing &= !CLOSING_SUSPEND),
                         _ => {}
                     }
                 }

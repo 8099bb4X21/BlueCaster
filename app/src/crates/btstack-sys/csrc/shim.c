@@ -777,7 +777,11 @@ static int sdp_services_listed;
 static bd_addr_t sdp_services_addr;
 /* Own buffers: the SDP client reads them while the query runs */
 static const uint8_t sdp_services_pattern[] = {0x35, 0x03, 0x19, 0x01, 0x00};
-static const uint8_t sdp_services_attributes[] = {0x35, 0x06, 0x09, 0x00, 0x01, 0x09, 0x01, 0x00};
+/* Service class list, service name, and the Device ID record's vendor id,
+ * product id and vendor id source (other records use these ids for other
+ * things: read only where the class is PnP Information) */
+static const uint8_t sdp_services_attributes[] = {0x35, 0x0F, 0x09, 0x00, 0x01, 0x09, 0x01, 0x00, 0x09,
+                                                  0x02, 0x01, 0x09, 0x02, 0x02, 0x09, 0x02, 0x05};
 
 static void sdp_services_start(void *context) {
     (void)context;
@@ -1275,6 +1279,18 @@ static const btstack_tlv_t le_tlv_rust = {&rs_tlv_get_tag, &rs_tlv_store_tag, &r
 
 /* LE bonds in the Rust TLV store (le_device_db_tlv), SM with LE Secure
  * Connections, Just Works and bonding, GATT client, ISO. */
+/* The parameters of the next LE connection attempt: scan interval and
+ * window, connection interval range */
+static uint16_t le_conn_scan_interval = 0x0060;
+static uint16_t le_conn_scan_window = 0x0030;
+static uint16_t le_conn_interval_min = 0x0008;
+static uint16_t le_conn_interval_max = 0x0018;
+
+static void le_conn_parameters_apply(void) {
+    gap_set_connection_parameters(le_conn_scan_interval, le_conn_scan_window, le_conn_interval_min,
+                                  le_conn_interval_max, 0, 500, 0, 0);
+}
+
 int bluecaster_le_init(void) {
     le_slots_reset();
     cig_slots_reset();
@@ -1307,7 +1323,11 @@ int bluecaster_le_init(void) {
      * uses). The short one dropped the ACL less than a second after the
      * first CIS came up on a Realtek adapter with three headphones: the
      * CIG's schedule leaves the ACL few events while it starts. */
-    gap_set_connection_parameters(0x0060, 0x0030, 0x0008, 0x0018, 0, 500, 0, 0);
+    le_conn_scan_interval = 0x0060;
+    le_conn_scan_window = 0x0030;
+    le_conn_interval_min = 0x0008;
+    le_conn_interval_max = 0x0018;
+    le_conn_parameters_apply();
 
     memset(&le_hci_registration, 0, sizeof(le_hci_registration));
     le_hci_registration.callback = &le_hci_handler;
@@ -1328,6 +1348,7 @@ void bluecaster_le_deinit(int att_server_started) {
 }
 
 /* ---- GAP ---- */
+
 
 uint8_t bluecaster_gap_connect(const uint8_t *addr, uint8_t addr_type) {
     bd_addr_t a;
@@ -1351,7 +1372,18 @@ uint8_t bluecaster_gap_auto_connection_stop_all(void) {
 /* How much of the time a connection attempt listens for its device; the
  * other parameters as bluecaster_le_init sets them */
 void bluecaster_gap_connection_scan(uint16_t interval, uint16_t window) {
-    gap_set_connection_parameters(interval, window, 0x0008, 0x0018, 0, 500, 0, 0);
+    le_conn_scan_interval = interval;
+    le_conn_scan_window = window;
+    le_conn_parameters_apply();
+}
+
+/* The connection interval range of the next connection attempt (1.25 ms
+ * units). A hearing aid drops a link that does not start at the interval
+ * it streams with (20 ms). */
+void bluecaster_gap_connection_interval(uint16_t min, uint16_t max) {
+    le_conn_interval_min = min;
+    le_conn_interval_max = max;
+    le_conn_parameters_apply();
 }
 
 /* The controller has LE (only meaningful while LE is not hidden) */

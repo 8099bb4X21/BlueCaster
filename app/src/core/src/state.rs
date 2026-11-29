@@ -134,6 +134,14 @@ pub struct CoreState {
     /// read from its files once (the outer None: not read yet; see
     /// bluecaster_core::auracast_last)
     last_broadcast: Mutex<Option<Option<Method>>>,
+    /// The source the stream played before measure.play put the test
+    /// signal in its place, and the stream's profile: measure.play off
+    /// gives it back to a stream of that profile
+    measure_back: Mutex<Option<(Option<String>, SourceRequest)>>,
+    /// measure.record's recording device (the output of Measurements)
+    measure_recorder: Mutex<Option<bluecaster_core::measure::Recorder>>,
+    /// Measurements: the output device the signal also plays on
+    measure_second: Mutex<Option<bluecaster_core::measure::SecondOutput>>,
     /// auracast.receivers' devices as read last, and when
     receiver_candidates: Mutex<Option<(Instant, Vec<ipc::AuracastReceiverCandidate>)>>,
     /// The Auracast assistants of the broadcast running (its receivers)
@@ -168,6 +176,24 @@ pub struct CoreState {
 
 pub fn msg(m: &bluecaster_core::Msg) -> Msg {
     Msg { key: m.key.to_string(), args: m.args.clone() }
+}
+
+/// What measure.play does with the stream's source: (the source to play,
+/// the one to give back later). `back` is what an earlier play kept.
+fn measure_swap(
+    on: bool,
+    current: Option<SourceRequest>,
+    back: Option<SourceRequest>,
+) -> Result<(Option<SourceRequest>, Option<SourceRequest>), ErrorInfo> {
+    let current = current.ok_or_else(|| err("measure.not_streaming", "error.measure_not_streaming"))?;
+    let tone = current == SourceRequest::TestTone;
+    Ok(match (on, back) {
+        // Already the signal: a play of the stream's own test tone keeps it
+        (true, back) if tone => (None, back),
+        (true, _) => (Some(SourceRequest::TestTone), Some(current)),
+        (false, Some(back)) if tone => (Some(back), None),
+        (false, _) => (None, None),
+    })
 }
 
 pub(crate) fn err(code: &str, key: &str) -> ErrorInfo {
@@ -1028,10 +1054,10 @@ fn saved_devices(
                     lhdcv5_low_latency: k.lhdcv5_low_latency,
                 })
                 .collect();
-        }
-        // These list LDAC only after it was asked for (the stream does)
-        if bluecaster_core::is_huawei(&d.name) {
-            d.codecs_on_request = vec!["ldac".to_string()];
+            // By the vendor of its Device ID, never by its name
+            if c.ldac_on_request() {
+                d.codecs_on_request = vec!["ldac".to_string()];
+            }
         }
     }
     let sets = le_sets::KnownSets::of(le_sets::load(config_dir));
@@ -2361,6 +2387,7 @@ impl CoreState {
         balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
     ) -> Arc<CoreState> {
         let dir = service.config_dir().to_path_buf();
+        bluecaster_core::measure::load(&dir);
         let mut settings = service.settings();
         // Two earbuds of one set saved as two devices (a set learned in an
         // earlier session, or kept with their bonds): one entry
@@ -2442,6 +2469,9 @@ impl CoreState {
             starting_profile: Mutex::new(None),
             starting_broadcast: Mutex::new(None),
             last_broadcast: Mutex::new(None),
+            measure_back: Mutex::new(None),
+            measure_recorder: Mutex::new(None),
+            measure_second: Mutex::new(None),
             receiver_candidates: Mutex::new(None),
             assistants: Mutex::new(None),
             mic_note_over: Mutex::new(None),
@@ -3404,6 +3434,100 @@ impl CoreState {
         if self.service.settings().debug_mode { Ok(()) } else { Err(err("developer.off", "ipc.error.developer_only")) }
     }
 
+    /// measure.record: record from `device` for the output (None: stop);
+    /// the recorder that records now
+    fn measure_record(&self, device: Option<&str>) -> Result<Option<ipc::MeasureRecorder>, ErrorInfo> {
+        let mut r = self.measure_recorder.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(old) = r.take() {
+            old.stop();
+        }
+        let Some(id) = device else { return Ok(None) };
+        let rec = bluecaster_core::measure::Recorder::open(id).map_err(|e| {
+            tracing::warn!("measurements: the recorder does not open: {e}");
+            ErrorInfo {
+                code: "measure.record_failed".into(),
+                message: Msg { key: "error.measure_record_failed".into(), args: vec![e] },
+            }
+        })?;
+        let info = rec.info();
+        *r = Some(rec);
+        Ok(Some(info))
+    }
+
+    /// measure.second_output: play the signal on `device` too (None:
+    /// stop); what plays there now
+    fn measure_second(&self, device: Option<&str>) -> Result<Option<ipc::MeasureSecondOutput>, ErrorInfo> {
+        let mut o = self.measure_second.lock().unwrap_or_else(|e| e.into_inner());
+        *o = None;
+        let Some(id) = device else { return Ok(None) };
+        let signal = bluecaster_core::measure::signal().unwrap_or_default();
+        let out = bluecaster_core::measure::SecondOutput::open(id, signal).map_err(|e| {
+            tracing::warn!("measurements: second output: {e}");
+            ErrorInfo {
+                code: "measure.second_failed".into(),
+                message: Msg { key: "error.measure_second_failed".into(), args: vec![e] },
+            }
+        })?;
+        let info = out.info();
+        *o = Some(out);
+        Ok(Some(info))
+    }
+
+    /// measure.playing: the stream streaming plays the test signal. (What
+    /// to give back stays while it reconnects: it comes back with the tone.)
+    fn measure_playing(&self) -> bool {
+        match self.service.streaming_source() {
+            Some(SourceRequest::TestTone) => true,
+            // The stream's own source through the options
+            Some(_) => pipeline::measure::transform_on(),
+            None => false,
+        }
+    }
+
+    /// The source of a profile, as a stream of it plays it
+    fn profile_source(&self, name: Option<&str>) -> Option<SourceRequest> {
+        let p = profiles::load(&self.config_dir()).into_iter().find(|p| Some(p.name.as_str()) == name)?;
+        Some(self.service.settings().source_in_force(p.source()))
+    }
+
+    /// measure.play: the test signal in place of the stream's source (on),
+    /// or that source back (off: the one it played before, or its
+    /// profile's); whether it plays the signal now
+    fn measure_play(&self, on: bool) -> Result<bool, ErrorInfo> {
+        let mut back = self.measure_back.lock().unwrap_or_else(|e| e.into_inner());
+        let profile = self.snapshot().1.stream.profile;
+        // The "source" signal: the stream's own source (given back if the
+        // tone took its place) through the channel options
+        let signal = bluecaster_core::measure::signal().unwrap_or_default();
+        let own = on && signal.kind == bluecaster_core::measure::Kind::Source;
+        let tone_on = on && !own;
+        // Kept for another stream (another profile): not this one's
+        let kept = back.clone().filter(|(p, _)| *p == profile).map(|(_, s)| s);
+        // A stream started with the tone (a broadcast's choice, say): its
+        // profile's source, else what Windows plays
+        let kept = kept.or_else(|| {
+            if tone_on { None } else { self.profile_source(profile.as_deref()).or(Some(SourceRequest::SystemLoopback)) }
+        });
+        let swapped = measure_swap(tone_on, self.service.streaming_source(), kept);
+        if swapped.is_err() || !own {
+            pipeline::measure::set_transform(None);
+        }
+        let (play, keep) = swapped?;
+        if let Some(source) = play {
+            if !self.service.change_source(source.clone()) {
+                return Err(err("measure.not_streaming", "error.measure_not_streaming"));
+            }
+            tracing::info!("measurements: the stream plays {source}");
+        }
+        *back = keep.map(|s| (profile, s));
+        drop(back);
+        if own {
+            pipeline::measure::set_transform(Some((signal.swap, signal.invert, signal.mono)));
+            tracing::info!("measurements: the stream plays its source as {signal}");
+        }
+        Ok(on)
+    }
+
     /// stream.start_broadcast (developer mode)
     pub fn start_broadcast(&self, b: &BroadcastStream) -> Result<(), ErrorInfo> {
         self.developer_only()?;
@@ -3470,6 +3594,8 @@ impl CoreState {
     }
 
     fn begin_stream(&self, req: StreamRequest, profile: Option<String>) {
+        // Measurements' channel options were for the stream before
+        pipeline::measure::set_transform(None);
         *self.starting_profile.lock().unwrap_or_else(|e| e.into_inner()) = profile.clone();
         let broadcast = req.le.as_ref().and_then(|l| l.broadcast.as_ref()).map(|b| b.name.clone());
         *self.starting_broadcast.lock().unwrap_or_else(|e| e.into_inner()) = broadcast.clone();
@@ -4208,6 +4334,7 @@ impl CoreState {
                 Ok(Value::Null)
             }
             Method::StreamStop => {
+                pipeline::measure::set_transform(None);
                 self.stop();
                 Ok(Value::Null)
             }
@@ -4376,6 +4503,93 @@ impl CoreState {
                 let mut last = None;
                 self.remember_broadcast(|l| last = l.clone());
                 Ok(json(&last))
+            }
+            Method::MeasureSignal => {
+                self.developer_only()?;
+                Ok(Value::String(bluecaster_core::measure::signal().unwrap_or_default().to_string()))
+            }
+            Method::MeasureSetSignal { signal } => {
+                self.developer_only()?;
+                let chosen = match signal.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(text) => Some(
+                        bluecaster_core::measure::Signal::parse(text)
+                            .map_err(|e| bad_request("measure.bad_signal", "measure.set_signal", e))?,
+                    ),
+                    None => None,
+                };
+                bluecaster_core::measure::choose(&self.config_dir(), chosen).map_err(|e| {
+                    tracing::warn!("measurements: test signal not saved: {e}");
+                    err("measure.save_failed", "error.settings_save")
+                })?;
+                tracing::info!("measurements: test signal {}", chosen.unwrap_or_default());
+                // A stream playing the signal takes the new one now (the
+                // tone again: the new signal; the source: its options)
+                if self.measure_playing() {
+                    let tone = self.service.streaming_source() == Some(SourceRequest::TestTone);
+                    let own = chosen.is_some_and(|s| s.kind == bluecaster_core::measure::Kind::Source);
+                    if tone && !own {
+                        self.service.change_source(SourceRequest::TestTone);
+                    } else if let Err(e) = self.measure_play(true) {
+                        tracing::warn!("measurements: the new signal does not play: {}", e.code);
+                    }
+                }
+                // The second output too (the stream's own source: it stops)
+                let second =
+                    self.measure_second.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|o| o.id().to_string());
+                if let Some(id) = second {
+                    let _ = self.measure_second(Some(&id));
+                }
+                Ok(Value::String(bluecaster_core::measure::signal().unwrap_or_default().to_string()))
+            }
+            Method::MeasurePlaying => {
+                self.developer_only()?;
+                Ok(Value::Bool(self.measure_playing()))
+            }
+            Method::MeasurePlay { on } => {
+                self.developer_only()?;
+                Ok(Value::Bool(self.measure_play(on)?))
+            }
+            Method::MeasureSpectrum { bands, fft_len } => {
+                self.developer_only()?;
+                pipeline::measure::keep_samples();
+                // FFTs and, once a second, the delay search: not on the
+                // async runtime
+                blocking(Box::new(move |me| {
+                    let a = pipeline::measure::analyse(bands as usize, fft_len as usize);
+                    let side = |s: pipeline::measure::Spectrum| ipc::MeasureSpectrum {
+                        rate: s.rate,
+                        bands_hz: s.bands_hz.iter().map(|&v| v as f32).collect(),
+                        left: s.left.iter().map(|&v| v as f32).collect(),
+                        right: s.right.iter().map(|&v| v as f32).collect(),
+                        peak_hz: s.peak_hz as f32,
+                        peak_db: s.peak_db as f32,
+                        rms_left: s.rms_left as f32,
+                        rms_right: s.rms_right as f32,
+                        correlation: s.correlation.map(|c| c as f32),
+                        lr_lag_ms: s.lr_lag_ms.map(|v| v as f32),
+                        scope: s.scope,
+                    };
+                    let recorder =
+                        me.measure_recorder.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.info());
+                    let second = me.measure_second.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|o| o.info());
+                    Ok(json(&ipc::MeasureAnalysis {
+                        input: a.input.map(side),
+                        output: a.output.map(side),
+                        delay_ms: a.delay.map(|d| d.ms as f32),
+                        delay_match: a.delay.map(|d| d.score as f32),
+                        recorder,
+                        second,
+                    }))
+                }))
+                .await
+            }
+            Method::MeasureRecord { device } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| Ok(json(&me.measure_record(device.as_deref())?)))).await
+            }
+            Method::MeasureSecondOutput { device } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| Ok(json(&me.measure_second(device.as_deref())?)))).await
             }
             Method::AuracastReceivers => {
                 self.developer_only()?;
@@ -5238,6 +5452,22 @@ fn local_stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measure_play_swaps_the_source_and_gives_it_back() {
+        let tone = SourceRequest::TestTone;
+        let system = SourceRequest::SystemLoopback;
+        assert_eq!(measure_swap(true, None, None).unwrap_err().code, "measure.not_streaming");
+        assert_eq!(measure_swap(true, Some(system.clone()), None).unwrap(), (Some(tone.clone()), Some(system.clone())));
+        assert_eq!(measure_swap(true, Some(tone.clone()), Some(system.clone())).unwrap(), (None, Some(system.clone())));
+        assert_eq!(
+            measure_swap(false, Some(tone.clone()), Some(system.clone())).unwrap(),
+            (Some(system.clone()), None)
+        );
+        // A stream started with the test tone keeps it
+        assert_eq!(measure_swap(false, Some(tone.clone()), None).unwrap(), (None, None));
+        assert_eq!(measure_swap(false, Some(system), None).unwrap(), (None, None));
+    }
 
     #[test]
     fn an_assistants_log_line_has_no_address() {
@@ -6999,6 +7229,7 @@ mod tests {
                     ..Default::default()
                 }],
                 hi_res_asked: false,
+                vendor: None,
             },
         );
         let list = saved_devices(&dir, &scanned, &codecs);
@@ -7015,8 +7246,11 @@ mod tests {
         assert!(list[1].sbc.is_none());
         assert!(list[0].saved && !list[1].saved && list[1].codecs.is_empty());
         assert!(list[0].codecs_on_request.is_empty());
-        // Huawei earbuds list LDAC only once it is asked for (issue #30)
+        // A name never tells the vendor
         devices::save(&dir, "AA:BB:CC:DD:EE:FF", "HUAWEI FreeBuds Pro 4").unwrap();
+        assert!(saved_devices(&dir, &scanned, &codecs)[0].codecs_on_request.is_empty());
+        // Huawei earbuds list LDAC only once it is asked for (issue #30)
+        codecs.get_mut("AA:BB:CC:DD:EE:FF").unwrap().vendor = Some("huawei".into());
         let list = saved_devices(&dir, &scanned, &codecs);
         assert_eq!(list[0].codecs_on_request, ["ldac"]);
         let _ = std::fs::remove_dir_all(&dir);

@@ -139,14 +139,44 @@ impl ToneGen {
 /// it restarts its clock instead of catching up with a burst of blocks
 const MAX_LAG: Duration = Duration::from_millis(200);
 
-/// Body of the test tone thread
-pub(crate) fn run(sample_rate: u32, mut sink: Box<dyn Sink>, shared: Arc<Shared>) {
+/// What the tone thread plays: the test tone or a test signal
+enum Gen {
+    Tone(ToneGen),
+    Signal(crate::signal::SignalGen),
+}
+
+impl Gen {
+    fn fill(&mut self, out: &mut [u8]) {
+        match self {
+            Gen::Tone(t) => t.fill(out),
+            Gen::Signal(s) => s.fill(out),
+        }
+    }
+}
+
+/// Body of the test tone thread; `signal`: a test signal in its place
+/// (stereo)
+pub(crate) fn run(
+    sample_rate: u32,
+    signal: Option<crate::signal::Signal>,
+    mut sink: Box<dyn Sink>,
+    shared: Arc<Shared>,
+) {
     // Multimedia priority like the WASAPI capture thread it stands in for:
     // at normal priority a busy PC can hold it back for tens of ms
     let _mmcss = crate::register_mmcss();
-    let fmt = format(sample_rate);
-    let mut tone = if fmt.channels == 4 { ToneGen::new_quad(sample_rate) } else { ToneGen::new(sample_rate) };
-    let frames = tone.block_frames();
+    let (fmt, mut tone) = match signal {
+        Some(s) => (
+            crate::Format { sample_rate, channels: 2, sample_format: SampleFormat::F32 },
+            Gen::Signal(s.generator(sample_rate)),
+        ),
+        None => {
+            let fmt = format(sample_rate);
+            let t = if fmt.channels == 4 { ToneGen::new_quad(sample_rate) } else { ToneGen::new(sample_rate) };
+            (fmt, Gen::Tone(t))
+        }
+    };
+    let frames = ToneGen::new(sample_rate).block_frames();
     let mut buf = vec![0u8; frames * fmt.bytes_per_frame()];
     let mut next = Instant::now();
     tracing::debug!(

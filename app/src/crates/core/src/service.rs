@@ -222,7 +222,15 @@ fn hearing_aid_entries(results: &[LeScanResult], saved_le: &[SavedDevice]) -> Ve
     let mut out: Vec<Seen> = Vec::new();
     for r in results.iter().filter(|r| r.connectable && (!r.le_audio || r.appearance_only)) {
         let Some(aid) = r.hearing_aid else { continue };
+        // A saved hearing aid that advertises with a new private address is
+        // listed under the saved one (found again by its HiSyncId)
         let address = r.identity.unwrap_or(r.addr).to_string();
+        let address = saved_le
+            .iter()
+            .find(|d| {
+                bt_host::parse_addr(&d.address).and_then(crate::asha::remembered).is_some_and(|(_, seen)| seen == aid)
+            })
+            .map_or(address, |d| d.address.clone());
         if let Some(seen) = out.iter_mut().find(|s| s.entry.address == address) {
             if !r.name.is_empty() {
                 seen.entry.name = r.name.clone();
@@ -1524,6 +1532,10 @@ impl Inner {
         let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
         // Kept with what it offers until the record is cleared
         codecs.hi_res_asked |= known.get(&addr.to_uppercase()).is_some_and(|k| k.hi_res_asked);
+        // Learnt from its Device ID, not from the codecs
+        if codecs.vendor.is_none() {
+            codecs.vendor = known.get(&addr.to_uppercase()).and_then(|k| k.vendor.clone());
+        }
         if known.get(&addr.to_uppercase()) == Some(&codecs) {
             return;
         }
@@ -1537,25 +1549,59 @@ impl Inner {
     /// while it was connected (issue #86). On a thread of its own: the
     /// session does not wait for it. Given up when another services query
     /// runs (the dialog's, which keeps its answer too) or the link went
-    /// down meanwhile; an answer cut short is never kept.
-    pub fn learn_services(&self, host: Arc<BtHost>, device: [u8; 6]) {
-        let dir = self.opts.config_dir.clone();
-        let spawned =
-            std::thread::Builder::new().name("services".into()).spawn(move || match host.device_services(device) {
+    /// down meanwhile; an answer cut short is never kept. `known`: records
+    /// the session asked for already (not asked again). The vendor of its
+    /// Device ID is kept with its codecs. The records go to the receiver
+    /// (None when not known).
+    pub fn learn_services(
+        self: &Arc<Self>,
+        host: Arc<BtHost>,
+        device: [u8; 6],
+        known: Option<Vec<bt_host::SdpRecord>>,
+    ) -> std::sync::mpsc::Receiver<Option<Vec<bt_host::SdpRecord>>> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let inner = self.clone();
+        let spawned = std::thread::Builder::new().name("services".into()).spawn(move || {
+            let addr = bt_host::addr_str(&device);
+            match known.map(Ok).unwrap_or_else(|| host.device_services(device)) {
                 Ok(records) => {
-                    let services: Vec<ipc::DeviceService> =
-                        records.into_iter().map(|r| ipc::DeviceService { uuids: r.classes, name: r.name }).collect();
-                    let changed = crate::devices::keep_services(&dir, &bt_host::addr_str(&device), &services);
+                    let services: Vec<ipc::DeviceService> = records
+                        .iter()
+                        .map(|r| ipc::DeviceService { uuids: r.classes.clone(), name: r.name.clone() })
+                        .collect();
+                    let changed = crate::devices::keep_services(&inner.opts.config_dir, &addr, &services);
                     tracing::info!(
                         "services: {} listed after connecting (kept list changed: {changed})",
                         services.len()
                     );
+                    if let Some(d) = bt_host::device_id(&records) {
+                        inner.record_vendor(&addr, crate::vendor::of(d).map(|v| v.id));
+                    }
+                    let _ = tx.send(Some(records));
                 }
-                Err(e) => tracing::debug!("services: not asked after connecting ({e:?})"),
-            });
+                Err(e) => {
+                    tracing::debug!("services: not asked after connecting ({e:?})");
+                    let _ = tx.send(None);
+                }
+            }
+        });
         if let Err(e) = spawned {
             tracing::warn!("services: no thread to ask for them ({e})");
         }
+        rx
+    }
+
+    /// The vendor a device's Device ID record gives (None: not one of
+    /// [`crate::vendor::VENDORS`])
+    fn record_vendor(&self, addr: &str, vendor: Option<&str>) {
+        let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = known.entry(addr.to_uppercase()).or_default();
+        if entry.vendor.as_deref() == vendor {
+            return;
+        }
+        tracing::info!("vendor of {addr}: {}", vendor.unwrap_or("none of the known"));
+        entry.vendor = vendor.map(str::to_string);
+        self.save_codecs(&known);
     }
 
     fn save_codecs(&self, known: &BTreeMap<String, stream::KnownCodecs>) {
@@ -1577,15 +1623,15 @@ impl Inner {
     }
 
     pub fn save_device(&self, addr: &str, name: &str) {
-        if let Err(e) = crate::devices::save(&self.opts.config_dir, addr, name) {
+        if let Err(e) = crate::devices::remember(&self.opts.config_dir, addr, name, false) {
             tracing::warn!("cannot save the device: {e}");
         }
     }
 
     /// Opens the AirPods control channel of the stream to `device` (a
     /// running one ends first)
-    pub fn start_apple(&self, host: Arc<BtHost>, device: [u8; 6], name: &str) {
-        let session = crate::vendor::apple::Session::start(host, device, name, self.event_sender());
+    pub fn start_apple(&self, host: Arc<BtHost>, device: [u8; 6]) {
+        let session = crate::vendor::apple::Session::start(host, device, self.event_sender());
         *self.apple.lock().unwrap_or_else(|e| e.into_inner()) = session;
     }
 
@@ -1601,7 +1647,7 @@ impl Inner {
 
     /// An LE Audio device that streamed (le_audio_devices.txt)
     pub fn save_le_device(&self, addr: &str, name: &str) {
-        if let Err(e) = crate::devices::save_le(&self.opts.config_dir, addr, name) {
+        if let Err(e) = crate::devices::remember(&self.opts.config_dir, addr, name, true) {
             tracing::warn!("cannot save the LE Audio device: {e}");
         }
     }
@@ -2011,11 +2057,20 @@ impl Service {
                 .is_some_and(|r| crate::broadcast_volume::endpoint_for(&r.source).is_some())
     }
 
-    /// Changes the source of the running A2DP stream or Auracast broadcast:
-    /// the link (the BIGs) stays up. False when none is streaming (it
-    /// connects or reconnects, a start or stop is under way, an LE Audio
-    /// unicast stream, application capture for a broadcast): the caller
-    /// starts it again instead.
+    /// The source of the stream streaming (None: none streams)
+    pub fn streaming_source(&self) -> Option<SourceRequest> {
+        if !self.is_running() || self.state() != StreamState::Streaming {
+            return None;
+        }
+        self.follow_kept_source();
+        self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.source.clone())
+    }
+
+    /// Changes the source of the running stream (A2DP, LE Audio, Auracast):
+    /// the link (the CIS, the BIGs) stays up. False when none is streaming
+    /// (it connects or reconnects, a start or stop is under way) or LE
+    /// Audio is to capture an application: the caller starts it again
+    /// instead.
     pub fn change_source(&self, source: SourceRequest) -> bool {
         let Ok(_control) = self.control.try_lock() else { return false };
         if !self.is_running() || self.state() != StreamState::Streaming {
@@ -2024,12 +2079,8 @@ impl Service {
         self.follow_kept_source();
         match self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             Some(req) if req.le.is_none() => req.source = source.clone(),
-            Some(req)
-                if req.le.as_ref().is_some_and(|l| l.broadcast.is_some())
-                    && !matches!(source, SourceRequest::Application { .. }) =>
-            {
-                req.source = source.clone()
-            }
+            // LE Audio captures no application
+            Some(req) if !matches!(source, SourceRequest::Application { .. }) => req.source = source.clone(),
             _ => return false,
         }
         *self.inner.source_change.lock().unwrap_or_else(|e| e.into_inner()) = Some(source);
@@ -2615,6 +2666,7 @@ impl Service {
                 list.extend(le);
             }
             if aids_le {
+                crate::asha::remember_seen(&results);
                 list.extend(hearing_aid_entries(&results, &saved_le));
             }
             if hid_le {
@@ -2652,6 +2704,9 @@ impl Service {
             let hid = if hid_le { hid_le_entries(&results) } else { Vec::new() };
             if hid_le {
                 tracing::info!("LE scan: {} keyboard(s) or mice", hid.len());
+            }
+            if aids_le {
+                crate::asha::remember_seen(&results);
             }
             let aids = if aids_le { hearing_aid_entries(&results, &saved_le) } else { Vec::new() };
             if !aids.is_empty() {
@@ -3127,8 +3182,10 @@ mod tests {
         s.inner.notify(StreamState::Streaming, Msg::new("status.connected"));
         let le = bt_host::LeRequest { low_latency: true, ..bt_host::LeRequest::default() };
         *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(le), ..request() });
-        assert!(!s.change_source(tone()));
+        assert!(!s.change_source(SourceRequest::Application { exe: "a.exe".into() }));
         assert_eq!(s.inner.take_source_change(), None);
+        assert!(s.change_source(tone()));
+        assert_eq!(s.inner.take_source_change(), Some(tone()));
         // An Auracast broadcast: in place too, but not to an application
         let b = bt_host::LeRequest { broadcast: Some(bt_host::LeBroadcast::default()), ..Default::default() };
         *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(b), ..request() });
@@ -3312,6 +3369,26 @@ mod tests {
         let by_appearance = LeScanResult { appearance_only: true, ..both };
         assert!(le_scan_entries(std::slice::from_ref(&by_appearance), &[], &[], &no_sets()).0.is_empty());
         assert_eq!(hearing_aid_entries(&[by_appearance], &[]).len(), 1);
+    }
+
+    #[test]
+    fn a_saved_hearing_aid_with_a_new_private_address_keeps_its_entry() {
+        let advert = bt_host::HearingAidAdvert { right: false, binaural: false, set: [0xC5, 0x94, 0x4B, 0xE4] };
+        let at = |addr: &str| LeScanResult {
+            le_audio: false,
+            connectable: true,
+            hearing_aid: Some(advert),
+            addr: bt_host::LeAddr { addr: bt_host::parse_addr(addr).unwrap(), addr_type: bt_host::LeAddr::RANDOM },
+            ..le(addr, "AudioStream Adapter", None)
+        };
+        // Saved while it advertised as 7E:5A:..., seen as 67:78:... now
+        crate::asha::remember_seen(&[at("7E:5A:23:4A:8E:3E")]);
+        let saved = [SavedDevice { address: "7E:5A:23:4A:8E:3E".into(), name: "Aid".into(), le_audio: true }];
+        let now = [at("67:78:77:2E:D5:6A")];
+        crate::asha::remember_seen(&now);
+        assert_eq!(hearing_aid_entries(&now, &saved)[0].address, "7E:5A:23:4A:8E:3E");
+        // Not saved: listed as it advertises
+        assert_eq!(hearing_aid_entries(&now, &[])[0].address, "67:78:77:2E:D5:6A");
     }
 
     #[test]
