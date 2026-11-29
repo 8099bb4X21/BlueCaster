@@ -26,7 +26,7 @@ pub struct SavedDevice {
 }
 
 /// The suffix of the prototype's LE Audio lines in devices.txt
-const LEGACY_LE_SUFFIX: &str = "|le";
+pub const LEGACY_LE_SUFFIX: &str = "|le";
 
 // IPC renames and stream saves can run on different threads.
 static DEVICES_FILE: Mutex<()> = Mutex::new(());

@@ -110,10 +110,16 @@ pub(crate) fn wants_admin(call: &Method, state: &dyn RuleState) -> Result<bool, 
                 if profile.mic_device_id.trim().to_ascii_lowercase().ends_with(".wav") {
                     return Err(not_in_service());
                 }
-                // The names go into the device list, one line per device
-                if [&profile.device_name, &profile.name]
-                    .iter()
-                    .any(|n| n.contains(|c: char| c == '|' || c.is_control()))
+                // The device's name goes into the device list, one
+                // "address|name" line per device: no line breaks, and no
+                // "|le" ending, which marks an LE Audio entry. The
+                // profile's own name is JSON, where "|" is fine: the UI
+                // names profiles "<device> | <codec>" (issue #616: every
+                // such save was refused in service mode).
+                let line_break = |n: &str| n.contains(char::is_control);
+                if line_break(&profile.device_name)
+                    || line_break(&profile.name)
+                    || profile.device_name.ends_with(bluecaster_core::devices::LEGACY_LE_SUFFIX)
                 {
                     return Err(err("profile.invalid", "error.invalid_address_format"));
                 }
@@ -384,8 +390,59 @@ mod tests {
         for mic in [r"C:\Windows\x.wav", "out.WAV ", "mic.wav"] {
             assert_eq!(code(check(&ADMIN, &profile(mic, "Buds"), &s)).as_deref(), Some(NOT_IN_SERVICE), "{mic}");
         }
-        for name in ["a|b", "a\nAA:BB:CC:DD:EE:04|x"] {
+        for name in ["a\nAA:BB:CC:DD:EE:04|x", "a\r", "Buds|le"] {
             assert_eq!(code(check(&PLAIN, &profile("", name), &s)).as_deref(), Some("profile.invalid"), "{name:?}");
+        }
+        // A "|" inside a device's name stays in its line
+        assert_eq!(check(&PLAIN, &profile("", "JBL | Tune"), &s), Ok(()));
+    }
+
+    /// Issue #616: the UI names a device's profile "<device> | <codec>",
+    /// and every such save (a codec chosen, a new device) was refused in
+    /// service mode
+    #[test]
+    fn the_uis_profile_names_are_saved() {
+        let s = fake();
+        let named = |name: &str| {
+            let mut p = crate::state::test_ipc_profile();
+            p.name = name.into();
+            p.device_address = "AA:BB:CC:DD:EE:03".into();
+            p.device_name = "Buds".into();
+            Method::ProfileSave { profile: Box::new(p), original_name: Some("Buds | Auto".into()) }
+        };
+        for name in ["Buds | Auto", "Buds | LDAC (2)", "Buds LE Audio", "My | own | name"] {
+            assert_eq!(check(&PLAIN, &named(name), &s), Ok(()), "{name:?}");
+        }
+        assert_eq!(code(check(&PLAIN, &named("Buds\n| LDAC"), &s)).as_deref(), Some("profile.invalid"));
+    }
+
+    /// Every call a normal client is refused with ipc.needs_admin is one
+    /// the session agent hands to the elevated helper (app.run_as_admin).
+    /// Issue #616: the agent took only the Admin class, so turning
+    /// developer mode off failed with ipc.admin_failed.
+    #[test]
+    fn every_call_that_needs_an_administrator_reaches_the_helper() {
+        let s = fake();
+        let on = Fake { settings: CoreSettings { debug_mode: true, ..CoreSettings::default() }, listed: Vec::new() };
+        let calls: Vec<(&Fake, Method)> = vec![
+            (&s, Method::DiagCaptureStart),
+            (&s, Method::HidRemove { address: "AA:BB:CC:DD:EE:01".into() }),
+            (&s, settings_call(|x| x.developer_mode = true)),
+            (&on, settings_call(|x| x.developer_mode = false)),
+            (&s, settings_call(|x| x.dev_log.keep_days += 1)),
+            (&s, Method::HidConnect { address: "AA:BB:CC:DD:EE:02".into() }),
+            (&s, Method::DiagInfo(Some(ipc::DiagInfoParams { mask: Some(false) }))),
+        ];
+        for (state, call) in &calls {
+            assert_eq!(code(check(&PLAIN, call, *state)).as_deref(), Some(NEEDS_ADMIN), "{call:?}");
+            let request = serde_json::to_string(call).unwrap();
+            assert!(session_host::elevation::core_request_ok(&request, "ab12"), "{call:?}");
+            // The helper's call is the one the ticket was made for
+            let back: Method = serde_json::from_str(&request).unwrap();
+            assert_eq!(serde_json::to_value(&back).unwrap(), serde_json::to_value(call).unwrap(), "{call:?}");
+            // It goes on the helper's command line (32767 characters)
+            let line = win_sys::elevation::join_args(&["--request", request.as_str(), "--ticket", "ab12"]);
+            assert!(line.len() < 16 * 1024, "{call:?}: {} characters", line.len());
         }
     }
 
