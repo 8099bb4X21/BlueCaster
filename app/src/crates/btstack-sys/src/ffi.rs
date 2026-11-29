@@ -18,6 +18,7 @@ unsafe extern "C" {
     pub fn bluecaster_timer_start(id: u32, timeout_ms: u32) -> c_int;
     pub fn bluecaster_timer_stop(id: u32);
     pub fn bluecaster_timers_clear();
+    pub fn gap_encryption_key_size(con_handle: u16) -> u8;
 
     // ---- shim.c: transport, dump, link keys, handlers ----
     pub fn bluecaster_hci_init(kind: c_int);
