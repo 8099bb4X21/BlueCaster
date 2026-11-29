@@ -438,6 +438,8 @@ impl LeArgs {
         let mut request = bt_host::LeStreamRequest::default();
         if let Some(p) = &self.preset {
             request.preset_order = vec![p.clone()];
+            // An explicit preset is the sinks' one, microphone or not
+            request.sinks_follow_microphone = false;
         }
         let low_latency = self.low_latency && self.preset.is_none();
         let note =
@@ -2781,6 +2783,7 @@ mod tests {
         assert!(!low_latency);
         assert_eq!(note, Some("--le-preset given: --le-low-latency is not used"));
         assert_eq!(request.preset_order, ["48_2_2"]);
+        assert!(!request.sinks_follow_microphone);
 
         let (_, low_latency, note) = parse(&args("--cli --le-audio")).unwrap().le.request();
         assert!(!low_latency && note.is_none());

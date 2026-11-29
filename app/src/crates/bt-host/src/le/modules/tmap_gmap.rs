@@ -490,6 +490,10 @@ impl LeGroupHooks for TmapGmapHooks {
         }
         request.contexts = contexts;
         if request.conversational {
+            // Low latency is the user's choice: the sinks keep the GMAP
+            // presets next to the microphone (a UGT with the Source feature
+            // declares its 48 kHz sink together with one)
+            request.sinks_follow_microphone = false;
             if infos.iter().all(|(_, i)| i.is_some_and(|i| i.ugt_source())) {
                 if !request.source_preset_exact {
                     request.source_preset_order = gmap_source_preset_order(&request.source_preset_order);
