@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use audio_capture::{Capture, CaptureOptions, Format, Running, Sink};
-use bt_host::{AshaSink, BtHost, HearingAidAdvert, LeAddr, LeDeviceId, LeScanResult, LinkStats};
+use bt_host::{AshaSink, BtHost, HearingAidAdvert, LeAddr, LeDeviceId, LeLinkParams, LeScanResult, LinkStats};
 use pipeline::CaptureInput;
 pub use pipeline::asha::MAX_DELAY_MS;
 use pipeline::asha::{ASHA_RATE, AshaChannel, AshaOut, AshaPipeline, AshaPipelineConfig};
@@ -27,6 +27,20 @@ const FIND_TIMEOUT: Duration = Duration::from_secs(8);
 /// Hearing aids remembered by address ([`remember_seen`])
 const REMEMBERED: usize = 64;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A hearing aid whose link fails to be established is looked for and
+/// connected again this long, with this pause in between
+const SETUP_RETRY_FOR: Duration = Duration::from_secs(60);
+const SETUP_RETRY_PAUSE: Duration = Duration::from_millis(500);
+/// HCI: the device did not answer in the link's first connection events
+const CONNECTION_FAILED_TO_BE_ESTABLISHED: u8 = 0x3E;
+/// The link a hearing aid starts with: the parameters it streams with (20
+/// ms, latency 10, supervision timeout 1 s), as Android asks for once
+/// connected and as BlueZ connects hearing aids
+const HEARING_AID_LINK: LeLinkParams = LeLinkParams {
+    interval: bt_host::ASHA_INTERVAL_20_MS,
+    latency: bt_host::ASHA_LATENCY,
+    supervision_timeout: bt_host::ASHA_SUPERVISION_TIMEOUT,
+};
 const CHANNEL_TIMEOUT: Duration = Duration::from_secs(10);
 /// AudioStatus after a start
 const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
@@ -134,17 +148,39 @@ fn is_resolvable_private(addr: LeAddr) -> bool {
 /// and reads its ASHA service. Err: why, for the user.
 pub fn connect(host: &BtHost, address: [u8; 6]) -> Result<HearingAid, String> {
     let seen = remembered(address);
-    let (addr, name) = match host.le_find_hearing_aid(address, seen.map(|(_, a)| a), FIND_TIMEOUT) {
-        Some(found) => (found.addr, found.name),
-        // A private address it no longer advertises with: a connection
-        // attempt would wait in vain
-        None if seen.is_some_and(|(a, _)| is_resolvable_private(a)) => return Err("not found nearby".into()),
-        // Connected with the type it was seen with
-        None => (seen.map_or(LeAddr { addr: address, addr_type: LeAddr::PUBLIC }, |(a, _)| a), String::new()),
+    let mut advert = seen.map(|(_, a)| a);
+    // A link that fails to be established (0x3E) is looked for again: a
+    // hearing aid may advertise with a new private address after it
+    let until = Instant::now() + SETUP_RETRY_FOR;
+    let mut tries = 0u32;
+    let (device, addr) = loop {
+        tries += 1;
+        let again = tries > 1;
+        let (addr, name) = match host.le_find_hearing_aid(address, advert, FIND_TIMEOUT) {
+            Some(found) => {
+                advert = advert.or(found.hearing_aid);
+                (found.addr, found.name)
+            }
+            None if again && host.le_cancelled() => return Err("cancelled".into()),
+            None if again && Instant::now() < until => continue,
+            None if again => return Err("not found nearby after the link failed".into()),
+            // A private address it no longer advertises with: a connection
+            // attempt would wait in vain
+            None if seen.is_some_and(|(a, _)| is_resolvable_private(a)) => return Err("not found nearby".into()),
+            // Connected with the type it was seen with
+            None => (seen.map_or(LeAddr { addr: address, addr_type: LeAddr::PUBLIC }, |(a, _)| a), String::new()),
+        };
+        match host.le_connect_hearing_aid(addr, &name, CONNECT_TIMEOUT, HEARING_AID_LINK) {
+            Ok(device) => break (device, addr),
+            Err((_, CONNECTION_FAILED_TO_BE_ESTABLISHED)) if Instant::now() < until && !host.le_cancelled() => {
+                tracing::info!(
+                    "ASHA: the link failed to be established (try {tries}), looking for the hearing aid again"
+                );
+                std::thread::sleep(SETUP_RETRY_PAUSE);
+            }
+            Err((e, _)) => return Err(e),
+        }
     };
-    // The link starts at the 20 ms it streams with: a hearing aid may drop
-    // a link at another interval within its first connection events
-    let device = host.le_connect_bare_at(addr, &name, CONNECT_TIMEOUT, bt_host::ASHA_INTERVAL_20_MS)?;
     // In the background while its service is read: the connection update
     // as Android sends it, the 2M PHY and long link layer PDUs
     host.asha_prepare_link(device);

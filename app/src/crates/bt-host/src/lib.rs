@@ -61,6 +61,7 @@ pub use hid::{HidConfig, HidCounters, HidEvent, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
 pub use le::api::{LE_NO_ANSWER, LE_NO_LINK};
 pub use le::bap::{CigOverrides, set_buffer_margin, set_cig_overrides, set_realign_off};
+pub use le::core::LeLinkParams;
 pub use le::gatt_cache as le_gatt_cache;
 pub use le::gatt_client::{GattChar as LeGattChar, GattService as LeGattService};
 pub use le::iso_recv::{
@@ -68,11 +69,11 @@ pub use le::iso_recv::{
     RxSdu,
 };
 pub use le::modules::asha::{
-    AshaSink, INTERVAL_20_MS as ASHA_INTERVAL_20_MS, SDU_BYTES as ASHA_SDU_BYTES,
-    UUID_AUDIO_CONTROL_POINT as ASHA_AUDIO_CONTROL_POINT, UUID_AUDIO_STATUS as ASHA_AUDIO_STATUS,
-    UUID_LE_PSM_OUT as ASHA_LE_PSM_OUT, UUID_READ_ONLY_PROPERTIES as ASHA_READ_ONLY_PROPERTIES,
-    UUID_SERVICE_ASHA as ASHA_SERVICE, UUID_VOLUME as ASHA_VOLUME, level_of_volume as asha_level_of_volume,
-    volume_of_level as asha_volume_of_level,
+    AshaSink, INTERVAL_20_MS as ASHA_INTERVAL_20_MS, LATENCY as ASHA_LATENCY, SDU_BYTES as ASHA_SDU_BYTES,
+    SUPERVISION_TIMEOUT as ASHA_SUPERVISION_TIMEOUT, UUID_AUDIO_CONTROL_POINT as ASHA_AUDIO_CONTROL_POINT,
+    UUID_AUDIO_STATUS as ASHA_AUDIO_STATUS, UUID_LE_PSM_OUT as ASHA_LE_PSM_OUT,
+    UUID_READ_ONLY_PROPERTIES as ASHA_READ_ONLY_PROPERTIES, UUID_SERVICE_ASHA as ASHA_SERVICE,
+    UUID_VOLUME as ASHA_VOLUME, level_of_volume as asha_level_of_volume, volume_of_level as asha_volume_of_level,
 };
 pub use le::modules::csip::{forget_stored_file as le_forget_stored_sirk, stored_sets as le_stored_sets};
 pub use le::{

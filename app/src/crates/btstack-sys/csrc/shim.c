@@ -1285,10 +1285,12 @@ static uint16_t le_conn_scan_interval = 0x0060;
 static uint16_t le_conn_scan_window = 0x0030;
 static uint16_t le_conn_interval_min = 0x0008;
 static uint16_t le_conn_interval_max = 0x0018;
+static uint16_t le_conn_latency = 0;
+static uint16_t le_conn_supervision_timeout = 500;
 
 static void le_conn_parameters_apply(void) {
     gap_set_connection_parameters(le_conn_scan_interval, le_conn_scan_window, le_conn_interval_min,
-                                  le_conn_interval_max, 0, 500, 0, 0);
+                                  le_conn_interval_max, le_conn_latency, le_conn_supervision_timeout, 0, 0);
 }
 
 int bluecaster_le_init(void) {
@@ -1327,6 +1329,8 @@ int bluecaster_le_init(void) {
     le_conn_scan_window = 0x0030;
     le_conn_interval_min = 0x0008;
     le_conn_interval_max = 0x0018;
+    le_conn_latency = 0;
+    le_conn_supervision_timeout = 500;
     le_conn_parameters_apply();
 
     memset(&le_hci_registration, 0, sizeof(le_hci_registration));
@@ -1377,12 +1381,15 @@ void bluecaster_gap_connection_scan(uint16_t interval, uint16_t window) {
     le_conn_parameters_apply();
 }
 
-/* The connection interval range of the next connection attempt (1.25 ms
- * units). A hearing aid drops a link that does not start at the interval
- * it streams with (20 ms). */
-void bluecaster_gap_connection_interval(uint16_t min, uint16_t max) {
+/* The link parameters of the next connection attempt: the connection
+ * interval range (1.25 ms units), the peripheral latency and the
+ * supervision timeout (10 ms units). Hearing aids start at the parameters
+ * they stream with. */
+void bluecaster_gap_connection_link(uint16_t min, uint16_t max, uint16_t latency, uint16_t supervision_timeout) {
     le_conn_interval_min = min;
     le_conn_interval_max = max;
+    le_conn_latency = latency;
+    le_conn_supervision_timeout = supervision_timeout;
     le_conn_parameters_apply();
 }
 
