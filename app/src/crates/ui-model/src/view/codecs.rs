@@ -55,6 +55,7 @@ pub fn only_bitpools(p: &Profile, values: &CodecChoice) -> bool {
         && p.sbc_channel_mode == values.sbc_channel_mode
         && p.unlisted_options == values.unlisted_options
         && p.lhdcv5_low_latency == values.lhdcv5_low_latency
+        && p.aptxad_source_timed == values.aptxad_source_timed
 }
 
 /// A "..." dialog's values as a profile keeps them for a codec (the choice
@@ -66,6 +67,7 @@ pub fn values_of(c: &CodecChoice) -> CodecValues {
         bit_depth: c.bit_depth,
         abr: c.abr,
         lhdcv5_low_latency: c.lhdcv5_low_latency,
+        aptxad_source_timed: c.aptxad_source_timed,
         sbc_bitpool: c.sbc_bitpool,
         sbcxq_bitpool: c.sbcxq_bitpool,
         sbc_min_bitpool: c.sbc_min_bitpool,
@@ -95,6 +97,7 @@ fn choice_of(codec: &str, v: &CodecValues) -> CodecChoice {
         sbc_channel_mode: v.sbc_channel_mode.clone(),
         unlisted_options: v.unlisted_options,
         lhdcv5_low_latency: v.lhdcv5_low_latency,
+        aptxad_source_timed: v.aptxad_source_timed,
     }
 }
 
@@ -638,6 +641,8 @@ pub enum Change {
     /// ABR, or AAC's VBR
     Abr(bool),
     Lhdcv5LowLatency(bool),
+    /// aptX Adaptive (both cards): source-timed
+    AptxadSourceTimed(bool),
     /// The slider's lowest handle moved (never past the highest)
     LowBitpool(u32),
     /// The slider's highest handle moved (never below the lowest)
@@ -669,6 +674,7 @@ pub fn apply_change(v: &mut CodecChoice, change: Change, props: &SettingsProps) 
         Change::BitDepth(b) => v.bit_depth = b,
         Change::Abr(on) => v.abr = on,
         Change::Lhdcv5LowLatency(on) => v.lhdcv5_low_latency = on,
+        Change::AptxadSourceTimed(on) => v.aptxad_source_timed = on,
         Change::LowBitpool(x) => {
             let r = range_of(v, props);
             let (_, hi) = handles(v, props);
@@ -762,6 +768,9 @@ pub struct SettingsView {
     pub abr: Option<bool>,
     pub vbr: Option<bool>,
     pub low_latency: Option<bool>,
+    /// aptX Adaptive's source timing, on both its cards (LL's is aptX
+    /// Adaptive too)
+    pub source_timed: Option<bool>,
     pub bitpool: Option<BitpoolView>,
     /// Developer mode: blocks, subbands, allocation (and SBC's channel mode)
     pub frame: Vec<FrameField>,
@@ -1019,6 +1028,7 @@ pub fn settings_view(v: &CodecChoice, props: &SettingsProps) -> SettingsView {
         abr: spec.abr.then_some(v.abr),
         vbr: spec.vbr.then_some(v.abr),
         low_latency: low_latency_offered(&v.codec, listed_caps).then_some(v.lhdcv5_low_latency),
+        source_timed: (codec_key(&v.codec) == "aptxad").then_some(v.aptxad_source_timed),
         bitpool,
         frame,
         channel_mode,

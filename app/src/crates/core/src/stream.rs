@@ -45,6 +45,9 @@ pub struct StreamRequest {
     /// LHDC V5: low latency asked for (P9[6] where the device lists it, and
     /// the encoder every 10 ms; issue #543)
     pub lhdcv5_low_latency: bool,
+    /// aptX Adaptive: source-timed asked for (a time to play on the
+    /// piconet clock; the Bose QC Ultra drops a host-timed stream)
+    pub aptxad_source_timed: bool,
     /// SBC / SBC XQ: the bitpool wanted (0 = by quality)
     pub sbc_bitpool: u8,
     /// The same for SBC XQ
@@ -293,6 +296,18 @@ pub struct CodecDetails {
     /// Any other codec: what the device's endpoint of it lists, as SBC and
     /// AAC say theirs (issue #86)
     pub device: Option<CodecDeviceCaps>,
+    /// aptX Adaptive: its version and how its packets are timed
+    pub aptx_adaptive: Option<AptxAdaptiveDetails>,
+}
+
+/// aptX Adaptive beyond the summary
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct AptxAdaptiveDetails {
+    /// The sink is R2 (capability extension), else R1
+    pub r2: bool,
+    /// Source-timed: each packet carries its time to play on the piconet
+    /// clock (the Bose QC Ultra); else host-timed, the sink paces itself
+    pub source_timed: bool,
 }
 
 /// SBC, SBC XQ and FastStream frames
@@ -427,6 +442,8 @@ pub fn codec_details(
     let device = (!matches!(kind, CodecKind::Sbc | CodecKind::SbcXq | CodecKind::Aac | CodecKind::FastStream))
         .then(|| codec_device_caps(remote).into_iter().find(|c| c.codec == kind.key()))
         .flatten();
+    let aptx_adaptive = (kind == CodecKind::AptxAdaptive)
+        .then(|| AptxAdaptiveDetails { r2: remote.aptxad_r2(), source_timed: config.aptxad_source_timed() });
     CodecDetails {
         mtu: raw + kind.media_header_len() as u32,
         rtp: kind.uses_rtp(),
@@ -437,6 +454,7 @@ pub fn codec_details(
         sbc,
         aac,
         device,
+        aptx_adaptive,
     }
 }
 
@@ -1358,7 +1376,24 @@ fn connect_error(f: Option<ConnectFailure>) -> Msg {
     })
 }
 
-fn peer_params(remote: &RemoteCaps, kind: CodecKind, channels: u32, req: &StreamRequest) -> PeerParams {
+/// How long a source-timed stream waits for its piconet clock reading
+const PICONET_CLOCK_WAIT: Duration = Duration::from_millis(1500);
+
+/// The A2DP link's piconet clock reading. Read Clock goes out when the
+/// sink's capabilities arrive (bt-host); on a busy controller its answer can
+/// come after AVDTP OPEN, so this waits up to [`PICONET_CLOCK_WAIT`].
+fn piconet_clock(host: &BtHost) -> Option<(u32, Instant)> {
+    let deadline = Instant::now() + PICONET_CLOCK_WAIT;
+    loop {
+        let reading = host.stats().link().piconet_clock;
+        if reading.is_some() || Instant::now() >= deadline {
+            return reading;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn peer_params(host: &BtHost, remote: &RemoteCaps, kind: CodecKind, channels: u32, req: &StreamRequest) -> PeerParams {
     let (opus_frame_ms, opus_channels, opus_max_bitrate) = remote.opus_params(kind, channels);
     // The SET_CONFIGURATION took the same (configuration_with)
     let sbc = match kind {
@@ -1408,6 +1443,9 @@ fn peer_params(remote: &RemoteCaps, kind: CodecKind, channels: u32, req: &Stream
         aac_max_bitrate = 0;
         opus_max_bitrate = 0;
     }
+    // As the SET_CONFIGURATION asked for it (configuration_with)
+    let aptxad_source_timed = kind == CodecKind::AptxAdaptive && asks(req, kind, remote).aptxad_source_timed;
+    let aptxad_link_clock = if aptxad_source_timed { piconet_clock(host) } else { None };
     PeerParams {
         lhdcv5_bitrate_limits,
         sbc_min_bitpool: remote.sbc_min_bitpool(),
@@ -1423,6 +1461,8 @@ fn peer_params(remote: &RemoteCaps, kind: CodecKind, channels: u32, req: &Stream
         opus_channels,
         opus_max_bitrate,
         aac_max_bitrate,
+        aptxad_source_timed,
+        aptxad_link_clock,
         aptxad_r2: kind == CodecKind::AptxAdaptive && remote.aptxad_r2(),
         // As the SET_CONFIGURATION asked for it (configuration_with)
         lhdcv5_low_latency: kind == CodecKind::LhdcV5 && remote.lhdcv5_low_latency(asks(req, kind, remote)),
@@ -1462,6 +1502,15 @@ fn sbc_xq_fallback(kind: CodecKind, failure: &ConfigFailure, requested: Option<C
     kind == CodecKind::SbcXq
         && matches!(failure, ConfigFailure::Host(ConfigureError::Refused | ConfigureError::NoAnswer))
         && (requested.is_none() || fallback)
+}
+
+/// aptX Adaptive configured source-timed and refused: the Bose QC Ultra
+/// refuses it now and then (AVDTP error 0x81) and takes the same
+/// configuration on the next connection; worth one more connection
+fn source_timed_retry(kind: CodecKind, failure: &ConfigFailure, asks: caps::Asks) -> bool {
+    kind == CodecKind::AptxAdaptive
+        && matches!(failure, ConfigFailure::Host(ConfigureError::Refused))
+        && asks.aptxad_source_timed
 }
 
 /// `remote` as the profile asks for it: `forced` usable, the codec chosen
@@ -1516,6 +1565,8 @@ fn asks(req: &StreamRequest, kind: CodecKind, remote: &RemoteCaps) -> caps::Asks
         vbr: req.abr && req.codec == Some(CodecKind::Aac) && kind == CodecKind::Aac && remote.aac_vbr(),
         // Issue #543: LHDC V5's card setting (P9[6] where the sink lists it)
         lhdcv5_low_latency: req.lhdcv5_low_latency && kind == CodecKind::LhdcV5,
+        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra)
+        aptxad_source_timed: req.aptxad_source_timed && kind == CodecKind::AptxAdaptive,
     }
 }
 
@@ -2108,6 +2159,28 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             tracing::debug!("configure: SBC after SBC XQ failed: {failure:?}");
         }
     }
+    if let Err(failure) = &configured
+        && !stopped()
+        && source_timed_retry(kind, failure, asks)
+    {
+        // As above, the refusal ends BTstack's A2DP setup of this
+        // connection: connect again for the same configuration
+        tracing::warn!("aptX Adaptive: the device refused the source-timed configuration, connecting again");
+        host.disconnect();
+        inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
+        let caps = match connect(&host) {
+            Ok(caps) => caps,
+            Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
+            Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+        };
+        listed_remote = as_asked(caps.clone(), forced, None);
+        remote = as_asked(caps, forced, unlisted);
+        configured =
+            configure_stream(&host, &remote, kind, format.sample_rate, channels, bits, asks, req.sbc_params(kind));
+        if let Err(failure) = &configured {
+            tracing::debug!("configure: aptX Adaptive after the refusal failed: {failure:?}");
+        }
+    }
     let (mut config, mtu) = match configured {
         Ok(c) => {
             tracing::debug!("configure: {:?} in {} ms, media payload {}", c.0, t.elapsed().as_millis(), c.1);
@@ -2172,7 +2245,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             && (matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive)
                 || (kind == CodecKind::Aac && vbr))
             || sbc_abr(&req, kind),
-        peer: peer_params(&remote, kind, channels, &req),
+        peer: peer_params(&host, &remote, kind, channels, &req),
     };
     // What the encoder goes by: `req` with the bitpools chosen during the stream
     let mut encoder_req = req.clone();
@@ -2417,10 +2490,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         {
             // Taken by the encoder A2DP resumes with
             encoder_req.set_bitpools(b);
-            encoder_config.peer = peer_params(&remote, kind, channels, &encoder_req);
+            encoder_config.peer = peer_params(&host, &remote, kind, channels, &encoder_req);
         } else if let Some(b) = inner.take_bitpool_change() {
             encoder_req.set_bitpools(b);
-            encoder_config.peer = peer_params(&remote, kind, channels, &encoder_req);
+            encoder_config.peer = peer_params(&host, &remote, kind, channels, &encoder_req);
             let sink = pipeline.take().and_then(Pipeline::stop);
             let Some(sink) = sink else {
                 inner.notify(StreamState::Error, Msg::new("error.encode_thread"));
@@ -2792,12 +2865,16 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         r.remote = as_asked(r.remote, forced, unlisted);
         // The encoder follows the new stream: its MTU and the device's
         // settings (e.g. its SBC bitpool range) may have changed
-        let new_config =
-            EncoderConfig { mtu: r.mtu, peer: peer_params(&r.remote, kind, channels, &encoder_req), ..encoder_config };
+        let new_config = EncoderConfig {
+            mtu: r.mtu,
+            peer: peer_params(&host, &r.remote, kind, channels, &encoder_req),
+            ..encoder_config
+        };
         if r.mtu != encoder_config.mtu {
             tracing::info!("reconnect: media payload size {} -> {}", encoder_config.mtu, r.mtu);
         }
-        let changed = new_config != encoder_config;
+        // A resumed ST0 stream needs a fresh time-to-play after the gap.
+        let changed = new_config != encoder_config || new_config.peer.aptxad_source_timed;
         tracing::debug!(
             "reconnect: encoder config changed {changed}, pipeline {}",
             if pipeline.is_some() && !changed { "reset" } else { "started anew" }
@@ -3111,6 +3188,20 @@ mod tests {
         assert!(!sbc_xq_fallback(xq, &ConfigFailure::Build(ConfigError::NotOffered(xq)), None, false));
         // Other codecs are not retried
         assert!(!sbc_xq_fallback(CodecKind::Ldac, &refused, None, true));
+    }
+
+    #[test]
+    fn a_refused_source_timed_aptx_adaptive_connects_again() {
+        let refused = ConfigFailure::Host(ConfigureError::Refused);
+        let ad = CodecKind::AptxAdaptive;
+        let source = caps::Asks { aptxad_source_timed: true, ..caps::Asks::default() };
+        assert!(source_timed_retry(ad, &refused, source));
+        // No answer, or no configuration: no retry
+        assert!(!source_timed_retry(ad, &ConfigFailure::Host(ConfigureError::NoAnswer), source));
+        assert!(!source_timed_retry(ad, &ConfigFailure::Build(ConfigError::NotOffered(ad)), source));
+        // Host-timed, or another codec: an error, as before
+        assert!(!source_timed_retry(ad, &refused, caps::Asks::default()));
+        assert!(!source_timed_retry(CodecKind::Aac, &refused, source));
     }
 
     #[test]

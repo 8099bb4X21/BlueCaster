@@ -19,7 +19,11 @@ export type Method = { "method": "state.snapshot" } | { "method": "stream.start"
 /**
  * LHDC V5 low latency, as a profile's (issue #543)
  */
-lhdcv5_low_latency?: boolean | null, codec_fallback?: boolean | null, } } | { "method": "stream.start_broadcast", "params": { name: string, code?: string | null, quality: string, 
+lhdcv5_low_latency?: boolean | null, 
+/**
+ * aptX Adaptive source-timed, as a profile's
+ */
+aptxad_source_timed?: boolean | null, codec_fallback?: boolean | null, } } | { "method": "stream.start_broadcast", "params": { name: string, code?: string | null, quality: string, 
 /**
  * A matrix layout's rear (RL RR): "hq" or "sq"; None: `quality`
  */

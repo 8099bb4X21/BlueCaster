@@ -2,10 +2,12 @@
 //! text: what an A2DP stream's codec runs with, next to what the device
 //! offered (the SBC bitpool range, channel modes, AAC object types ...; for
 //! the other codecs the rates, bit depths and peak bit rate their endpoint
-//! lists, issue #86), and how the codec frames fill a packet. The window
-//! draws these; the numbers behind them are [`crate::codecdetails`].
+//! lists, issue #86), and how the codec frames fill a packet. aptX Adaptive
+//! also shows its version and how its packets are timed (source-timed for
+//! the Bose QC Ultra). The window draws these; the numbers behind them are
+//! [`crate::codecdetails`].
 
-use ipc::{AacDetails, CodecDetails, CodecDeviceCaps, SbcDetails, StreamInfo};
+use ipc::{AacDetails, AptxAdaptiveDetails, CodecDetails, CodecDeviceCaps, SbcDetails, StreamInfo};
 
 use crate::codecdetails::{
     AAC_CHANNELS, BitpoolBar, ChipState, SBC_ALLOCATIONS, SBC_BLOCKS, SBC_MODES, SBC_RATES, SBC_SUBBANDS, bitpool_bar,
@@ -226,6 +228,17 @@ fn device_rows(device: &CodecDeviceCaps, info: &StreamInfo) -> Vec<CdRow> {
     rows
 }
 
+/// aptX Adaptive: R1 or R2, and who times the packets
+fn aptx_adaptive_rows(a: AptxAdaptiveDetails) -> Vec<CdRow> {
+    vec![
+        CdRow::value(t("ui.diag.cd_aptxad_version"), if a.r2 { "R2" } else { "R1" }.to_owned()),
+        CdRow::value(
+            t("ui.diag.cd_aptxad_timing"),
+            if a.source_timed { t("ui.diag.cd_aptxad_source") } else { t("ui.diag.cd_aptxad_host") },
+        ),
+    ]
+}
+
 fn headers_text(d: &CodecDetails) -> String {
     match (d.rtp, d.media_header > 0) {
         (true, true) => t!("ui.diag.cd_headers_rtp", d.media_header),
@@ -267,8 +280,14 @@ pub fn codec_details_view(info: &StreamInfo, d: &CodecDetails) -> CodecDetailsVi
     if let Some(a) = &d.aac {
         sections.push(CdSection { title: "AAC".to_owned(), rows: aac_rows(a, info), hints: Vec::new() });
     }
-    if let Some(dev) = &d.device {
-        sections.push(CdSection { title: info.codec.clone(), rows: device_rows(dev, info), hints: Vec::new() });
+    // aptX Adaptive's version and timing first, then what its endpoint lists
+    if d.device.is_some() || d.aptx_adaptive.is_some() {
+        let mut rows = d.aptx_adaptive.map(aptx_adaptive_rows).unwrap_or_default();
+        if let Some(dev) = &d.device {
+            rows.extend(device_rows(dev, info));
+        }
+        let hints = if d.aptx_adaptive.is_some() { vec![t("ui.diag.cd_aptxad_help")] } else { Vec::new() };
+        sections.push(CdSection { title: info.codec.clone(), rows, hints });
     }
     // Without the device's capabilities the chips show only what is used
     let no_device =
@@ -321,6 +340,7 @@ mod tests {
             }),
             aac: None,
             device: None,
+            aptx_adaptive: None,
         }
     }
 
@@ -429,6 +449,55 @@ mod tests {
     }
 
     #[test]
+    fn shows_aptx_adaptives_version_and_whether_its_packets_are_source_timed() {
+        let aptx = |source_timed: bool| CodecDetails {
+            frame_bytes: None,
+            frames_per_packet: None,
+            sbc: None,
+            device: Some(CodecDeviceCaps {
+                codec: "aptxad".into(),
+                sample_rates: vec![48000],
+                bit_depths: vec![24],
+                max_bitrate: 0,
+                lhdcv5_low_latency: false,
+            }),
+            aptx_adaptive: Some(AptxAdaptiveDetails { r2: true, source_timed }),
+            ..sbc()
+        };
+        let d = aptx(true);
+        let mut i = info(&d);
+        i.codec = "aptX Adaptive".into();
+        i.sample_rate = 48000;
+        i.bits = 24;
+        let bose = codec_details_view(&i, &d);
+        // One section, the codec's: its version and timing before what it lists
+        assert_eq!(bose.sections.len(), 1);
+        assert_eq!(bose.sections[0].title, "aptX Adaptive");
+        let labels: Vec<&str> = bose.sections[0].rows.iter().map(CdRow::label).collect();
+        assert_eq!(labels[..3], ["Version", "Timing", "Sample rate"]);
+        assert_eq!(text(value(&bose, "Version")), "R2");
+        assert_eq!(text(value(&bose, "Timing")), "Source-timed (piconet clock)");
+        assert!(bose.sections[0].hints.iter().any(|h| h.starts_with("Source-timed: packets carry")));
+        let d = aptx(false);
+        let other = codec_details_view(&i, &d);
+        assert_eq!(text(value(&other, "Timing")), "Host-timed");
+        // Without what the endpoint lists the section still shows
+        let d = CodecDetails {
+            device: None,
+            aptx_adaptive: Some(AptxAdaptiveDetails { r2: false, source_timed: false }),
+            ..aptx(false)
+        };
+        let r1 = codec_details_view(&i, &d);
+        assert_eq!(r1.sections.len(), 1);
+        assert_eq!(text(value(&r1, "Version")), "R1");
+        // Other codecs show neither
+        let d = sbc();
+        assert!(
+            !codec_details_view(&info(&d), &d).sections.iter().any(|s| s.rows.iter().any(|r| r.label() == "Timing"))
+        );
+    }
+
+    #[test]
     fn shows_aacs_object_type_peak_bit_rate_and_vbr() {
         let d = CodecDetails {
             mtu: 894,
@@ -450,6 +519,7 @@ mod tests {
                 }),
             }),
             device: None,
+            aptx_adaptive: None,
         };
         let mut i = info(&d);
         i.codec = "AAC".into();

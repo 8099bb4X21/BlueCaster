@@ -408,6 +408,20 @@ pub struct CodecDetails {
     /// Any other codec: what the device's endpoint of it lists (issue #86)
     #[serde(default)]
     pub device: Option<CodecDeviceCaps>,
+    /// aptX Adaptive: its version and how its packets are timed
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub aptx_adaptive: Option<AptxAdaptiveDetails>,
+}
+
+/// aptX Adaptive beyond the summary (CodecDetails::aptx_adaptive)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AptxAdaptiveDetails {
+    /// The sink is R2 (capability extension), else R1
+    pub r2: bool,
+    /// Source-timed: each packet carries its time to play on the piconet
+    /// clock (the Bose QC Ultra); else host-timed, the sink paces itself
+    pub source_timed: bool,
 }
 
 /// SBC, SBC XQ and FastStream frames
@@ -970,6 +984,10 @@ pub struct Profile {
     /// LHDC V5: low latency asked for (issue #543)
     #[serde(default)]
     pub lhdcv5_low_latency: bool,
+    /// aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
+    /// host-timed stream)
+    #[serde(default)]
+    pub aptxad_source_timed: bool,
     pub codec_fallback: bool,
     /// The codec was chosen on its card while the device did not offer it:
     /// asked for anyway, no fallback (issue #86)
@@ -1201,6 +1219,10 @@ pub struct CodecValues {
     /// LHDC V5: low latency asked for (issue #543)
     #[serde(default)]
     pub lhdcv5_low_latency: bool,
+    /// aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
+    /// host-timed stream)
+    #[serde(default)]
+    pub aptxad_source_timed: bool,
     pub sbc_bitpool: u8,
     pub sbcxq_bitpool: u8,
     pub sbc_min_bitpool: u8,
@@ -1220,6 +1242,7 @@ impl Default for CodecValues {
             bit_depth: 0,
             abr: false,
             lhdcv5_low_latency: false,
+            aptxad_source_timed: false,
             sbc_bitpool: 0,
             sbcxq_bitpool: 0,
             sbc_min_bitpool: 0,
@@ -2274,6 +2297,10 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         lhdcv5_low_latency: Option<bool>,
+        /// aptX Adaptive source-timed, as a profile's
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        aptxad_source_timed: Option<bool>,
         #[ts(optional = nullable)]
         #[serde(default)]
         codec_fallback: Option<bool>,

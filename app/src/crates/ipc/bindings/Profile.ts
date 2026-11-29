@@ -18,7 +18,12 @@ quality: string, abr: boolean,
 /**
  * LHDC V5: low latency asked for (issue #543)
  */
-lhdcv5_low_latency: boolean, codec_fallback: boolean, 
+lhdcv5_low_latency: boolean, 
+/**
+ * aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
+ * host-timed stream)
+ */
+aptxad_source_timed: boolean, codec_fallback: boolean, 
 /**
  * The codec was chosen on its card while the device did not offer it:
  * asked for anyway, no fallback (issue #86)

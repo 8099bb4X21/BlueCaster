@@ -605,6 +605,18 @@ impl Render for CodecSettings {
                     cx,
                 ))
             })
+            // Both aptX Adaptive cards: LL's is aptX Adaptive too
+            .when_some(view.source_timed, |d, on| {
+                d.child(super::toggle(
+                    "codec-source-timed",
+                    t("connection.aptxad_source_timed"),
+                    hint_of("tooltip.aptxad_source_timed"),
+                    on,
+                    false,
+                    cx.listener(|this, v: &bool, _, cx| this.change(Change::AptxadSourceTimed(*v), cx)),
+                    cx,
+                ))
+            })
             .when_some(view.bitpool.clone(), |d, bp| d.child(self.bitpool_field(&bp, cx)))
             .when(!view.frame.is_empty(), |d| {
                 let p = cx.palette();

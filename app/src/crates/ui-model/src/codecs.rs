@@ -273,6 +273,8 @@ pub struct CodecChoice {
     pub sbc_channel_mode: String,
     pub unlisted_options: bool,
     pub lhdcv5_low_latency: bool,
+    /// Both aptX Adaptive cards (LL's is aptX Adaptive too)
+    pub aptxad_source_timed: bool,
 }
 
 /// Something with the codec settings ([`CodecChoice`]'s fields), so the
@@ -309,6 +311,7 @@ impl From<&Profile> for CodecChoice {
             sbc_channel_mode: p.sbc_channel_mode.clone(),
             unlisted_options: p.unlisted_options,
             lhdcv5_low_latency: p.lhdcv5_low_latency,
+            aptxad_source_timed: p.aptxad_source_timed,
         }
     }
 }
@@ -333,6 +336,7 @@ impl CodecFields for Profile {
         self.sbc_channel_mode = c.sbc_channel_mode;
         self.unlisted_options = c.unlisted_options;
         self.lhdcv5_low_latency = c.lhdcv5_low_latency;
+        self.aptxad_source_timed = c.aptxad_source_timed;
     }
 }
 
@@ -892,6 +896,8 @@ pub fn fit_to_codec<T: CodecFields>(p: &T) -> T {
         c.sbc_channel_mode.clear();
     }
     c.lhdcv5_low_latency = c.codec == "lhdcv5" && c.lhdcv5_low_latency;
+    // Both aptX Adaptive cards (LL's is aptX Adaptive too)
+    c.aptxad_source_timed = codec_key(&c.codec) == "aptxad" && c.aptxad_source_timed;
     let mut out = p.clone();
     out.set_codec_choice(c);
     out
@@ -938,6 +944,16 @@ mod tests {
     }
 
     // ---- profiles ----
+
+    #[test]
+    fn keeps_aptx_adaptive_source_timing_to_aptx_adaptive() {
+        let p = Profile { codec: "aptxad".into(), aptxad_source_timed: true, ..sample_profile() };
+        assert!(fit_to_codec(&p).aptxad_source_timed);
+        // aptX Adaptive LL's card is aptX Adaptive too
+        assert!(fit_to_codec(&Profile { codec: "aptxadll".into(), ..p.clone() }).aptxad_source_timed);
+        assert!(carry_to_codec(&p, "aptxadll").aptxad_source_timed);
+        assert!(!fit_to_codec(&Profile { codec: "aac".into(), ..p }).aptxad_source_timed);
+    }
 
     // Issue #543: LHDC V5's low latency is its own and is asked for only
     // from a device that lists it (or one whose caps are not known yet)
