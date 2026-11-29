@@ -64,25 +64,79 @@ BlueCaster は、お使いの Bluetooth アダプターを Hi-Fi オーディオ
 ✅ 対応 · 🧪 実験的 · ❌ 非対応。どの列も送信側（PC → ヘッドホン）の対応状況です。「標準」は、BlueCaster を使わない OS 自身の Bluetooth オーディオを指します。Ubuntu の列は、Ubuntu 26.04 の PipeWire（`libspa-0.2-bluetooth`）が対応するコーデックです。
 
 {: .warning }
-**aptX HD・aptX Low Latency** は Android / PipeWire の実装に準拠しており、エンコード→デコードの往復テストには合格していますが、実機のヘッドホンではまだ検証していません。表のレイテンシーは一般的な目安で、BlueCaster で測定した値ではありません。
-
-{: .warning }
-**LHDC V5 について。** BlueCaster は、Google が Android 17（AOSP、Apache-2.0）に追加した LHDC V5 エンコーダーの C 移植版を使っています。移植版の出力は AOSP の Rust 版エンコーダーとビット単位で一致し、A2DP のシグナリングは Android の `a2dp_vendor_lhdcv5` に準拠しています。実機の LHDC V5 ヘッドホンでは、v1.1.1-beta.1 で 1000 kbps / 192 kHz での動作がユーザーにより確認されています（[#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)）。v2 も同じエンコーダーを使います。対応するのはロッシーの LHDC V5 だけです。LHDC V2/V3（従来のヘッドホン）とロスレスの「LHDC-RAW」モードには、オープンソースのエンコーダーがありません。自動選択では LHDC V5 が最上位で、LDAC より優先されます。
-
-{: .warning }
-**Opus** は Android の A2DP Opus ベンダーコーデック（Android 13 以降、ベンダー ID 0x000000E0 Google）です。48 kHz、20 ms フレーム、ステレオ 256 kbps（Android が要求する値。標準 192 kbps、モバイル 128 kbps）で、libopus 1.6.1 でエンコードします。仮想シンクとのエンドツーエンドテストには合格していますが、実際の Opus 対応ヘッドホンでは未確認です。自動選択での優先度は aptX Adaptive の次、aptX HD の前です。
-
-{: .warning }
-**Opus 05** は PipeWire 独自の A2DP Opus ベンダーコーデック（ベンダー ID 0x000005F1、コーデック ID 0x1005、PipeWire の `opus_05`）です。実装しているのは PipeWire だけなので、受信側は A2DP シンクとして動作する PipeWire の PC に限られます。BlueCaster が送るのはステレオの音楽だけです（5.1 / 7.1 や戻りの音声はなし）。48 kHz、10 ms フレーム（シンクが 20 ms にしか対応しない場合は 20 ms）で、エンコーダーとビットレートは Opus と同じです。ビットレートはシンクの上限までに抑えます。自動選択では選ばれないので、**コーデック** 画面か `-c opus05` で選んでください。PipeWire と同じ能力を持つ仮想シンクとのエンドツーエンドテストには合格していますが、実際の PipeWire ではまだ試していません。A2DP シンクとしての PipeWire は、Opus 05 を 0.3.57 から、Android の Opus（`opus_g`）を 1.2.0 からデコードできます。Ubuntu 24.04 LTS の PipeWire 1.0.5 は Opus 05 のみ、Ubuntu 25.10（1.4.7）と 26.04 LTS（1.6.2）は両方に対応しています。どちらのコーデックも、BlueCaster ではまだ確認していません。
-
-{: .warning }
-**SBC XQ** は Sony WH-1000XM4 で確認済みです（デュアルチャネル、48 kHz で bitpool 43、552 kbps）。この設定を拒否するシンクには、BlueCaster が通常の SBC で接続し直します。**FastStream** は仮想シンクとのエンドツーエンドテストには合格していますが、実際の FastStream 対応ヘッドホンではまだ試していません。送れるのは音楽だけで、自動選択では選ばれません。
+**aptX HD・aptX Low Latency・Opus・Opus 05・FastStream** は、実際のヘッドホンや受信機ではまだ検証していません。表のレイテンシーは一般的な目安で、BlueCaster で測定した値ではありません。
 
 {: .note }
-**クラシック aptX だけが必要なら**、Windows 10 標準の Bluetooth スタックがクラシック aptX に対応しているので（aptX HD・aptX LL・aptX Adaptive は非対応）、BlueCaster は不要です。BlueCaster が主に役立つのは、LHDC V5・LDAC・aptX Adaptive・aptX HD・aptX Low Latency です。
+**クラシック aptX だけが必要なら**、BlueCaster は不要です。Windows 10 標準の Bluetooth スタックがクラシック aptX に対応しています（aptX HD・aptX LL・aptX Adaptive は非対応）。BlueCaster が主に役立つのは、LHDC V5・LDAC・aptX Adaptive・aptX HD・aptX Low Latency です。
 
-{: .note }
-**aptX Adaptive について。** [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) の、MIT ライセンスで純 Rust 製のエンコーダーを使っています。エンコーダーのテーブルは、作者が Qualcomm の製品に含まれるバイナリと無線のキャプチャから再構成したものです。48 kHz ステレオ（44.1 kHz を指定しても 48 kHz で取り込みます）、24 bit で、高音質 427 kbps か低遅延 265 kbps（R2 のシンクでは 270 kbps）です。高音質では ABR が使えます。96 kHz（高音質、646 kbps）は、コーデックの設定で 96 kHz を選び、ヘッドホンが 96 kHz を通知する R2 のシンクである場合に使います。低遅延では使わず、自動では 48 kHz で送ります。自動選択では LHDC V5、LDAC の次に選ばれます。**コーデック** 画面か `-c aptxad` で選ぶこともできます。2.0.2-beta.6 で、EarFun Air Pro 4+ での 48 kHz の動作がユーザーにより確認されました（クラシック aptX と同程度に安定）。その後、96 kHz も実際のヘッドホンで確認されています（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。上流のプロジェクトは、Linux で Bose QuietComfort Ultra（第 1 世代）と B&W Px7 S2e での動作を報告しています。詳しくは [aptX ファミリーと aptX Adaptive](usage#aptx-compatibility)を参照してください。
+### コーデックについての補足
+
+#### aptX HD と aptX Low Latency
+
+- どちらも Android / PipeWire の実装に準拠しています。
+- どちらもエンコード→デコードの往復テストに合格しています。
+- どちらも、実際のヘッドホンではまだ検証していません。
+
+#### LHDC V5
+
+- 実際の LHDC V5 ヘッドホンで、v1.1.1-beta.1 での 1000 kbps / 192 kHz の動作がユーザーにより確認されています（[#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)）。v2 も同じエンコーダーを使います。
+- 対応するのはロッシーの LHDC V5 だけです。LHDC V2/V3（従来のヘッドホン）とロスレスの「LHDC-RAW」モードには、オープンソースのエンコーダーがありません。
+- 自動選択では LHDC V5 が最上位で、LDAC より優先されます。
+
+<details markdown="1">
+<summary>LHDC V5 エンコーダー</summary>
+
+BlueCaster は、Google が Android 17（AOSP、Apache-2.0）に追加した LHDC V5 エンコーダーの C 移植版を使っています。移植版の出力は AOSP の Rust 版エンコーダーとビット単位で一致し、A2DP のシグナリングは Android の `a2dp_vendor_lhdcv5` に準拠しています。
+
+</details>
+
+#### aptX Adaptive
+
+- 48 kHz ステレオ、24 bit です。44.1 kHz を指定しても 48 kHz で取り込みます。
+- 高音質は 427 kbps で、ABR が使えます。低遅延は 265 kbps（R2 のシンクでは 270 kbps）です。
+- コーデックの設定で 96 kHz を選び、ヘッドホンが 96 kHz を通知する R2 のシンクであれば、96 kHz（高音質、646 kbps）で送ります。低遅延では 96 kHz を使わず、自動では 48 kHz で送ります。
+- 自動選択では LHDC V5、LDAC の次に選ばれます。**コーデック** 画面か `-c aptxad` で選ぶこともできます。
+- 2.0.2-beta.6 で、EarFun Air Pro 4+ での 48 kHz の動作がユーザーにより確認されました（クラシック aptX と同程度に安定）。その後、96 kHz も実際のヘッドホンで確認されています（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。
+- 上流のプロジェクトは、Linux で Bose QuietComfort Ultra（第 1 世代）と B&W Px7 S2e での動作を報告しています。
+- [aptX ファミリーと aptX Adaptive](usage#aptx-compatibility)も参照してください。
+
+<details markdown="1">
+<summary>aptX Adaptive エンコーダー</summary>
+
+BlueCaster は、[AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) の、MIT ライセンスで純 Rust 製のエンコーダーで aptX Adaptive をエンコードします。エンコーダーのテーブルは、作者が Qualcomm の製品に含まれるバイナリと無線のキャプチャから再構成したものです。
+
+</details>
+
+#### Opus
+
+- Android の A2DP Opus ベンダーコーデックです（Android 13 以降、ベンダー ID 0x000000E0 Google）。
+- 48 kHz、20 ms フレームで、libopus 1.6.1 でエンコードします。
+- Android が要求するとおり、ステレオ 256 kbps です（標準 192 kbps、モバイル 128 kbps）。
+- 仮想シンクとのエンドツーエンドテストには合格していますが、実際の Opus 対応ヘッドホンではまだ検証していません。
+- 自動選択での優先度は aptX Adaptive の次、aptX HD の前です。
+
+#### Opus 05
+
+Opus 05 は、PipeWire 独自の A2DP Opus ベンダーコーデックです（ベンダー ID 0x000005F1、コーデック ID 0x1005、PipeWire の `opus_05`）。実装しているのは PipeWire だけなので、受信側は A2DP シンクとして動作する PipeWire の PC に限られます。
+
+- BlueCaster が送るのはステレオの音楽だけです（5.1 / 7.1 や戻りの音声はなし）。
+- 48 kHz、10 ms フレームです（シンクが 20 ms にしか対応しない場合は 20 ms）。
+- エンコーダーとビットレートは Opus と同じで、シンクの上限までに抑えます。
+- 自動選択では選ばれません。**コーデック** 画面か `-c opus05` で選んでください。
+- PipeWire と同じ能力を持つ仮想シンクとのエンドツーエンドテストには合格していますが、実際の PipeWire の受信機ではまだ試していません。
+
+| Ubuntu | PipeWire | デコードできるもの |
+|:--|:--|:--|
+| 24.04 LTS | 1.0.5 | Opus 05 のみ |
+| 25.10 | 1.4.7 | Opus 05 と Android の Opus |
+| 26.04 LTS | 1.6.2 | Opus 05 と Android の Opus |
+
+A2DP シンクとしての PipeWire は、Opus 05 を 0.3.57 から、Android の Opus（`opus_g`）を 1.2.0 からデコードできます。どちらのコーデックも、BlueCaster ではまだ確認していません。
+
+#### SBC XQ と FastStream
+
+- **SBC XQ** は Sony WH-1000XM4 で確認済みです（デュアルチャネル、48 kHz で bitpool 43、552 kbps）。この設定を拒否するシンクには、BlueCaster が通常の SBC で接続し直します。
+- **FastStream** は仮想シンクとのエンドツーエンドテストには合格していますが、実際の FastStream 対応ヘッドホンではまだ試していません。送れるのは音楽だけで、自動選択では選ばれません。
 
 ## 対応プラットフォーム {#platform-support}
 
@@ -95,7 +149,9 @@ BlueCaster は、お使いの Bluetooth アダプターを Hi-Fi オーディオ
 | 仮想アダプター `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [測定用受信機](usage#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-BlueCaster 本体は Windows 専用（Windows 10 または Windows 11）で、x64 版と ARM64 版があります。Linux 側のツールには Python 3.11 以降が必要です（Ubuntu 26.04 で確認済み）。`setup.sh` は Ubuntu / Debian 向けです。ほかのディストリビューションでは、パッケージを手動でインストールしてください。
+- BlueCaster 本体は Windows 専用（Windows 10 または Windows 11）で、x64 版と ARM64 版があります。
+- Linux 側のツールには Python 3.11 以降が必要です（Ubuntu 26.04 で確認済み）。
+- `setup.sh` は Ubuntu / Debian 向けです。ほかのディストリビューションでは、パッケージを手動でインストールしてください。
 
 ## 検証済みの機器 {#verified-hardware}
 
@@ -119,9 +175,11 @@ BlueCaster は WASAPI で音声をキャプチャします。キャプチャの�
 | **仮想デバイス** | 選んだ仮想オーディオデバイス（VB-CABLE、VoiceMeeter など）からキャプチャ | 特定のアプリだけを Bluetooth に送り、ほかの音声はスピーカーから出す |
 | **アプリ** | 1 つのアプリが再生する音だけを、そのアプリ自身の処理の後でキャプチャ（Windows 11 / Windows 10 2004 以降） | 1 つのアプリだけを送る。またはシステム全体のエフェクトアプリ（イコライザー、音質補正など）の出力を送る |
 
-**仮想デバイス**モードでは、選んだ仮想デバイスを Windows の既定の再生デバイスにすることもでき（**接続中は Windows の既定の出力にする**）、そのループバック出力をキャプチャします。仮想デバイスに出力するアプリの音声は、すべて Bluetooth で配信されます。配信を止めると、既定のデバイスは元に戻ります。
+- **仮想デバイス**: 選んだ仮想デバイスを Windows の既定の再生デバイスにすることができます（**接続中は Windows の既定の出力にする**）。BlueCaster はそのデバイスのループバック出力をキャプチャするので、仮想デバイスに出力するアプリの音声はすべて Bluetooth で配信されます。配信を止めると、既定のデバイスは元に戻ります。
+- **既定のデバイス**: 既定の再生デバイスの音声はそのまま残ります。音は Bluetooth とそのデバイスの両方から出ます。
+- 選んだ仮想デバイスを開けないときは、BlueCaster が代わりにシステムの音声を送り、そのことを知らせます。
 
-**既定のデバイス**では、既定の再生デバイスの音声はそのまま残るので、音は Bluetooth とそのデバイスの両方から出ます。選んだ仮想デバイスを開けないときは、BlueCaster が代わりにシステムの音声を送り、そのことを知らせます。詳しくは[キャプチャモード](usage#capture-modes)を参照してください。
+詳しくは[キャプチャモード](usage#capture-modes)を参照してください。
 
 ## 動作の仕組み
 
@@ -143,7 +201,11 @@ flowchart TD
     usb -.-> hp["ヘッドホン"]
 ```
 
-BlueCaster は Windows の Bluetooth スタックをまったく使いません。WinUSB を通して USB Bluetooth アダプターと直接通信し、[BTstack](https://github.com/bluekitchen/btstack) で Bluetooth プロトコルスタック全体をユーザーモードで動かします。音声を送るのは小さな常駐プログラム（`bluecaster-core.exe`、トレイのアイコン付き）です。ウィンドウはその状態を表示するだけなので、ウィンドウを閉じても音は止まりません（[アーキテクチャ](architecture)を参照）。
+BlueCaster は Windows の Bluetooth スタックをまったく使いません。
+
+- BlueCaster は WinUSB を通して USB Bluetooth アダプターと直接通信します。
+- [BTstack](https://github.com/bluekitchen/btstack) が、Bluetooth プロトコルスタック全体をユーザーモードで実装しています。
+- 音声を送るのは小さな常駐プログラム（`bluecaster-core.exe`、トレイのアイコン付き）です。ウィンドウはその状態を表示するだけなので、ウィンドウを閉じても音は止まりません（[アーキテクチャ](architecture)を参照）。
 
 ## 主な機能
 

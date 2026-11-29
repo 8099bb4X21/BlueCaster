@@ -23,7 +23,10 @@ nav_order: 3
 - **Git**（用於子模組）
 - 供 `build.ps1` / `build.bat` 使用的 **PowerShell 7**（`pwsh`，`winget install Microsoft.PowerShell`）
 - 供檢查（`tools/check_lang.py`）與 [模擬器測試](#emu) 使用的 **Python 3.11 以上**
-- 建置 ARM64 版本時：Visual Studio 元件「MSVC v143 - VS 2022 C++ ARM64 build tools」；在 x64 電腦上還需要「適用於 Windows 的 C++ Clang 編譯器」（rustls 的 `ring` 以 clang 組譯 ARM64 程式碼；`installer/build-release.ps1` 會自動找到 Visual Studio 的 clang），以及 `rustup target add aarch64-pc-windows-msvc`
+- **建置 ARM64 版本時**：
+  - Visual Studio 元件「MSVC v143 - VS 2022 C++ ARM64 build tools」
+  - 在 x64 電腦上，還需要「適用於 Windows 的 C++ Clang 編譯器」。rustls 的 `ring` 以 clang 組譯 ARM64 程式碼；`installer/build-release.ps1` 會自動找到 Visual Studio 的 clang。
+  - `rustup target add aarch64-pc-windows-msvc`
 
 ## 快速建置 {#quick-build}
 
@@ -33,9 +36,28 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-也可以在檔案總管中按兩下 `build.bat`：它會執行 `build.ps1`，並在結束時等待按鍵（`build.bat -Test` 會把參數一併傳入）。`build.ps1` 會先檢查 Rust 與子模組是否齊全，接著把三個程式建置到 `target/release/`：`bluecaster-core.exe`（常駐核心：藍牙、音訊、系統匣）、`bluecaster.exe`（視窗），以及 `bluecaster-driver.exe`（以提高的權限指派 / 還原 WinUSB 驅動程式的輔助程式）。請將這三個程式放在同一個資料夾；`bluecaster-core.exe --cli` 可以不開視窗直接串流。
+也可以在檔案總管中按兩下 `build.bat`。`build.bat` 會執行 `build.ps1`，並在結束時等待按鍵。`build.bat -Test` 會把參數一併傳入。
 
-參數：`-Debug`（dev 設定檔，輸出到 `target/debug/`）、`-Test`（同時執行「測試」中的檢查）、`-Decoder`（同時建置解碼工具）、`-Emu`（同時執行 [模擬器測試](#emu)；`-Emu -Codecs sbc,ldac` 只測試這些編解碼器）、`-Release -Arch x64|arm64`（只執行發行指令碼，請參閱「發行套件」）。
+`build.ps1` 會先檢查 Rust 與子模組是否齊全，接著把三個程式建置到 `target/release/`：
+
+| 程式 | 用途 |
+|:--------|:-----|
+| `bluecaster-core.exe` | 常駐核心：藍牙、音訊、系統匣。`bluecaster-core.exe --cli` 可以不開視窗直接串流 |
+| `bluecaster.exe` | 視窗 |
+| `bluecaster-driver.exe` | 以提高的權限指派 / 還原 WinUSB 驅動程式的輔助程式 |
+
+{: .note }
+請將這三個程式放在同一個資料夾。
+
+### 參數 {#switches}
+
+| 參數 | 效果 |
+|:-------|:-------|
+| `-Debug` | dev 設定檔，輸出到 `target/debug/` |
+| `-Test` | 同時執行 [測試](#tests) 中的檢查 |
+| `-Decoder` | 同時建置解碼工具 |
+| `-Emu` | 同時執行 [模擬器測試](#emu)；`-Emu -Codecs sbc,ldac` 只測試這些編解碼器 |
+| `-Release -Arch x64` 或 `-Release -Arch arm64` | 只執行發行指令碼，請參閱 [發行套件](#release-packages) |
 
 **不使用指令碼**（也就是 `build.ps1` 執行的命令）：
 
@@ -49,7 +71,8 @@ cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-
 git submodule update --init --recursive
 ```
 
-拉取更新了程式庫的提交後，也請再執行一次。如果 `extern/` 下的程式庫不在 `extern/versions.txt` 所列的提交上，建置會停止，錯誤訊息會說明如何仍以其他版本建置。
+- 拉取更新了程式庫的提交後，請再執行一次這個命令。
+- 如果 `extern/` 下的程式庫不在 `extern/versions.txt` 所列的提交上，建置會停止。錯誤訊息會說明如何仍以其他版本建置。
 
 ## 專案結構 {#project-structure}
 
@@ -91,9 +114,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`cargo test --workspace` 也會測試視窗：`ui-model` 包含各畫面的規則、翻譯與格式化，執行時不需要視窗。
+`cargo test --workspace` 也會測試視窗。`ui-model` 包含各畫面的規則、翻譯與格式化，執行時不需要視窗。
 
-若要在沒有核心或介面卡的情況下檢視各畫面，請將 `BLUECASTER_UI_DEMO` 設為一個 JSON 檔案的路徑，再啟動 `bluecaster.exe`。這個 JSON 檔案包含核心狀態的快照。`BLUECASTER_UI_ROUTE` 可開啟單一畫面，`BLUECASTER_UI_SIZE` 可設定視窗大小。檔案格式請參閱 `app/src/ui/src/demo.rs`。
+### 不使用核心或介面卡檢視畫面 {#screens-without-a-core-or-an-adapter}
+
+設定以下環境變數，再啟動 `bluecaster.exe`：
+
+| 變數 | 效果 |
+|:---------|:-------|
+| `BLUECASTER_UI_DEMO` | 包含核心狀態快照的 JSON 檔案路徑。檔案格式請參閱 `app/src/ui/src/demo.rs` |
+| `BLUECASTER_UI_ROUTE` | 開啟單一畫面 |
+| `BLUECASTER_UI_SIZE` | 設定視窗大小 |
 
 ## 發行套件 {#release-packages}
 
@@ -101,11 +132,24 @@ python tools/check_lang.py
 pwsh installer/build-release.ps1 -Arch x64
 ```
 
-這個指令碼會把安裝程式（`BlueCaster-<version>-win64-setup.exe`）、免安裝版 zip、符號 zip（`.pdb` 檔案，供分析當機傾印使用）與更新程式資訊清單輸出到 `target/dist`。需要 Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。應用程式內更新的簽署與其他細節，請參閱 `installer/README.md`。
+這個指令碼會把以下檔案輸出到 `target/dist`：
+
+- 安裝程式（`BlueCaster-<version>-win64-setup.exe`）
+- 免安裝版 zip
+- 符號 zip（`.pdb` 檔案，供分析當機傾印使用）
+- 更新程式資訊清單
+
+**需要** Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。
+
+應用程式內更新的簽署與其他細節，請參閱 `installer/README.md`。
 
 ## 不使用硬體進行測試 (tools/emu) {#emu}
 
-`tools/emu` 會在同一台電腦上，把每種編解碼器從 BlueCaster 串流到虛擬藍牙接收端，不需要介面卡或耳機。它只能在 Windows 上執行，需要 **Python 3.11 以上**，以及建置解碼工具用的 **CMake**（隨附於 Visual Studio）。
+`tools/emu` 會在同一台電腦上，把每種編解碼器從 BlueCaster 串流到虛擬藍牙接收端，不需要介面卡或耳機。
+
+- 只能在 Windows 上執行。
+- 需要 **Python 3.11 以上**。
+- 需要建置解碼工具用的 **CMake**（隨附於 Visual Studio）。
 
 ```bash
 python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
@@ -115,11 +159,21 @@ cargo build --release -p bluecaster-core-exe
 python tools/emu/run_test.py                        # every codec and negotiation case
 ```
 
-運作方式：
+### 運作方式 {#how-it-works}
 
-- `emu_sink.py` 會在同一處理程序內的連結上執行兩個 [Bumble](https://github.com/google/bumble) 虛擬控制器。BlueCaster 透過 H4 over TCP（`127.0.0.1`）連線到其中一個。另一個由 Bumble 的 A2DP 接收端使用，提供 SBC（支援 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05 與 aptX Adaptive，並記錄自己的 HCI 通訊。
-- `run_test.py` 會以開發用選項，對每種編解碼器執行 `bluecaster-core.exe --cli`：`--hci-tcp`（以虛擬控制器取代 WinUSB）、`--test-tone`（以左聲道 1 kHz / 右聲道 1.5 kHz 取代系統音訊）、`--duration`、`--hci-capture`。環境變數 `BLUECASTER_CONFIG_DIR` 讓 BlueCaster 改用另一個設定資料夾，因此與虛擬接收端配對時，絕不會動到您實際的連結金鑰。
-- 接著以 `bluecaster_decode` 檢查兩份 HCI 擷取（接收端那份加上 `--received`）。
+1. `emu_sink.py` 會在同一處理程序內的連結上執行兩個 [Bumble](https://github.com/google/bumble) 虛擬控制器。
+   - BlueCaster 透過 H4 over TCP（`127.0.0.1`）連線到其中一個控制器。
+   - Bumble 的 A2DP 接收端使用另一個控制器，並記錄自己的 HCI 通訊。
+   - 接收端提供 SBC（支援 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05 與 aptX Adaptive。
+2. `run_test.py` 會以開發用選項，對每種編解碼器執行 `bluecaster-core.exe --cli`：
+   - `--hci-tcp`：以虛擬控制器取代 WinUSB
+   - `--test-tone`：以左聲道 1 kHz / 右聲道 1.5 kHz 取代系統音訊
+   - `--duration`
+   - `--hci-capture`
+   - 環境變數 `BLUECASTER_CONFIG_DIR` 讓 BlueCaster 改用另一個設定資料夾，因此與虛擬接收端配對時，絕不會動到您實際的連結金鑰。
+3. 接著以 `bluecaster_decode` 檢查兩份 HCI 擷取（接收端那份加上 `--received`）。
+
+### 編解碼器通過測試的條件 {#when-a-codec-passes}
 
 符合下列所有條件時，該編解碼器即通過測試：
 
@@ -127,6 +181,8 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 - `bluecaster_decode` 在傳送端與接收端都沒有發現問題
 - 接收端收到了 BlueCaster 傳送的每個媒體封包與訊框，且實際傳送的音訊至少達到要求長度的 90%
 - 兩端解碼後的音訊完全相同，且與測試音一致（LDAC、LHDC V5 與 aptX Adaptive 除外，因為沒有開放原始碼的解碼器）
+
+### 選項 {#options}
 
 | 選項 | 說明 |
 |:-------|:------------|
@@ -143,16 +199,29 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 | `--base-port <port>` | 第一個 TCP 連接埠（預設 9101；LE Audio 案例使用 +100）；變更此值即可同時執行多個測試 |
 | `--out <dir>` | 輸出資料夾（預設 `tools/emu/out`） |
 
-每種編解碼器的 `tools/emu/out/<codec>/` 中存放擷取檔（`bluecaster.pklg`、`sink.pklg`）、記錄、`bluecaster_decode` 的報告，以及解碼後的 WAV 檔案。所有編解碼器都通過時，結束代碼為 0。
+### 結果 {#results}
+
+- 每種編解碼器的 `tools/emu/out/<codec>/` 中存放擷取檔（`bluecaster.pklg`、`sink.pklg`）、記錄、`bluecaster_decode` 的報告，以及解碼後的 WAV 檔案。
+- 所有編解碼器都通過時，結束代碼為 0。
 
 {: .note }
-虛擬連結沒有無線電：它會檢查編碼、封包化、AVDTP / L2CAP 信令，以及與另一套獨立藍牙堆疊（Bumble）的互通性，但不會檢查無線電環境、實際硬體上的時序，或實際耳機如何播放音訊。Bumble 套件只是測試工具，不屬於 BlueCaster（請參閱 THIRD_PARTY_LICENSES.md）。
+虛擬連結沒有無線電。這項測試會檢查編碼、封包化、AVDTP / L2CAP 信令，以及與另一套獨立藍牙堆疊（Bumble）的互通性。測試不會檢查無線電環境、實際硬體上的時序，或實際耳機如何播放音訊。
 
-`emu_vhci.py` 則針對 Linux 藍牙堆疊做同樣的事：在 Linux 上，它透過 `/dev/vhci` 把虛擬介面卡接到 BlueZ，測量用接收器 `tools/linux_sink` 就能像使用實際介面卡一樣使用它。如此不需要硬體即可測試接收器，也可以選擇讓媒體封包遺失或延後送達（`--drop`、`--stall`）。請參閱 `tools/linux_sink/README.md`。
+Bumble 套件只是測試工具，不屬於 BlueCaster（請參閱 THIRD_PARTY_LICENSES.md）。
+
+### Linux 接收器 (emu_vhci.py) {#linux-receiver-emu_vhcipy}
+
+`emu_vhci.py` 則針對 Linux 藍牙堆疊做同樣的事。
+
+- 在 Linux 上，`emu_vhci.py` 透過 `/dev/vhci` 把虛擬介面卡接到 BlueZ。
+- 測量用接收器 `tools/linux_sink` 接著就能像使用實際介面卡一樣使用這張虛擬介面卡。
+- 如此不需要硬體即可測試接收器，也可以選擇讓媒體封包遺失或延後送達（`--drop`、`--stall`）。
+- 請參閱 `tools/linux_sink/README.md`。
 
 ## 相依項目 {#dependencies}
 
-C 程式庫是 git 子模組；Rust crate 由 Cargo 取得（版本固定在 `Cargo.lock`；`cargo deny check` 會檢查它們的授權）。
+- C 程式庫是 git 子模組。
+- Rust crate 由 Cargo 取得。版本固定在 `Cargo.lock`，`cargo deny check` 會檢查這些 crate 的授權。
 
 | 程式庫 | 方式 | 固定版本 | 授權 |
 |:--------|:-------|:---------------|:--------|

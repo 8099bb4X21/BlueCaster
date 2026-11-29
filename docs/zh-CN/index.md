@@ -64,25 +64,79 @@ BlueCaster 能把你的蓝牙适配器变成 Hi-Fi 音频发射器，通过 **LD
 ✅ 支持 · 🧪 实验性 · ❌ 不支持。所有列均指发送端（PC → 耳机）。“内置”指不使用 BlueCaster 时操作系统自带的蓝牙音频；Ubuntu 一列列出的是 Ubuntu 26.04 中 PipeWire 支持的编解码器（`libspa-0.2-bluetooth`）。
 
 {: .warning }
-**aptX HD 和 aptX Low Latency** 参照 Android / PipeWire 的实现，并通过了编码/解码往返测试，但尚未在真实耳机上验证。表中的延迟为典型值，并非使用 BlueCaster 实测。
-
-{: .warning }
-**关于 LHDC V5。** BlueCaster 使用 Google 在 Android 17 中加入的 LHDC V5 编码器（AOSP，Apache-2.0）的 C 语言移植版。移植版的输出与 AOSP 的 Rust 编码器逐位一致，A2DP 信令则参照 Android 的 `a2dp_vendor_lhdcv5`。已有用户在 v1.1.1-beta.1 上用真实的 LHDC V5 耳机确认了 1000 kbps / 192 kHz（[#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)）；v2 使用相同的编码器。只支持有损的 LHDC V5：LHDC V2/V3（较旧的耳机）和无损的“LHDC-RAW”模式没有开源编码器。在“自动”模式下，LHDC V5 排在第一位，优先于 LDAC。
-
-{: .warning }
-**Opus** 是 Android 的 A2DP Opus 厂商编解码器（Android 13+，Vendor ID 0x000000E0 Google）：48 kHz、20 ms 帧，与 Android 的请求一样采用 256 kbps 立体声（标准 192 kbps，移动 128 kbps），由 libopus 1.6.1 编码。Opus 已通过与虚拟接收端的端到端测试，但尚未在真实的 Opus 耳机上验证。在“自动”模式下，Opus 排在 aptX Adaptive 之后、aptX HD 之前。
-
-{: .warning }
-**Opus 05** 是 PipeWire 自有的 A2DP Opus 厂商编解码器（Vendor ID 0x000005F1，编解码器 0x1005；PipeWire 的 `opus_05`），只有 PipeWire 实现了这种编解码器，因此接收端必须是运行 PipeWire 并作为 A2DP 接收端的 PC。BlueCaster 只发送立体声音乐（不支持 5.1 / 7.1，也没有回传通道）：48 kHz、10 ms 帧（接收端只支持 20 ms 时用 20 ms），编码器和比特率与 Opus 相同，但不超过接收端的上限。“自动”从不选择它；请在**编解码器**页面或用 `-c opus05` 选择。它已通过与虚拟接收端（模拟 PipeWire 的能力）的端到端测试，但尚未在真实的 PipeWire 接收端上试过。PipeWire 作为 A2DP 接收端时，自 0.3.57 起可解码 Opus 05，自 1.2.0 起可解码 Android 的 Opus（`opus_g`）。Ubuntu 24.04 LTS 自带 PipeWire 1.0.5（仅 Opus 05），Ubuntu 25.10（1.4.7）和 26.04 LTS（1.6.2）则两者都支持。这两种编解码器都尚未用 BlueCaster 实际测试。
-
-{: .warning }
-**SBC XQ** 已用 Sony WH-1000XM4 验证（双声道，48 kHz 下 bitpool 43，552 kbps）。如果接收端拒绝该配置，BlueCaster 会改用普通 SBC 重新连接。**FastStream** 已通过与虚拟接收端的端到端测试，但尚未用真实的 FastStream 耳机试过。FastStream 只传输音乐，“自动”从不选择它。
+**aptX HD、aptX Low Latency、Opus、Opus 05 和 FastStream** 尚未在真实耳机或接收端上验证。编解码器表中的延迟为典型值，并非使用 BlueCaster 实测。
 
 {: .note }
 **只需要经典 aptX？** Windows 10 的内置蓝牙堆栈已经支持经典 aptX（不含 aptX HD、aptX LL 和 aptX Adaptive），这种情况不需要 BlueCaster。BlueCaster 主要用于 LHDC V5、LDAC、aptX Adaptive、aptX HD 和 aptX Low Latency。
 
-{: .note }
-**关于 aptX Adaptive。** BlueCaster 使用 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 的纯 Rust 编码器（MIT 许可）进行编码。该项目的作者根据 Qualcomm 已出货的二进制文件和空中抓包，重建了编码器所用的表。规格为 48 kHz 立体声（请求 44.1 kHz 时以 48 kHz 捕获）、24-bit：高 427 kbps 或低延迟 265 kbps（R2 接收端为 270），“高”模式支持 ABR。如果你在该编解码器的设置中选择 96 kHz，且耳机是列出 96 kHz 的 R2 接收端，就会使用 96 kHz（高，646 kbps）；低延迟模式从不使用 96 kHz，“自动”以 48 kHz 串流。在“自动”模式下，aptX Adaptive 排在 LHDC V5 和 LDAC 之后；你也可以在**编解码器**页面或用 `-c aptxad` 选择它。有用户在 2.0.2-beta.6 上用 EarFun Air Pro 4+ 确认 48 kHz 可用（与经典 aptX 一样稳定），之后又在真实耳机上确认了 96 kHz（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。据上游项目报告，它在 Linux 上可用于 Bose QuietComfort Ultra（第 1 代）和 B&W Px7 S2e。请参阅 [aptX 系列与 aptX Adaptive](usage#aptx-compatibility)。
+### 编解码器说明
+
+#### aptX HD 和 aptX Low Latency
+
+- 两者都参照 Android / PipeWire 的实现。
+- 两者都通过了编码/解码往返测试。
+- 两者都尚未在真实耳机上验证。
+
+#### LHDC V5
+
+- 已有用户在 v1.1.1-beta.1 上用真实的 LHDC V5 耳机确认了 1000 kbps / 192 kHz（[#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)）。v2 使用相同的编码器。
+- 只支持有损的 LHDC V5。LHDC V2/V3（较旧的耳机）和无损的“LHDC-RAW”模式没有开源编码器。
+- 在“自动”模式下，LHDC V5 排在第一位，优先于 LDAC。
+
+<details markdown="1">
+<summary>LHDC V5 编码器</summary>
+
+BlueCaster 使用 Google 在 Android 17 中加入的 LHDC V5 编码器（AOSP，Apache-2.0）的 C 语言移植版。移植版的输出与 AOSP 的 Rust 编码器逐位一致，A2DP 信令则参照 Android 的 `a2dp_vendor_lhdcv5`。
+
+</details>
+
+#### aptX Adaptive
+
+- 48 kHz 立体声，24-bit。请求 44.1 kHz 时以 48 kHz 捕获。
+- 高：427 kbps，支持 ABR。低延迟：265 kbps（R2 接收端为 270）。
+- 如果你在该编解码器的设置中选择 96 kHz，且耳机是列出 96 kHz 的 R2 接收端，BlueCaster 就会以 96 kHz（高，646 kbps）串流。低延迟模式从不使用 96 kHz，“自动”以 48 kHz 串流。
+- 在“自动”模式下，aptX Adaptive 排在 LHDC V5 和 LDAC 之后。你也可以在**编解码器**页面或用 `-c aptxad` 选择它。
+- 有用户在 2.0.2-beta.6 上用 EarFun Air Pro 4+ 确认 48 kHz 可用（与经典 aptX 一样稳定），之后又在真实耳机上确认了 96 kHz（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。
+- 据上游项目报告，aptX Adaptive 在 Linux 上可用于 Bose QuietComfort Ultra（第 1 代）和 B&W Px7 S2e。
+- 请参阅 [aptX 系列与 aptX Adaptive](usage#aptx-compatibility)。
+
+<details markdown="1">
+<summary>aptX Adaptive 编码器</summary>
+
+BlueCaster 使用 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 的纯 Rust 编码器（MIT 许可）进行编码。该项目的作者根据 Qualcomm 已出货的二进制文件和空中抓包，重建了编码器所用的表。
+
+</details>
+
+#### Opus
+
+- Android 的 A2DP Opus 厂商编解码器（Android 13+，Vendor ID 0x000000E0 Google）。
+- 48 kHz、20 ms 帧，由 libopus 1.6.1 编码。
+- 与 Android 的请求一样采用 256 kbps 立体声（标准 192 kbps，移动 128 kbps）。
+- 已通过与虚拟接收端的端到端测试，但尚未在真实的 Opus 耳机上验证。
+- 在“自动”模式下，Opus 排在 aptX Adaptive 之后、aptX HD 之前。
+
+#### Opus 05
+
+Opus 05 是 PipeWire 自有的 A2DP Opus 厂商编解码器（Vendor ID 0x000005F1，编解码器 0x1005；PipeWire 的 `opus_05`）。只有 PipeWire 实现了这种编解码器，因此接收端必须是运行 PipeWire 并作为 A2DP 接收端的 PC。
+
+- BlueCaster 只发送立体声音乐（不支持 5.1 / 7.1，也没有回传通道）。
+- 48 kHz、10 ms 帧（接收端只支持 20 ms 时用 20 ms）。
+- 使用与 Opus 相同的 libopus 编码器和比特率，但不超过接收端的上限。
+- “自动”从不选择 Opus 05。请在**编解码器**页面或用 `-c opus05` 选择。
+- 已通过与虚拟接收端（模拟 PipeWire 的能力）的端到端测试，但尚未在真实的 PipeWire 接收端上试过。
+
+| Ubuntu | PipeWire | 可解码 |
+|:--|:--|:--|
+| 24.04 LTS | 1.0.5 | 仅 Opus 05 |
+| 25.10 | 1.4.7 | Opus 05 和 Android 的 Opus |
+| 26.04 LTS | 1.6.2 | Opus 05 和 Android 的 Opus |
+
+PipeWire 作为 A2DP 接收端时，自 0.3.57 起可解码 Opus 05，自 1.2.0 起可解码 Android 的 Opus（`opus_g`）。这两种编解码器都尚未用 BlueCaster 实际测试。
+
+#### SBC XQ 和 FastStream
+
+- **SBC XQ** 已用 Sony WH-1000XM4 验证（双声道，48 kHz 下 bitpool 43，552 kbps）。如果接收端拒绝该配置，BlueCaster 会改用普通 SBC 重新连接。
+- **FastStream** 已通过与虚拟接收端的端到端测试，但尚未用真实的 FastStream 耳机试过。FastStream 只传输音乐，“自动”从不选择它。
 
 ## 平台支持 {#platform-support}
 
@@ -95,11 +149,13 @@ BlueCaster 能把你的蓝牙适配器变成 Hi-Fi 音频发射器，通过 **LD
 | 虚拟适配器 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [测量用接收器](usage#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-BlueCaster 本身仅在 Windows 上运行（Windows 10 或 Windows 11），提供 x64 和 ARM64 版本。Linux 工具需要 Python 3.11 或更高版本（已在 Ubuntu 26.04 上验证）；`setup.sh` 面向 Ubuntu / Debian，其他发行版需要手动安装所需软件包。
+- BlueCaster 本身仅在 Windows 上运行（Windows 10 或 Windows 11），提供 x64 和 ARM64 版本。
+- Linux 工具需要 Python 3.11 或更高版本（已在 Ubuntu 26.04 上验证）。
+- `setup.sh` 面向 Ubuntu / Debian。其他发行版需要手动安装所需软件包。
 
 ## 已验证的硬件 {#verified-hardware}
 
-已在 TP-Link UB500、通用 RTL8761B、笔记本电脑内置的 RTL8852BE、ASUS BT400 和 CSR8510 适配器上，用 Sony WH-1000XM4 和 WH-1000XM6、EarFun Air Pro 4+、Grado GW100x 等耳机测试过。完整列表（含编解码器、版本和每条记录所依据的报告）请参阅 **[已验证的硬件](hardware)**。
+已在 TP-Link UB500、通用 RTL8761B、笔记本电脑内置的 RTL8852BE、ASUS BT400 和 CSR8510 适配器上，用 Sony WH-1000XM4 和 WH-1000XM6、EarFun Air Pro 4+、Grado GW100x 等耳机测试过。**[已验证的硬件](hardware)** 列出了完整列表，包括编解码器、版本和每条记录所依据的报告。
 
 ## 断音与连接问题
 
@@ -119,9 +175,11 @@ BlueCaster 通过 WASAPI 捕获音频，提供三种模式：
 | **虚拟设备** | 从用户选择的虚拟音频设备（如 VB-CABLE、VoiceMeeter）捕获 | 把特定应用的声音送到蓝牙耳机，其他声音仍从扬声器播放 |
 | **应用程序** | 只捕获某一个应用播放的声音（经过该应用自身处理后）（Windows 11 / Windows 10 2004+） | 发送单个应用的声音，或系统级音效应用（均衡器、音效增强）的输出 |
 
-在**虚拟设备**模式下，BlueCaster 可以把所选虚拟设备设为 Windows 默认播放设备（**连接期间设为 Windows 默认输出设备**），然后捕获它的环回输出。播放到该虚拟设备的任何应用都会通过蓝牙串流。停止串流时，会恢复之前的默认设备。
+- **虚拟设备**：BlueCaster 可以把所选虚拟设备设为 Windows 默认播放设备（**连接期间设为 Windows 默认输出设备**）。BlueCaster 随后捕获该设备的环回输出，因此播放到该虚拟设备的任何应用都会通过蓝牙串流。停止串流时，会恢复之前的默认设备。
+- **默认设备**：声音仍保留在默认播放设备上，会同时在该设备和蓝牙耳机上播放。
+- 如果无法打开所选的虚拟设备，BlueCaster 会改为发送系统音频，并提示你。
 
-**默认设备**源不会把声音从默认播放设备上“拿走”：声音会同时在该设备和蓝牙耳机上播放。如果无法打开所选的虚拟设备，BlueCaster 会改为发送系统音频，并提示你。请参阅[捕获模式](usage#capture-modes)。
+请参阅[捕获模式](usage#capture-modes)。
 
 ## 工作原理
 
@@ -143,7 +201,11 @@ flowchart TD
     usb -.-> hp["耳机"]
 ```
 
-BlueCaster 完全绕过 Windows 的蓝牙堆栈。它通过 WinUSB 直接与 USB 蓝牙适配器通信，并借助 [BTstack](https://github.com/bluekitchen/btstack) 在用户模式下实现完整的蓝牙协议栈。音频由一个小型后台程序（`bluecaster-core.exe`，带托盘图标）负责串流；窗口只显示它的状态，因此关闭窗口不会中断音频（请参阅[架构](architecture)）。
+BlueCaster 完全绕过 Windows 的蓝牙堆栈。
+
+- BlueCaster 通过 WinUSB 直接与 USB 蓝牙适配器通信。
+- [BTstack](https://github.com/bluekitchen/btstack) 在用户模式下实现完整的蓝牙协议栈。
+- 音频由一个小型后台程序（`bluecaster-core.exe`，带托盘图标）负责串流。窗口只显示后台程序的状态，因此关闭窗口不会中断音频（请参阅[架构](architecture)）。
 
 ## 功能
 

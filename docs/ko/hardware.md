@@ -8,9 +8,17 @@ nav_order: 2.5
 # 검증된 하드웨어
 {: .no_toc }
 
-BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자가 직접 테스트한 결과와 이슈에 올라온 사용자 보고를 정리했습니다. ✅ 작동 · ⚠️ 제한이 있거나 일부만 작동 · ❌ 작동하지 않음 · ❓ 확인되지 않음.
+BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자가 직접 테스트한 결과와 이슈에 올라온 사용자 보고를 정리했습니다.
 
-다른 하드웨어로 BlueCaster를 사용해 보셨나요? [이슈](https://github.com/SeiyaFunaokaJP/BlueCaster/issues)(코덱은 [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11))로 알려 주세요. 이때 **진단 > 진단 정보 복사**로 복사한 텍스트를 붙여 주세요. 어댑터, 코덱, 비트레이트가 들어 있습니다.
+| 표시 | 의미 |
+|:--|:--|
+| ✅ | 작동 |
+| ⚠️ | 제한이 있거나 일부만 작동 |
+| ❌ | 작동하지 않음 |
+| ❓ | 확인되지 않음 |
+
+{: .note }
+다른 하드웨어로 BlueCaster를 사용해 보셨나요? [이슈](https://github.com/SeiyaFunaokaJP/BlueCaster/issues)(코덱은 [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11))로 알려 주세요. **진단 > 진단 정보 복사**로 복사한 텍스트도 붙여 주세요. 어댑터, 코덱, 비트레이트가 들어 있습니다.
 
 ## 목차
 {: .no_toc .text-delta }
@@ -30,7 +38,7 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자가 직
 | ASUS USB-BT540 | Realtek | 0B05:1BEF | USB 동글 | ✅ | LE Audio 작동(마이크 포함) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | "Realtek Bluetooth 6.0" 동글 | Realtek RTL8761B | 0BDA:A760 | USB 동글 | ✅ | 아직 자동 감지되지 않음(LMP 서브버전 0x8761). LE Audio 미지원 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | CSR8510 A10 동글 | CSR8510 | 0A12:0001 | USB 동글 | ✅ | 펌웨어 파일 불필요 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
-| Intel AX211 (내장 Wi-Fi / Bluetooth 카드) | Intel AX211 (TLV 부트로더) | 8087:0033 | 내장 | ✅ | linux-firmware `intel/`의 펌웨어를 부트로더 상태에서 1.5–1.7초 만에 로드: `ibt-0180-0041`(variant 0x1B) 또는 `ibt-1040-0041`(variant 0x19). 어느 파일인지는 로그에 표시됨. 페어링, AAC, LDAC 작동. BlueCaster가 사용하는 동안에는 Windows에서 Bluetooth를 쓸 수 없음 | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261), [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| Intel AX211 (내장 Wi-Fi / Bluetooth 카드) | Intel AX211 (TLV 부트로더) | 8087:0033 | 내장 | ✅ | 페어링, AAC, LDAC 작동. 펌웨어는 linux-firmware `intel/`에서 가져옴([자세히](#intel-ax211)). BlueCaster가 사용하는 동안에는 Windows에서 Bluetooth를 쓸 수 없음 | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261), [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel AX200 (내장 Wi-Fi / Bluetooth 카드) | Intel AX200 | 8087:0029 | 내장 | ✅ | 보고 당시 펌웨어가 이미 실행 중이어서 파일을 로드하지 않음. LHDC V5 1000 kbps / 192 kHz 작동. BlueCaster가 사용하는 동안에는 Windows에서 Bluetooth를 쓸 수 없음 | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | MediaTek MT7925 (내장 Wi-Fi / Bluetooth 카드) | MediaTek MT7925 | 0E8D:7925 | 내장 | ✅ | 펌웨어는 MediaTek의 Windows 드라이버에서 읽음. A2DP 작동. LE Audio(실험적)는 일부 테스트에서만 재생되었고 아직 안정적으로 작동하지 않음 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | MediaTek MT7921 (내장 Wi-Fi / Bluetooth 카드) | MediaTek MT7921 | 13D3:3606 | 내장 | ✅ | – | [#432](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/432) |
@@ -38,6 +46,12 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자가 직
 | UGREEN Bluetooth 5.4 및 6.0 동글 | 알 수 없음 | – | USB 동글 | ✅ | 2.0.1에서 보고 | [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11#issuecomment-6563908711) |
 
 Qualcomm 어댑터는 아직 보고가 없습니다. 어떻게 작동할지는 [권장 어댑터](setup#adapters)를 참고하세요.
+
+### Intel AX211 펌웨어 {#intel-ax211}
+
+- 펌웨어는 linux-firmware `intel/`에서 가져옵니다.
+- 부트로더 상태에서 펌웨어를 로드하는 데 1.5–1.7초 걸립니다.
+- 파일은 `ibt-0180-0041`(variant 0x1B) 또는 `ibt-1040-0041`(variant 0x19)입니다. 어느 파일인지는 로그에 표시됩니다.
 
 ## 헤드폰
 
@@ -49,14 +63,41 @@ Qualcomm 어댑터는 아직 보고가 없습니다. 어떻게 작동할지는 [
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | "MA530" | ✅ aptX | aptX Adaptive도 지원. 1.0.9에는 aptX Adaptive 인코더가 없어 기본 aptX로 전송함(이 모델에서 aptX Adaptive는 아직 시험하지 않음) | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | LHDC V5 헤드폰 (모델 미상) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | 헤드폰 앱에서 192 kHz 모드로 설정. 96 kHz 모드에서는 400 kbps까지만 받음 | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
-| OPPO Enco Free4 | Intel AX200 | ✅ LHDC V5 1000 kbps / 192 kHz(10분, 손실 패킷 0) | Hi-Res 요청 전에는 앱에서 Hi-Res를 켜도 최대 48 kHz, 400 kbps만 제공함. BlueCaster가 Hi-Res를 요청하고 다시 연결하면 비트레이트 제한 없이 최대 192 kHz를 제공함. 2.0.2-beta.18의 1회 요청 방식은 이 이어폰에서 아직 확인되지 않음 | 2.0.2-beta.17 | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
-| OPPO Enco X4 | Intel AX211 | ⚠️ LHDC V5 1000 kbps | 앱에서 Hi-Res를 켜면 비트레이트 제한 없이 최대 192 kHz를 제공해 BlueCaster가 요청할 필요가 없었음. 이 연결에서는 1000 kbps일 때 패킷이 누락됨(79개 채널 중 20개만 사용 가능, 근처 Wi-Fi 때문일 가능성이 높음). Standard 500 kbps는 아직 장시간 확인하지 않음 | 2.0.2-beta.18 | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| OPPO Enco Free4 | Intel AX200 | ✅ LHDC V5 1000 kbps / 192 kHz(10분, 손실 패킷 0) | BlueCaster가 Hi-Res를 요청하고 다시 연결함([자세히](#oppo-enco-free4)) | 2.0.2-beta.17 | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| OPPO Enco X4 | Intel AX211 | ⚠️ LHDC V5 1000 kbps | 이 연결에서는 1000 kbps일 때 패킷이 누락됨([자세히](#oppo-enco-x4)) | 2.0.2-beta.18 | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | JBL Tune 510BT | TP-Link UB500 | ✅ SBC · ⚠️ AAC (무음) | AAC 수정([#89](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/89))은 이 모델에서 아직 확인되지 않음 | 2.0.1 | [#43](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/43), [#84](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/84), [#87](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/87) |
-| Huawei FreeBuds Pro 4 | ASUS BT400 | ✅ AAC 256 kbps · ❓ LDAC | 1.0.16에서는 SBC와 AAC만 제공함. 현재 버전은 LDAC을 선택하면(자동 선택 끔) 이어폰을 "음질 우선" 모드로 바꾸고 다시 연결하며, 그래도 LDAC을 제공하지 않으면 원래 모드로 되돌림. 이 이어폰에서는 아직 확인되지 않음. L2HC는 독자 코덱 | 1.0.16 | [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
+| Huawei FreeBuds Pro 4 | ASUS BT400 | ✅ AAC 256 kbps · ❓ LDAC | 1.0.16에서는 SBC와 AAC만 제공함([자세히](#huawei-freebuds-pro-4)). L2HC는 독자 코덱 | 1.0.16 | [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
 | Huawei FreeBuds 5i | RTL8761B (0BDA:A760) | ✅ LDAC 990 / 660 kbps · ✅ AAC 256 kbps · ✅ SBC | 일부 연결에서만 LDAC을 제공함. BlueCaster가 지원하지 않는 Huawei 코덱(0x027D/0x4C36)도 제공 | 2.0.1 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
-| Huawei FreeBuds Neo | RTL8761B (0BDA:A760) | ✅ LDAC 990 kbps · ✅ AAC 256 kbps · ✅ SBC | 2.0.1에서는 SBC와 AAC만 제공함. 2.0.2-beta.13에서는 프로필에서 LDAC을 선택하면(자동 선택 끔) LDAC이 작동함. 2.4 GHz Wi-Fi가 혼잡한 환경에서는 AFH를 수동으로 공유기 채널에 맞출 때까지 소리가 끊겼음 | 2.0.2-beta.13 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
+| Huawei FreeBuds Neo | RTL8761B (0BDA:A760) | ✅ LDAC 990 kbps · ✅ AAC 256 kbps · ✅ SBC | 프로필에서 LDAC을 선택하면 LDAC이 작동함([자세히](#huawei-freebuds-neo)) | 2.0.2-beta.13 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
 | EDIFIER W820NB (듀얼 골드 라벨) | CSR8510 A10 | ✅ SBC · ❓ LDAC | 1.0.16에서 LDAC이 실패해 1.0.17에서 수정함. 수정 후에는 확인되지 않음 | 1.0.16 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | LDAC의 연결 품질과 비트레이트가 가장 안정적이었음. LHDC V5는 가끔 끊길 수 있음 | 2.0.1 | [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11#issuecomment-6563908711) |
+
+### 일부 헤드폰에 관한 참고
+
+#### OPPO Enco Free4 {#oppo-enco-free4}
+
+- Hi-Res 요청 전에는 앱에서 Hi-Res를 켜도 최대 48 kHz, 400 kbps만 제공합니다.
+- BlueCaster가 Hi-Res를 요청하고 다시 연결하면 비트레이트 제한 없이 최대 192 kHz를 제공합니다.
+- 2.0.2-beta.18의 1회 요청 방식은 이 이어폰에서 아직 확인되지 않았습니다.
+
+#### OPPO Enco X4 {#oppo-enco-x4}
+
+- 앱에서 Hi-Res를 켜면 비트레이트 제한 없이 최대 192 kHz를 제공했습니다. 그래서 BlueCaster가 요청할 필요가 없었습니다.
+- 이 연결에서는 1000 kbps일 때 패킷이 누락되었습니다. 79개 채널 중 20개만 쓸 수 있었고, 근처 Wi-Fi 때문일 가능성이 높습니다.
+- Standard 500 kbps는 아직 장시간 확인하지 않았습니다.
+
+#### Huawei FreeBuds Pro 4 {#huawei-freebuds-pro-4}
+
+- 1.0.16에서는 SBC와 AAC만 제공했습니다.
+- 현재 버전은 LDAC을 선택하면(자동 선택 끔) 이어폰을 "음질 우선" 모드로 바꾸고 다시 연결합니다.
+- 그래도 LDAC을 제공하지 않으면 원래 모드로 되돌립니다.
+- 모드 전환은 이 이어폰에서 아직 확인되지 않았습니다.
+
+#### Huawei FreeBuds Neo {#huawei-freebuds-neo}
+
+- 2.0.1에서는 SBC와 AAC만 제공했습니다.
+- 2.0.2-beta.13에서는 프로필에서 LDAC을 선택하면(자동 선택 끔) LDAC이 작동합니다.
+- 2.4 GHz Wi-Fi가 혼잡한 환경에서는 AFH를 수동으로 공유기 채널에 맞출 때까지 소리가 끊겼습니다.
 
 ## 테스트 장비
 
