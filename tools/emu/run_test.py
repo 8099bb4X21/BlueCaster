@@ -481,6 +481,9 @@ NEGOTIATION = {
     'airpods-new': ('aac', AIRPODS_SINK + ['--airpods', 'new'], 'aac', AIRPODS_NAME + ['--noise-control', 'adaptive']),
     'airpods-other-vendor': ('aac', AIRPODS_SINK + ['--airpods', 'pro2'] + OTHER_VENDOR, 'aac', AIRPODS_NAME),
     'airpods-renamed': ('aac', AIRPODS_SINK + ['--airpods', 'pro2'] + OTHER_NAME, 'aac', ['--device-name', 'Other Buds']),
+    # A Device ID record without L2CAP in it, as AirPods 4 list it (#595)
+    'airpods-pnp-only': ('aac', AIRPODS_SINK + ['--airpods', 'pro2', '--device-id-without-protocols'], 'aac',
+                         AIRPODS_NAME),
     # Developer mode only for now: off, the earbuds are left alone
     'airpods-developer-off': ('aac', AIRPODS_SINK + ['--airpods', 'pro2'], 'aac', AIRPODS_NAME),
     # Developer mode's vendor settings (DEV_SETTINGS): OPPO's protocol for
@@ -547,7 +550,8 @@ DEV_SETTINGS = {
     # AirPods control is developer mode only (issue #595)
     **{case: {'debug_mode': True} for case in ('airpods', 'airpods-adaptive', 'airpods-no-adaptive', 'airpods-pro1',
                                                 'airpods-they-open', 'airpods-silent-connect', 'airpods-plain',
-                                                'airpods-new', 'airpods-other-vendor', 'airpods-renamed')},
+                                                'airpods-new', 'airpods-other-vendor', 'airpods-renamed',
+                                                'airpods-pnp-only')},
     'sbcxq-abr-hold': {'debug_mode': True, 'dev_overrides': {'encode_at_send': True}},
     'ldac-hold': {'debug_mode': True, 'dev_overrides': {'encode_at_send': True}},
     'oppo-always': {'debug_mode': True, 'dev_vendors': {'oppo': {'mode': 'always'}}},
@@ -635,6 +639,7 @@ LOG_CHECKS = {
                                  ('bluecaster.log', 'noise control Off of Off/NoiseCancellation/Transparency,', True)],
     'airpods-other-vendor': [('sink.log', 'AirPods:', False), ('bluecaster.log', 'Buds:', False)],
     'airpods-renamed': AIRPODS_UP,
+    'airpods-pnp-only': AIRPODS_UP + [('bluecaster.log', 'AirPods: Device ID 1:004C:2014 (theirs)', 1)],
     'airpods-developer-off': [('sink.log', 'AirPods:', False), ('bluecaster.log', 'Buds:', False)],
     'huawei-renamed': [('sink.log', QUALITY_ON, True), ('bluecaster.log', 'Huawei: Device ID 1:027D:0001 (theirs)', True)],
     'oppo-always': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_1000, 1), ('bluecaster.log', 'remote name of', False)],
