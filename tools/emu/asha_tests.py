@@ -172,6 +172,11 @@ def run_case(rt, args, case, port):
         failures.append('BlueCaster did not look for the hearing aid again after the dropped link')
     if expected_drops and '--privacy' in emu_args and 'found by its HiSyncId' not in text:
         failures.append('BlueCaster did not find the hearing aid by its HiSyncId after the dropped link')
+    # An emulated hearing aid with private addresses sends its identity key
+    # (the log tells whether a real one did)
+    private = '--privacy' in emu_args or '--new-address-after-scan' in emu_args
+    if private and 'paired and bonded (identity key received' not in text:
+        failures.append('the pairing log does not say that the identity key was received')
     connects = re.findall(r'^le create connection (.*)$', emu_text, re.M)
     if not connects or any(c != 'interval=16-16 latency=10 timeout=100' for c in connects):
         failures.append(f'LE connections not started at 20 ms, latency 10, 1 s: {connects}')

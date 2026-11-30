@@ -112,6 +112,79 @@ fn parse_properties(v: &[u8]) -> Option<(bool, bool, [u8; 8], u16, bool)> {
 /// one every few minutes: until a bond resolves those, BlueCaster
 /// recognizes it by the HiSyncId.
 static SEEN: Mutex<Vec<(LeAddr, HearingAidAdvert)>> = Mutex::new(Vec::new());
+/// The hearing aids BlueCaster connected to, kept in [`KNOWN_FILE`] across
+/// restarts: a saved hearing aid with a new private address is recognized
+/// after a restart too. Hearing aids only seen nearby are not written.
+static KNOWN: Mutex<Vec<(LeAddr, HearingAidAdvert)>> = Mutex::new(Vec::new());
+static KNOWN_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+/// The file in the pairing folder
+pub const KNOWN_FILE: &str = "hearing_aids.txt";
+/// Hearing aids kept in it
+const KNOWN_MAX: usize = 16;
+
+/// Reads the hearing aids BlueCaster connected to before, and writes new
+/// ones to `path` from now on
+pub fn load_known(path: &std::path::Path) {
+    let list: Vec<(LeAddr, HearingAidAdvert)> =
+        std::fs::read_to_string(path).map(|t| t.lines().filter_map(parse_known).collect()).unwrap_or_default();
+    tracing::debug!("ASHA: {} known hearing aid address(es)", list.len());
+    *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = list;
+    *KNOWN_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.to_path_buf());
+}
+
+/// "AA:BB:CC:DD:EE:FF <address type> <L|R> <1: one of a pair> <HiSyncId, 4 bytes hex>"
+fn known_line((addr, advert): &(LeAddr, HearingAidAdvert)) -> String {
+    let set: String = advert.set.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{} {} {} {} {set}",
+        bt_host::addr_str(&addr.addr),
+        addr.addr_type,
+        if advert.right { 'R' } else { 'L' },
+        u8::from(advert.binaural)
+    )
+}
+
+fn parse_known(line: &str) -> Option<(LeAddr, HearingAidAdvert)> {
+    let mut f = line.split_whitespace();
+    let addr = bt_host::parse_addr(f.next()?)?;
+    let addr_type = f.next()?.parse().ok()?;
+    let right = match f.next()? {
+        "R" => true,
+        "L" => false,
+        _ => return None,
+    };
+    let binaural = f.next()? == "1";
+    let hex = f.next()?;
+    if hex.len() != 8 {
+        return None;
+    }
+    let mut set = [0u8; 4];
+    for (i, b) in set.iter_mut().enumerate() {
+        *b = u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    }
+    Some((LeAddr { addr, addr_type }, HearingAidAdvert { right, binaural, set }))
+}
+
+/// Keeps a hearing aid BlueCaster connected to (at `addr`) in the file
+fn remember_known(addr: LeAddr, advert: HearingAidAdvert) {
+    let lines = {
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if known.contains(&(addr, advert)) {
+            return;
+        }
+        known.retain(|(a, _)| a.addr != addr.addr);
+        known.push((addr, advert));
+        if known.len() > KNOWN_MAX {
+            known.remove(0);
+        }
+        known.iter().map(known_line).collect::<Vec<_>>()
+    };
+    let Some(path) = KNOWN_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let text = lines.join("\n") + "\n";
+    if let Err(e) = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text)) {
+        tracing::warn!("ASHA: the known hearing aids could not be saved: {e}");
+    }
+}
 
 /// Remembers the hearing aids among `results` (a scan's)
 pub fn remember_seen(results: &[LeScanResult]) {
@@ -134,9 +207,11 @@ fn remember(addr: LeAddr, advert: HearingAidAdvert) {
     }
 }
 
-/// The hearing aid seen at `address` and what it advertised there
+/// The hearing aid seen at `address` (in this run, or connected to before)
+/// and what it advertised there
 pub fn remembered(address: [u8; 6]) -> Option<(LeAddr, HearingAidAdvert)> {
-    SEEN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(a, _)| a.addr == address).copied()
+    let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(a, _)| a.addr == address).copied();
+    seen.or_else(|| KNOWN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(a, _)| a.addr == address).copied())
 }
 
 /// A resolvable private address: random, top bits 01
@@ -234,8 +309,11 @@ pub fn connect(host: &BtHost, address: [u8; 6]) -> Result<HearingAid, String> {
     // with and the one it connected with
     let advert =
         HearingAidAdvert { right, binaural, set: [hi_sync_id[0], hi_sync_id[1], hi_sync_id[2], hi_sync_id[3]] };
-    remember(seen.map_or(LeAddr { addr: address, addr_type: addr.addr_type }, |(a, _)| a), advert);
+    let requested = seen.map_or(LeAddr { addr: address, addr_type: addr.addr_type }, |(a, _)| a);
+    remember(requested, advert);
     remember(addr, advert);
+    // Also after a restart (the address a saved hearing aid is saved with)
+    remember_known(requested, advert);
     Ok(HearingAid {
         device,
         right,
@@ -757,6 +835,33 @@ pub(crate) fn tap_silence(frames: usize, format: Format) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hearing_aids_connected_to_are_known_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("bc-asha-known-{}", std::process::id()));
+        let path = dir.join("pairing").join(KNOWN_FILE);
+        let _ = std::fs::remove_dir_all(&dir);
+        load_known(&path);
+        let advert = HearingAidAdvert { right: false, binaural: false, set: [0xC5, 0x94, 0x4B, 0xE4] };
+        let saved = LeAddr { addr: [0x7E, 0x5A, 0x23, 0x4A, 0x8E, 0x3E], addr_type: LeAddr::RANDOM };
+        remember_known(saved, advert);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text,
+            "7E:5A:23:4A:8E:3E 1 L 0 c5944be4
+"
+        );
+        // A restart: read back, and found by the saved address without a scan
+        KNOWN.lock().unwrap().clear();
+        load_known(&path);
+        assert_eq!(remembered(saved.addr), Some((saved, advert)));
+        // Lines that do not parse are left out
+        assert_eq!(parse_known("7E:5A:23:4A:8E:3E 1 X 0 c5944be4"), None);
+        assert_eq!(parse_known("7E:5A:23:4A:8E:3E 1 R 1 c594"), None);
+        let right = parse_known("00:A2:D0:00:00:23 0 R 1 a2d00000").unwrap();
+        assert_eq!(right.1, HearingAidAdvert { right: true, binaural: true, set: [0xA2, 0xD0, 0, 0] });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn hearing_aids_are_remembered_by_address_with_what_they_advertise() {

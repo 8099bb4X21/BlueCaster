@@ -192,9 +192,14 @@ minutes. BlueCaster still finds them:
   aid advertises.
 - When a saved address no longer appears, BlueCaster connects to the hearing
   aid with the same side and HiSyncId.
-- The scan list then shows that hearing aid under its saved entry.
-- After the first pairing, the stored keys also recognize the new addresses.
-- BlueCaster forgets this information when it closes.
+- The scan list then shows that hearing aid under its saved entry. A hearing
+  aid that changes its address during a scan is listed only once.
+- BlueCaster saves the side and HiSyncId of each connected hearing aid in
+  `pairing\hearing_aids.txt`, so it still recognizes saved hearing aids
+  after a restart.
+- After the first pairing, the stored keys also identify the hearing aid's
+  new addresses.
+- When BlueCaster closes, it forgets the hearing aids it only saw nearby.
 
 ### Send queue
 
