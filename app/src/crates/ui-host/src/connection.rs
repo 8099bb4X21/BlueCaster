@@ -163,6 +163,11 @@ fn timeout_for(method: &str, params: &Value) -> Duration {
             let seconds = params.get("seconds").and_then(Value::as_u64).unwrap_or(10);
             Duration::from_secs(30.max(seconds + 25))
         }
+        // The LE scan (2..30 s), after the stack's start when none runs
+        "shared_radio.scan" => {
+            let seconds = params.get("seconds").and_then(Value::as_u64).unwrap_or(8).min(30);
+            Duration::from_secs(seconds + 25)
+        }
         "adapter.assign_winusb" | "adapter.restore_driver" => Duration::from_secs(120),
         // VB-Audio's pack fetched (60 s limit), the administrator prompt,
         // VB-Audio's setup, then up to 10 s for the output to come or go
@@ -757,6 +762,8 @@ mod tests {
         assert_eq!(timeout_for("stream.stop", &Value::Null), Duration::from_secs(5));
         assert_eq!(timeout_for("device.scan", &serde_json::json!({ "seconds": 3 })), Duration::from_secs(30));
         assert_eq!(timeout_for("device.scan", &serde_json::json!({ "seconds": 30 })), Duration::from_secs(55));
+        assert_eq!(timeout_for("shared_radio.scan", &serde_json::json!({ "seconds": 8 })), Duration::from_secs(33));
+        assert_eq!(timeout_for("shared_radio.scan", &serde_json::json!({ "seconds": 300 })), Duration::from_secs(55));
         assert!(timeout_for("adapter.assign_winusb", &Value::Null) >= Duration::from_secs(60));
         // A 60 s download, the administrator prompt, the setup and a 10 s wait
         assert!(timeout_for("audio.install_vb_cable", &Value::Null) >= Duration::from_secs(120));

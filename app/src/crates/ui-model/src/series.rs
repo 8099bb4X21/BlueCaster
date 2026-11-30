@@ -134,8 +134,8 @@ pub fn time_runs(
     runs
 }
 
-/// The sample closest to `time`, when one is within GAP_MS of it
-pub fn nearest_index(times: &[f64], time: f64) -> Option<usize> {
+/// The sample closest to `time`, when one is within `gap_ms` of it
+pub fn nearest_index_within(times: &[f64], time: f64, gap_ms: f64) -> Option<usize> {
     let mut best = None;
     let mut dist = f64::INFINITY;
     for (i, t) in times.iter().enumerate() {
@@ -145,7 +145,12 @@ pub fn nearest_index(times: &[f64], time: f64) -> Option<usize> {
             best = Some(i);
         }
     }
-    best.filter(|_| dist <= GAP)
+    best.filter(|_| dist <= gap_ms)
+}
+
+/// The sample closest to `time`, when one is within GAP_MS of it
+pub fn nearest_index(times: &[f64], time: f64) -> Option<usize> {
+    nearest_index_within(times, time, GAP)
 }
 
 /// The index of the last known value

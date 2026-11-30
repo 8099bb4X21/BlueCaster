@@ -213,6 +213,115 @@ pub struct AdapterState {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub active: Option<ActiveAdapter>,
+    /// Adapter > Share with Windows (experimental): where the shared radio
+    /// is; None before it first started in this session
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub shared_radio: Option<SharedRadioStatus>,
+}
+
+/// Where the shared radio is (AdapterState::shared_radio)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct SharedRadioStatus {
+    /// "starting" (the adapter opens), "waiting" (for Windows to
+    /// attach the virtual controller), "attached" (Windows uses it, the
+    /// peripheral can connect), "connected" (the peripheral is connected to
+    /// Windows), "stopped" (the stack stopped, or sharing failed: audio
+    /// goes on)
+    pub state: String,
+    /// The selected peripherals, as the broker last saw them (once a second)
+    #[serde(default)]
+    pub peers: Vec<SharedRadioLink>,
+    /// How long classic audio's packets (this host to the adapter) and
+    /// Windows' (to its peripherals) took through the broker in the last
+    /// second; None: none went through
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub audio_transit: Option<SharedRadioTransit>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub guest_transit: Option<SharedRadioTransit>,
+    /// Why sharing failed (technical)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// A selected peripheral of the shared radio (SharedRadioStatus::peers)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct SharedRadioLink {
+    /// "XX:XX:XX:XX:XX:XX"
+    pub address: String,
+    /// Connected to Windows
+    pub connected: bool,
+    /// dBm: of the link while connected, else of its last advertisement
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub rssi: Option<i32>,
+    /// The connection interval (1.25 ms units), peripheral latency
+    /// (connection events) and supervision timeout (10 ms units); None
+    /// while not connected
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub interval: Option<u32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub latency: Option<u32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub timeout: Option<u32>,
+    /// ACL from Windows to the peripheral and back, since sharing started
+    pub tx_packets: u32,
+    pub rx_packets: u32,
+    pub tx_bytes: u32,
+    pub rx_bytes: u32,
+    /// How long it has been connected
+    pub seconds: u32,
+    /// Seconds since it advertised last; None: not seen since sharing started
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub seen: Option<u32>,
+}
+
+/// Packets' time through the shared radio's broker in one second
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct SharedRadioTransit {
+    pub median_us: u32,
+    pub p99_us: u32,
+    pub packets: u32,
+}
+
+/// A peripheral of the shared radio's list (Settings::shared_radio_peers)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct SharedRadioPeer {
+    /// "XX:XX:XX:XX:XX:XX"
+    pub address: String,
+    /// As it advertised when it was added (may be empty)
+    #[serde(default)]
+    pub name: String,
+}
+
+/// An LE advertiser found by shared_radio.scan
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct NearbyLeDevice {
+    /// "XX:XX:XX:XX:XX:XX"
+    pub address: String,
+    /// Its advertised name (may be empty)
+    pub name: String,
+    /// dBm, of its last advertisement
+    pub rssi: i32,
+    /// GAP appearance (0: none advertised)
+    pub appearance: u32,
+    /// A random address (static: stays across power cycles; a resolvable
+    /// private one changes, and cannot be shared)
+    pub random: bool,
+    /// Accepts connections
+    pub connectable: bool,
 }
 
 /// The adapter BlueCaster uses (AdapterState::active): what its entry in
@@ -1460,6 +1569,18 @@ pub struct Settings {
     pub all_audio_devices: bool,
     /// Developer mode: receiver test, HCI capture, debug details
     pub developer_mode: bool,
+    /// Adapter > Share with Windows (experimental): sharing is on. In
+    /// force only with developer_mode on (kept while it is off), an
+    /// adapter and peripherals; a change takes effect with the next
+    /// connection
+    #[serde(default)]
+    pub shared_radio_enabled: bool,
+    /// The WinUSB adapter ("VID:PID") classic audio shares with Windows
+    #[serde(default)]
+    pub shared_radio_adapter: String,
+    /// The LE peripherals Windows may connect to on the shared adapter
+    #[serde(default)]
+    pub shared_radio_peers: Vec<SharedRadioPeer>,
     /// Developer mode: overrides of the codec and media path, in force
     /// while developer_mode is on (read when the next stream is set up)
     #[serde(default)]
@@ -2373,6 +2494,14 @@ pub enum Method {
     /// Ends a running scan early: device.scan answers with what it found
     #[serde(rename = "device.scan_stop")]
     DeviceScanStop,
+    /// -> NearbyLeDevice[]: the LE advertisers heard in about `seconds`
+    /// (2..30), strongest first, for Adapter > Share with Windows
+    /// (developer mode). Runs beside a stream, with a short scan window.
+    /// Errors shared_radio.developer (developer mode off),
+    /// adapter.init_failed (no stack), shared_radio.scan_busy (an LE Audio
+    /// scan runs)
+    #[serde(rename = "shared_radio.scan")]
+    SharedRadioScan { seconds: u32 },
     /// -> string[]: the addresses ("XX:XX:XX:XX:XX:XX") of the devices
     /// paired in Windows' own Bluetooth, on any of its radios (adding one
     /// here may conflict with it, issue #86)

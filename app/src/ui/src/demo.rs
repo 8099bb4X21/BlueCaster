@@ -2,20 +2,21 @@
 //! a core: `BLUECASTER_UI_DEMO=<file.json>`. The file is a snapshot (the
 //! "state" of a snapshot message), or `{"state": <snapshot>, "answers":
 //! {"<method>": <result>, ...}}` with the answers of other requests; a
-//! request without one fails. `BLUECASTER_UI_ROUTE=<route>` opens that screen
+//! request without one fails, but `shared_radio.scan`, which finds three
+//! sample peripherals in developer mode. `BLUECASTER_UI_ROUTE=<route>` opens that screen
 //! ("codecs", "adapter/afh", "setup", or "flyout" for the tray flyout); the
 //! window then opens without taking the focus, and
 //! `BLUECASTER_UI_SIZE=<width>x<height>` sets its size. With a route set,
 //! three more open one part of a screen: `BLUECASTER_UI_SETUP_STEP=<n>` the
 //! setup's step n (0 is the first), `BLUECASTER_UI_DIAG_TAB=<tab>` that tab
-//! of Diagnostics ("radio", "capture", "mic", "flow", "log"), and
+//! of Diagnostics ("radio", "sharing", "capture", "mic", "flow", "log"), and
 //! `BLUECASTER_UI_DIAG_SCAN=1` starts the Wi-Fi scan of Diagnostics > Radio.
 //! `BLUECASTER_UI_DEMO_CALLS=<file>` writes every request to that file.
 
 use std::sync::Arc;
 
 use ipc::{ErrorInfo, Msg, Snapshot};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use crate::core::{ConnStatus, Transport};
@@ -73,6 +74,27 @@ pub fn from_env() -> Option<Arc<dyn Transport>> {
     Some(Arc::new(Demo { snapshot, answers }))
 }
 
+/// What `shared_radio.scan` finds without an answer in the file: three
+/// sample peripherals (a controller, a keyboard with a static random
+/// address, an unnamed one whose address changes), in developer mode only,
+/// as the core
+fn shared_radio_scan(snapshot: &Value) -> Result<Value, ErrorInfo> {
+    if snapshot["settings"]["developer_mode"] != Value::Bool(true) {
+        return Err(ErrorInfo {
+            code: "shared_radio.developer".into(),
+            message: Msg::new("error.shared_scan_developer"),
+        });
+    }
+    Ok(json!([
+        {"address": "AC:8E:BD:28:83:A3", "name": "Xbox Wireless Controller", "rssi": -52, "appearance": 0x03c4,
+         "random": false, "connectable": true},
+        {"address": "F3:11:22:33:44:55", "name": "MX Keys", "rssi": -61, "appearance": 0x03c1, "random": true,
+         "connectable": true},
+        {"address": "5A:01:02:03:04:05", "name": "", "rssi": -80, "appearance": 0, "random": true,
+         "connectable": true}
+    ]))
+}
+
 /// Appends each request as one JSON line to the file
 /// `BLUECASTER_UI_DEMO_CALLS` names, so a test can see what a press sent
 fn record_call(method: &str, params: Option<&Value>) {
@@ -99,10 +121,28 @@ impl Transport for Demo {
             "diag.recent_logs" => Ok(self.answers.get("diag.recent_logs").cloned().unwrap_or(Value::Array(Vec::new()))),
             other => match self.answers.get(other) {
                 Some(answer) => Ok(answer.clone()),
+                None if other == "shared_radio.scan" => shared_radio_scan(&self.snapshot),
                 None => Err(ErrorInfo { code: "demo".into(), message: Msg::new("") }),
             },
         };
         let _ = tx.send(answer);
         rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_demo_scan_finds_three_peripherals_in_developer_mode() {
+        let mut snapshot = crate::testing::snapshot();
+        assert_eq!(shared_radio_scan(&snapshot).unwrap_err().code, "shared_radio.developer");
+        snapshot["settings"]["developer_mode"] = json!(true);
+        let found: Vec<ipc::NearbyLeDevice> = serde_json::from_value(shared_radio_scan(&snapshot).unwrap()).unwrap();
+        assert_eq!(found.len(), 3);
+        let demo = Demo { snapshot, answers: Default::default() };
+        let mut rx = demo.call("shared_radio.scan".into(), Some(json!({"seconds": 8})));
+        assert!(matches!(rx.try_recv(), Ok(Ok(Value::Array(list))) if list.len() == 3));
     }
 }

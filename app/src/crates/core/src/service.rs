@@ -526,6 +526,8 @@ pub enum ServiceEvent {
     OtherDeviceBack([u8; 6]),
     /// A firmware loader's step, percent or end while the adapter starts
     Loader(bt_host::bringup::LoaderProgress),
+    /// The shared radio's state changed (Adapter > Share with Windows)
+    SharedRadio(hci_transport::shared::SharedRadioStatus),
     /// Headset mode: the voice link carries audio (Some), or no longer
     /// (None)
     Voice(Option<ipc::VoiceStatus>),
@@ -1020,7 +1022,10 @@ impl Inner {
         }
     }
 
-    fn host_config(&self, le_on: bool, asha_on: bool) -> HostConfig {
+    /// The host to start. `shared_radio`: the shared radio's transport when
+    /// sharing is set up (classic audio only: not with LE Audio or hearing
+    /// aids); false for a probe of the adapter itself
+    fn host_config(&self, le_on: bool, asha_on: bool, shared_radio: bool) -> HostConfig {
         let mut s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // The Auracast adapter for a broadcast: configure opens it first
         s.adapter_id = self.wanted_adapter();
@@ -1030,10 +1035,15 @@ impl Inner {
         if self.broadcast.load(Ordering::Acquire) {
             s.adapter_id = self.broadcast_adapter();
         }
-        let transport = match &self.opts.hci_tcp {
-            Some(addr) => TransportConfig::Tcp(addr.clone()),
+        let sharing = s.shared_radio().filter(|_| shared_radio && !le_on && !asha_on);
+        if shared_radio && sharing.is_none() && s.shared_radio().is_some() && (le_on || asha_on) {
+            tracing::info!("shared radio: skipped while LE Audio or hearing aids are on");
+        }
+        let transport = match (&self.opts.hci_tcp, sharing) {
+            (Some(addr), _) => TransportConfig::Tcp(addr.clone()),
+            (None, Some((adapter, peers))) => TransportConfig::SharedRadio { adapter, peers },
             // bt-host adds the adapters it knows to `known`
-            None => TransportConfig::Usb(self.opts.usb.clone()),
+            (None, None) => TransportConfig::Usb(self.opts.usb.clone()),
         };
         let mut c = HostConfig::new(transport);
         c.link_key_file = Some(crate::paths::link_keys_file(&self.opts.config_dir));
@@ -1066,6 +1076,13 @@ impl Inner {
         c.on_loader = Some(Arc::new(move |p| {
             let _ = events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::Loader(p.clone()));
         }));
+        // The Adapters screen shows the shared radio's state
+        if matches!(c.transport, TransportConfig::SharedRadio { .. }) {
+            let events = Mutex::new(self.events.lock().unwrap_or_else(|e| e.into_inner()).clone());
+            c.on_shared_radio = Some(Arc::new(move |s| {
+                let _ = events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::SharedRadio(s.clone()));
+            }));
+        }
         tracing::debug!(
             "host config: transport {:?}, firmware dir {:?}, realtek pid {:04x} files {:?}, intel loader {}, mediatek loader {}, qualcomm loader {}, atheros loader {}, realtek driver chip {:04X?}, broadcom ids {}, LE {} (cli {:?})",
             c.transport,
@@ -1102,7 +1119,7 @@ impl Inner {
                 tracing::warn!("the Bluetooth adapter did not answer, opening it again ({attempt}/{attempts})");
             }
             let t = Instant::now();
-            let started = BtHost::start(self.host_config(le_on, asha_on), self.stats.clone());
+            let started = BtHost::start(self.host_config(le_on, asha_on, true), self.stats.clone());
             tracing::debug!(
                 "host start: attempt {attempt}/{attempts} {} after {} ms",
                 if started.is_ok() { "ok" } else { "failed" },
@@ -1468,7 +1485,7 @@ impl Inner {
             h.shutdown();
             self.adapter_changed(false);
         }
-        let mut c = self.host_config(false, false);
+        let mut c = self.host_config(false, false, false);
         if let (TransportConfig::Usb(sel), Some(id)) = (&mut c.transport, instance_id) {
             sel.instance_id = Some(id);
             sel.vid_pid = None;
@@ -1907,10 +1924,15 @@ impl Service {
         let media_keys = settings.media_keys;
         let afh = self.inner.opts.afh.clone().unwrap_or_else(|| afh_policy(&settings).to_owned());
         let old = std::mem::replace(&mut *self.inner.settings.lock().unwrap_or_else(|e| e.into_inner()), settings);
-        let (new_le, new_asha) = {
+        let (new_le, new_asha, sharing_changed) = {
             let s = self.inner.settings.lock().unwrap_or_else(|e| e.into_inner());
-            (s.le_audio(), s.hearing_aids())
+            (s.le_audio(), s.hearing_aids(), old.shared_radio() != s.shared_radio())
         };
+        // The shared radio is a transport of its own: the stack starts anew
+        // for the next connection
+        if sharing_changed {
+            self.inner.reload.store(true, Ordering::Release);
+        }
         // A stack starting or stopping holds the slot, for up to tens of
         // seconds with an adapter that does not answer: the settings are not
         // kept waiting. A stack that starts reads them once it is up, and
@@ -2562,6 +2584,17 @@ impl Service {
             return Err(Msg::new("status.scanning_devices"));
         }
         self.inner.script(instance_id, script)
+    }
+
+    /// Adapter > Share with Windows: the LE advertisers nearby. Beside a
+    /// stream on its stack (a short scan window), else on the stack it
+    /// starts.
+    pub fn le_survey(&self, seconds: u32) -> Result<Vec<bt_host::le_survey::NearbyLe>, Msg> {
+        let host = match self.host() {
+            Some(h) if self.is_running() => h,
+            _ => self.inner.ensure_host()?,
+        };
+        host.le_survey(seconds).ok_or_else(|| Msg::new("error.shared_scan_busy"))
     }
 
     /// Inquiry for nearby (classic) devices

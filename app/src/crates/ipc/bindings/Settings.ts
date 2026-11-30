@@ -2,6 +2,7 @@
 import type { DevDebug } from "./DevDebug";
 import type { DevLog } from "./DevLog";
 import type { DevOverrides } from "./DevOverrides";
+import type { SharedRadioPeer } from "./SharedRadioPeer";
 import type { VendorOverride } from "./VendorOverride";
 
 /**
@@ -95,6 +96,21 @@ all_audio_devices: boolean,
  * Developer mode: receiver test, HCI capture, debug details
  */
 developer_mode: boolean, 
+/**
+ * Adapter > Share with Windows (experimental): sharing is on. In
+ * force only with developer_mode on (kept while it is off), an
+ * adapter and peripherals; a change takes effect with the next
+ * connection
+ */
+shared_radio_enabled: boolean, 
+/**
+ * The WinUSB adapter ("VID:PID") classic audio shares with Windows
+ */
+shared_radio_adapter: string, 
+/**
+ * The LE peripherals Windows may connect to on the shared adapter
+ */
+shared_radio_peers: Array<SharedRadioPeer>, 
 /**
  * Developer mode: overrides of the codec and media path, in force
  * while developer_mode is on (read when the next stream is set up)
