@@ -11,11 +11,11 @@ has_toc: false
 Leistungsstarker Bluetooth-Audiosender für Windows mit voller Codec-Unterstützung.
 {: .fs-6 .fw-300 }
 
-BlueCaster macht aus Ihrem Bluetooth-Adapter einen Hi-Fi-Audiosender. Damit streamen Sie Hi-Fi-Codecs wie **LDAC@96 kHz**, **LHDC V5@192 kHz** und **aptX Adaptive** an Ihre Kopfhörer und Ohrhörer. Windows selbst unterstützt keinen dieser Codecs. Außerdem unterstützt BlueCaster aptX HD, aptX, aptX Low Latency, Opus, AAC, SBC XQ, SBC und FastStream.
+BlueCaster streamt Hi-Fi-Codecs wie **LDAC@96 kHz**, **LHDC V5@192 kHz** und **aptX Adaptive** an Ihre Kopfhörer und Ohrhörer. Windows selbst unterstützt keinen dieser Codecs.
 
-- **Funktioniert mit dem Bluetooth, das Sie schon haben.** Das eingebaute Bluetooth von Intel, Realtek oder MediaTek in vielen Notebooks funktioniert, ebenso ein günstiger USB-Dongle. BlueCaster übernimmt den Adapter, und mit einem Klick geben Sie ihn an Windows zurück.
-- **Ein Headset-Mikrofon, das nicht stört.** Das Mikrofon schaltet sich nur ein, während eine App aufnimmt. Den Rest der Zeit hören Sie Musik in voller Qualität. Rauschunterdrückung und Verstärkung sind eingebaut.
-- **Keine zusätzlichen Tools nötig.** BlueCaster richtet den Adapter direkt in der App ein ([so funktioniert es](architecture)).
+- **Funktioniert mit dem Bluetooth, das Sie schon haben.** Verwenden Sie einen günstigen USB-Dongle oder das eingebaute Bluetooth von Intel, Realtek oder MediaTek in vielen Notebooks. Mit einem Klick geben Sie den Adapter an Windows zurück.
+- **Ein Headset-Mikrofon, das nicht stört.** Das Mikrofon schaltet sich nur ein, während eine App aufnimmt. Den Rest der Zeit hören Sie Musik in voller Qualität. Rauschunterdrückung ist eingebaut.
+- **Keine zusätzlichen Tools nötig.** BlueCaster richtet den Adapter direkt in der App ein.
 
 ![Codecs-Seite von BlueCaster: LDAC 990 kbps / 96 kHz an Sony WH-1000XM4, mit der BlueCaster-Karte über den Windows-Schnelleinstellungen](../images/app_sample.png)
 
@@ -43,6 +43,8 @@ BlueCaster macht aus Ihrem Bluetooth-Adapter einen Hi-Fi-Audiosender. Damit stre
 | LC3 (LE Audio) 🧪 | 32--124 kbps pro Kanal | 16/24/32/48 kHz | 16 Bit | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps pro Kanal | 32/48 kHz | 16 Bit | ~30 ms |
 
+Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
+
 ### Codec-Unterstützung nach Plattform (Senden an Kopfhörer)
 
 | Codec | Windows 10 integriert | Windows 11 integriert | Ubuntu integriert (PipeWire) | **BlueCaster** (Windows 10 / 11) |
@@ -50,136 +52,57 @@ BlueCaster macht aus Ihrem Bluetooth-Adapter einen Hi-Fi-Audiosender. Damit stre
 | LHDC V5 | ❌ | ❌ | ❌ | ✅ |
 | LDAC | ❌ | ❌ | ✅ | ✅ |
 | aptX Adaptive | ❌ | ❌ | ❌ | ✅ |
-| Opus (A2DP-Opus von Android) | ❌ | ❌ | ✅ PipeWire 1.2+ (`opus_g`); nicht in Ubuntu 24.04 (PipeWire 1.0.5) | ✅ |
+| Opus (A2DP-Opus von Android) | ❌ | ❌ | ✅ PipeWire 1.2+ | ✅ |
 | aptX HD | ❌ | ❌ | ✅ | ✅ |
 | aptX | ✅ | ✅ | ✅ | ✅ |
 | aptX Low Latency | ❌ | ❌ | ✅ | ✅ |
-| AAC | ❌ | ✅ | ❌ nicht in den Ubuntu-Paketen | ✅ |
-| SBC XQ | ❌ | ❌ | ✅ | ✅ (Empfänger, deren SBC Dual Channel und Bitpool ≥ 29 erlaubt) |
+| AAC | ❌ | ✅ | ❌ | ✅ |
+| SBC XQ | ❌ | ❌ | ✅ | ✅ (wenn die Kopfhörer es erlauben) |
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (nur Musik, nur bei ausdrücklicher Auswahl) |
-| Opus 05 (eigenes Opus von PipeWire) | ❌ | ❌ | ✅ PipeWire 0.3.57+ (`opus_05`, nur zu PipeWire-Geräten) | ✅ (nur bei ausdrücklicher Auswahl, nur im Entwicklermodus) |
-| LC3 (LE Audio, BAP Unicast) | ❌ | ✅ auf PCs, deren Bluetooth-Hardware und -Treiber LE Audio unterstützen | ✅ PipeWire BAP `lc3` (LE Audio von BlueZ) | 🧪 experimentell, nur im Entwicklermodus (LE-Audio-Eintrag eines Geräts; GMAP mit niedriger Latenz bei Gaming-Headsets; Adapter mit Bluetooth 5.2 und ISO, [Verwendung](usage#le-audio)) |
+| Opus 05 (eigenes Opus von PipeWire) | ❌ | ❌ | ✅ (nur zu PipeWire-Geräten) | ✅ (Entwicklermodus, [Details](advanced#opus-05)) |
+| LC3 (LE Audio) | ❌ | ✅ mit LE-Audio-Hardware | ✅ | 🧪 Entwicklermodus ([Details](usage#le-audio)) |
 
-✅ unterstützt · 🧪 experimentell · ❌ nicht unterstützt. Alle Spalten beziehen sich auf die Sendeseite (PC → Kopfhörer). „Integriert“ bedeutet das Bluetooth-Audio des Betriebssystems ohne BlueCaster. Die Ubuntu-Spalte zeigt die PipeWire-Codecs von Ubuntu 26.04 (`libspa-0.2-bluetooth`).
-
-{: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05 und FastStream** sind noch nicht mit echten Kopfhörern oder Empfängern geprüft. Die Latenzwerte in der Codec-Tabelle sind typische Werte und wurden nicht mit BlueCaster gemessen.
+✅ unterstützt · 🧪 experimentell · ❌ nicht unterstützt. „Integriert“ bedeutet das Bluetooth-Audio des Betriebssystems ohne BlueCaster. Die Ubuntu-Spalte zeigt Ubuntu 26.04.
 
 {: .note }
-**Brauchen Sie nur klassisches aptX?** Windows 10 unterstützt klassisches aptX bereits im integrierten Bluetooth-Stack (nicht aptX HD, aptX LL oder aptX Adaptive). Dafür brauchen Sie BlueCaster also nicht. BlueCaster lohnt sich vor allem für LHDC V5, LDAC, aptX Adaptive, aptX HD und aptX Low Latency.
+**Brauchen Sie nur klassisches aptX?** Windows unterstützt klassisches aptX bereits. Dafür brauchen Sie BlueCaster also nicht.
 
 ### Hinweise zu den Codecs
 
-#### aptX HD und aptX Low Latency
+| Codec | Hinweise |
+|:--|:--|
+| LHDC V5 | Bei 1000 kbps / 192 kHz bestätigt. Nur verlustbehaftet: kein LHDC V2/V3 und kein verlustfreier Modus. Bei automatischer Auswahl an erster Stelle |
+| aptX Adaptive | 48 kHz, 24 Bit (44,1-kHz-Audio wird mit 48 kHz gesendet). Hoch verwendet 427 kbps mit ABR, Niedrige Latenz 265 kbps. 96 kHz (646 kbps), wenn Sie es wählen und die Kopfhörer es unterstützen. Mit echten Kopfhörern bestätigt ([Details](usage#aptx-compatibility)) |
+| Opus | A2DP-Opus von Android, 48 kHz, 256 kbps Stereo. Bei automatischer Auswahl hinter aptX Adaptive |
+| SBC XQ | Mit einem Sony WH-1000XM4 bestätigt (552 kbps). Lehnen die Kopfhörer es ab, verwendet BlueCaster normales SBC |
+| FastStream | Nur Musik. Die automatische Auswahl wählt es nie |
 
-- Beide folgen den Implementierungen von Android und PipeWire.
-- Beide bestehen Round-Trip-Tests (Kodieren und Dekodieren).
-- Keiner der beiden ist bisher mit echten Kopfhörern geprüft.
-
-#### LHDC V5
-
-- Ein Nutzer hat LHDC V5 unter v1.1.1-beta.1 mit echten LHDC-V5-Kopfhörern bei 1000 kbps / 192 kHz bestätigt ([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). v2 verwendet denselben Encoder.
-- Unterstützt wird nur das verlustbehaftete LHDC V5. Für LHDC V2/V3 (ältere Kopfhörer) und den verlustfreien Modus „LHDC-RAW“ gibt es keinen Open-Source-Encoder.
-- Bei automatischer Auswahl steht LHDC V5 an erster Stelle, noch vor LDAC.
-
-<details markdown="1">
-<summary>LHDC-V5-Encoder</summary>
-
-BlueCaster verwendet eine C-Portierung des LHDC-V5-Encoders, den Google in Android 17 aufgenommen hat (AOSP, Apache-2.0). Die Ausgabe der Portierung ist bitgenau identisch mit dem Rust-Encoder aus AOSP, und die A2DP-Signalisierung folgt `a2dp_vendor_lhdcv5` von Android.
-
-</details>
-
-#### aptX Adaptive
-
-- 48 kHz Stereo, 24 Bit. Bei Anforderung von 44,1 kHz wird mit 48 kHz aufgenommen.
-- Hoch: 427 kbps, mit ABR. Niedrige Latenz: 265 kbps (R2-Senken: 270).
-- BlueCaster streamt mit 96 kHz (Hoch, 646 kbps), wenn Sie das in den Codec-Einstellungen wählen und die Kopfhörer eine R2-Senke sind, die 96 kHz anbietet. Niedrige Latenz verwendet nie 96 kHz, und die automatische Auswahl streamt mit 48 kHz.
-- Bei automatischer Auswahl steht aptX Adaptive hinter LHDC V5 und LDAC. Sie können den Codec auch unter **Codecs** oder mit `-c aptxad` wählen.
-- Ein Nutzer hat aptX Adaptive unter 2.0.2-beta.6 mit EarFun Air Pro 4+ bei 48 kHz bestätigt (so stabil wie klassisches aptX) und inzwischen auch 96 kHz mit echten Kopfhörern ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
-- Laut Originalprojekt funktioniert der Codec unter Linux mit Bose QuietComfort Ultra (1. Generation) und B&W Px7 S2e.
-- Siehe [aptX-Familie und aptX Adaptive](usage#aptx-compatibility).
-
-<details markdown="1">
-<summary>aptX-Adaptive-Encoder</summary>
-
-BlueCaster kodiert aptX Adaptive mit dem MIT-lizenzierten, rein in Rust geschriebenen Encoder von [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux). Dessen Autoren haben die Tabellen des Encoders aus ausgelieferten Qualcomm-Binärdateien und Funkmitschnitten rekonstruiert.
-
-</details>
-
-#### Opus
-
-- Der A2DP-Opus-Herstellercodec von Android (Android 13+, Vendor ID 0x000000E0 Google).
-- 48 kHz, 20-ms-Frames, kodiert mit libopus 1.6.1.
-- 256 kbps Stereo, wie von Android angefordert (Standard 192, Mobil 128 kbps).
-- Besteht den End-to-End-Test mit einer virtuellen Senke, ist aber noch nicht mit echten Opus-Kopfhörern geprüft.
-- Bei automatischer Auswahl steht Opus hinter aptX Adaptive und vor aptX HD.
-
-#### Opus 05
-
-Opus 05 ist der eigene A2DP-Opus-Herstellercodec von PipeWire (Vendor ID 0x000005F1, Codec 0x1005; PipeWire `opus_05`). Nur PipeWire implementiert ihn. Der Empfänger muss also ein PC sein, auf dem PipeWire als A2DP-Senke läuft.
-
-- BlueCaster sendet nur Stereo-Musik (kein 5.1 / 7.1, kein Rückkanal).
-- 48 kHz, 10-ms-Frames (20 ms, wenn die Senke nur diese unterstützt).
-- Derselbe libopus-Encoder und dieselben Bitraten wie bei Opus, begrenzt auf das Limit der Senke.
-- Die automatische Auswahl wählt Opus 05 nie. Wählen Sie es unter **Codecs** oder mit `-c opus05`.
-- Besteht den End-to-End-Test mit einer virtuellen Senke, die die Fähigkeiten von PipeWire meldet, ist aber noch nicht mit einem echten PipeWire-Empfänger ausprobiert.
-
-| Ubuntu | PipeWire | Dekodiert |
-|:--|:--|:--|
-| 24.04 LTS | 1.0.5 | Nur Opus 05 |
-| 25.10 | 1.4.7 | Opus 05 und das Opus von Android |
-| 26.04 LTS | 1.6.2 | Opus 05 und das Opus von Android |
-
-Als A2DP-Senke dekodiert PipeWire Opus 05 seit 0.3.57 und das Opus von Android (`opus_g`) seit 1.2.0. Keiner der beiden Codecs ist bisher mit BlueCaster getestet.
-
-#### SBC XQ und FastStream
-
-- **SBC XQ** wurde mit einem Sony WH-1000XM4 geprüft (Dual Channel, Bitpool 43 bei 48 kHz, 552 kbps). Lehnt ein Empfänger diese Konfiguration ab, verbindet BlueCaster sich mit normalem SBC neu.
-- **FastStream** besteht den End-to-End-Test mit einer virtuellen Senke, ist aber noch nicht mit echten FastStream-Kopfhörern ausprobiert. FastStream überträgt nur Musik, und die automatische Auswahl wählt es nie.
-
-## Plattformunterstützung {#platform-support}
-
-| Komponente | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
-|:-----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster** (Fenster, Infobereich, CLI) | ✅ (noch nicht auf echter Hardware getestet) | ✅ | ❌ |
-| [Aus dem Quellcode bauen](building) (Rust, Visual Studio 2022+) | ✅ | ✅ | ❌ |
-| `bluecaster_decode` (Stream-Prüfung) | ✅ | ✅ | ❌ |
-| End-to-End-Test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
-| Virtueller Adapter `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
-| [Messempfänger](usage#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
-
-- BlueCaster selbst läuft nur unter Windows (Windows 10 oder Windows 11) und wird für x64 und ARM64 erstellt.
-- Die Linux-Werkzeuge benötigen Python 3.11 oder neuer (geprüft unter Ubuntu 26.04).
-- `setup.sh` ist für Ubuntu und Debian gedacht. Bei anderen Distributionen müssen Sie die Pakete von Hand installieren.
-
-## Geprüfte Hardware {#verified-hardware}
-
-Getestet mit Sony WH-1000XM4 und WH-1000XM6, EarFun Air Pro 4+, Grado GW100x und weiteren Modellen, an den Adaptern TP-Link UB500, einem generischen RTL8761B, dem eingebauten RTL8852BE eines Notebooks, ASUS BT400 und CSR8510. Die vollständige Liste mit Codecs, Versionen und den Berichten zu jedem Eintrag finden Sie unter **[Geprüfte Hardware](hardware)**.
-
-## Aussetzer und Verbindungsprobleme
-
-**[Aussetzer und Verbindungsprobleme](wireless)** erklärt, was hinter bisherigen Berichten zu Aussetzern und Verbindungsproblemen steckte, was Sie vor einer Meldung prüfen sollten und wie Sie die Verbindungsqualität lesen.
-
-## Zusammenarbeit mit anderen Tools
-
-**[Funktioniert mit](works-with)** listet Apps anderer Anbieter auf, die laut Nutzern mit BlueCaster funktionieren, etwa Apps zur Steuerung von Ohrhörern. BlueCaster entwickelt und unterstützt sie nicht.
+{: .warning }
+**aptX HD, aptX Low Latency, Opus, Opus 05 und FastStream** sind noch nicht mit echten Kopfhörern geprüft.
 
 ## Aufnahmemodi
 
-BlueCaster nimmt das Audio über WASAPI auf und bietet drei Modi:
-
-| Modus | Beschreibung | Anwendungsfall |
+| Modus | Was BlueCaster sendet | Anwendungsfall |
 |:------|:-------------|:---------------|
-| **Standardgerät** | Nimmt die gesamte Systemausgabe des Standardwiedergabegeräts auf | Einfache Einrichtung -- alle Klänge werden gestreamt |
-| **Virtuelles Gerät** | Nimmt von einem ausgewählten virtuellen Audiogerät auf (z. B. VB-CABLE, VoiceMeeter) | Bestimmte Apps an Bluetooth leiten, während der übrige Ton auf den Lautsprechern bleibt |
-| **Anwendung** | Nimmt nur auf, was eine einzelne App wiedergibt, nach deren eigener Verarbeitung (Windows 11 / Windows 10 2004+) | Eine einzelne App senden oder die Ausgabe einer systemweiten Effekt-App (Equalizer, Klangverbesserer) |
+| **Standardgerät** | Den gesamten Ton des Standardwiedergabegeräts | Einfache Einrichtung: Jeder Ton geht an die Kopfhörer |
+| **Virtuelles Gerät** | Ein virtuelles Audiogerät wie VB-CABLE oder VoiceMeeter | Einige Apps an Bluetooth senden, den übrigen Ton auf den Lautsprechern lassen |
+| **Anwendung** | Den Ton einer einzelnen App (Windows 11 / Windows 10 2004+) | Eine einzelne App oder die Ausgabe einer Equalizer-App |
 
-- **Virtuelles Gerät**: BlueCaster kann das ausgewählte virtuelle Gerät zum Windows-Standardwiedergabegerät machen (**Bei Verbindung als Windows-Standardausgabe festlegen**). BlueCaster nimmt dann die Loopback-Ausgabe dieses Geräts auf. Jede App, die auf dem virtuellen Gerät wiedergibt, wird so über Bluetooth gestreamt. Endet das Streaming, wird das vorherige Standardgerät wiederhergestellt.
-- **Standardgerät**: Das Standardwiedergabegerät behält den Ton. Er ist dort und zusätzlich über Bluetooth zu hören.
-- Lässt sich das ausgewählte virtuelle Gerät nicht öffnen, sendet BlueCaster stattdessen den Systemton und weist Sie darauf hin.
+Mit **Standardgerät** spielt der Ton auch weiter über die Lautsprecher des PCs. Siehe [Aufnahmemodi](usage#capture-modes).
 
-Siehe [Aufnahmemodi](usage#capture-modes).
+## Funktionen
+
+- **Automatische Codec-Wahl** mit ABR für instabile Verbindungen (LDAC, LHDC V5, aptX Adaptive, SBC)
+- **Automatische Neuverbindung** nach einem Verbindungsabbruch und nach dem Energiesparmodus
+- **Fenster, Infobereich und Befehlszeile** ([Verwendung](usage))
+- **Kopfhörersteuerung**: synchrone Lautstärke sowie Tasten für Wiedergabe/Pause und Titelwechsel ([Verwendung](usage#headphone-buttons))
+- **Einstellungen pro Gerät**: Jedes Audiogerät hat einen eigenen Codec und eine eigene Quelle
+- **Verbindungsqualität und Meiden von WLAN-Kanälen** ([Verwendung](usage#link-quality))
+- **Automatische Updates**, die warten, bis das Audiogerät getrennt ist ([Verwendung](usage#updates))
+- **Diagnose** für Fehlerberichte
+- **10 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch und Russisch
+- **LE Audio** (experimentell, Entwicklermodus) ([Verwendung](usage#le-audio))
 
 ## Funktionsweise
 
@@ -201,26 +124,11 @@ flowchart TD
     usb -.-> hp["Kopfhörer"]
 ```
 
-BlueCaster umgeht den Bluetooth-Stack von Windows vollständig.
+BlueCaster umgeht den Bluetooth-Stack von Windows: [BTstack](https://github.com/bluekitchen/btstack) steuert den USB-Adapter über WinUSB direkt an. Wenn Sie das Fenster schließen, läuft der Ton weiter ([Architektur](architecture)).
 
-- BlueCaster kommuniziert über WinUSB direkt mit einem USB-Bluetooth-Adapter.
-- [BTstack](https://github.com/bluekitchen/btstack) bildet den kompletten Bluetooth-Protokollstack im Benutzermodus ab.
-- Ein kleines Hintergrundprogramm (`bluecaster-core.exe`, mit dem Symbol im Infobereich) streamt das Audio. Das Fenster zeigt nur den Status dieses Programms an. Wenn Sie das Fenster schließen, läuft der Ton also weiter (siehe [Architektur](architecture)).
+## Mehr
 
-## Funktionen
-
-- **Mehrere Codecs**: LHDC V5, LDAC, aptX Adaptive, aptX, AAC, aptX HD, aptX Low Latency, Opus, Opus 05, FastStream, SBC XQ und SBC mit automatischer Aushandlung
-- **LE Audio (experimentell, nur im Entwicklermodus)**: LC3 an LE-Audio-Kopfhörer und -Ohrhörer (BAP Unicast, beide Ohrhörer eines Paars, Headset-Lautstärke, Medientasten, GMAP mit niedriger Latenz). Benötigt einen Adapter mit isochronen Kanälen nach Bluetooth 5.2. LE Audio funktioniert auf echten Adaptern noch nicht zuverlässig, auch nicht auf dem MediaTek MT7925 ([Verwendung](usage#le-audio))
-- **Drei Aufnahmemodi**: System-Loopback, Umleitung über ein virtuelles Audiogerät oder die Ausgabe einer einzelnen Anwendung
-- **Fenster, Infobereich und CLI**: ein Fenster für Einrichtung und Diagnose, ein Flyout und ein Menü im Infobereich für das alltägliche Verbinden sowie eine Befehlszeile (siehe [Verwendung](usage))
-- **WinUSB in der App**: weist dem Adapter den WinUSB-Treiber zu und stellt den ursprünglichen Treiber wieder her, ohne Zadig (siehe [Einrichtung](setup#winusb)). Kopfhörer, die Windows über den Adapter gekoppelt hat, verbinden sich ohne erneutes Koppeln
-- **Einrichtung beim ersten Start**: Adapter, Treiber und Firmware, Kopfhörer, erste Verbindung, allgemeine Einstellungen
-- **ABR**: Adaptive Bitrate für instabile Verbindungen (LDAC, LHDC V5 und aptX Adaptive; adaptiver Bitpool für SBC und SBC XQ)
-- **Automatische Neuverbindung**: Verbindet sich nach einem Verbindungsabbruch erneut (3 Versuche; 10, wenn der Adapter neu starten muss) und wenn der PC aus dem Energiesparmodus aufwacht. Ausschalten können Sie das mit **Automatisch wieder verbinden** unter **Audiogeräte**
-- **Verbindungsqualität und AFH**: Zeigt, was gesendet wird, den RSSI und die genutzten Kanäle. Teilt dem Adapter mit, welche WLAN-Kanäle er meiden soll (siehe [Verwendung](usage#link-quality))
-- **Kopfhörersteuerung (AVRCP)**: Lautstärkeregler, synchron mit den Kopfhörern und der Windows-Lautstärke. Die Tasten der Kopfhörer für Wiedergabe/Pause, Weiter und Zurück steuern die Wiedergabe auf dem PC (siehe [Verwendung](usage#headphone-buttons))
-- **Einstellungen pro Gerät**: Jedes Audiogerät hat einen eigenen Codec (mit dessen Einstellungen) und eine eigene Ausgabequelle. Die Geräte stehen nebeneinander auf Start und lassen sich über den Infobereich verbinden
-- **Updates**: Die installierte Version aktualisiert sich automatisch, sobald das Audiogerät getrennt ist (siehe [Verwendung](usage#updates))
-- **Lokalisierung**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch und Russisch
-- **Realtek-Firmware**: Geführter Firmware-Download für Realtek-Adapter
-- **Diagnose**: Verbindungsablauf, Protokoll, HCI-Mitschnitt, Diagnoseinformationen für Fehlerberichte, Peer-Empfängertest mit einem Linux-PC (siehe [Verwendung](usage#receiver))
+- **[Geprüfte Hardware](hardware)**: Adapter und Kopfhörer, die Nutzer ausprobiert haben, etwa Sony WH-1000XM4, EarFun Air Pro 4+, TP-Link UB500 und das eingebaute Bluetooth von Notebooks
+- **[Aussetzer und Verbindungsprobleme](wireless)**: was Sie prüfen sollten, bevor Sie ein Problem melden
+- **[Funktioniert mit](works-with)**: Apps anderer Anbieter, etwa zur Steuerung von Ohrhörern
+- **[Erweiterte Funktionen und Entwicklermodus](advanced)**: Werkzeuge für Fortgeschrittene, Diagnose und Entwicklerfunktionen

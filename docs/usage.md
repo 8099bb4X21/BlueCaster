@@ -391,7 +391,7 @@ BlueCaster keeps its settings, saved devices, pairings and logs in `%AppData%\Bl
 {: .warning }
 Don't run BlueCaster on two installations with the same folder at the same time.
 
-## CLI Mode
+## CLI Mode {#cli-mode}
 
 `bluecaster-core.exe --cli` streams from a console, using the same core as the window.
 

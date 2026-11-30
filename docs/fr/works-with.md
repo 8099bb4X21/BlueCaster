@@ -8,14 +8,10 @@ nav_order: 2.6
 # Compatible avec
 {: .no_toc }
 
-Applications et outils tiers qui fonctionnent avec BlueCaster, tels que leurs auteurs ou leurs utilisateurs nous les ont signalés dans les issues.
+Applications tierces qui fonctionnent avec BlueCaster, signalées par des utilisateurs ou par les auteurs de ces applications.
 
 {: .warning }
-> Ces outils **ne font pas partie de BlueCaster**. Le projet BlueCaster ne les crée pas, ne les teste pas et ne les prend pas en charge. Ils ne figurent ici que parce que quelqu'un a signalé qu'ils fonctionnent avec BlueCaster.
->
-> - Nous déclinons toute responsabilité si un outil ne fonctionne pas, cesse de fonctionner après une mise à jour de l'un ou l'autre programme, ou cause un problème quelconque.
-> - Consultez la licence et la documentation propres à chaque projet.
-> - Signalez d'abord les problèmes d'un outil au projet de cet outil.
+Ces outils **ne font pas partie de BlueCaster**. Le projet BlueCaster ne les crée pas, ne les teste pas, ne les prend pas en charge et décline toute responsabilité à leur sujet. Signalez les problèmes au projet de l'outil concerné.
 
 ## Table des matières
 {: .no_toc .text-delta }
@@ -31,34 +27,14 @@ Applications et outils tiers qui fonctionnent avec BlueCaster, tels que leurs au
 
 ### EncoDeck
 
-- Contrôle des écouteurs et casques : batterie, contrôle du bruit, EQ et gestes.
-- Se connecte au canal nommé du cœur comme second client. EncoDeck peut alors :
-  - afficher l'état du flux et le codec,
-  - démarrer et arrêter les profils,
-  - régler le volume AVRCP,
-  - aider à l'attribution de WinUSB.
-- Les réglages des écouteurs passent par la liaison Bluetooth de BlueCaster elle-même, grâce au relais RFCOMM.
-- Le relais RFCOMM nécessite BlueCaster 2.0.2-beta.10 ou ultérieur. Il n'a été essayé que dans l'émulateur jusqu'ici.
+- Affiche la batterie et règle le contrôle du bruit, l'égaliseur et les gestes via la liaison Bluetooth de BlueCaster.
+- Affiche l'état du flux et le codec, démarre et arrête les profils, règle le volume et aide à attribuer WinUSB.
+- Les réglages des écouteurs n'ont été essayés que dans l'émulateur jusqu'ici.
 
 ## Ajouter un outil
 
-Vous avez créé ou trouvé un outil qui fonctionne avec BlueCaster ? Dites-le-nous dans une [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) en indiquant :
-
-- son nom et un lien,
-- sa licence,
-- ce qu'il fait avec BlueCaster,
-- les versions que vous avez essayées.
-
-Figurer ici n'est ni une évaluation ni une recommandation.
+Vous connaissez un outil qui fonctionne avec BlueCaster ? Dites-le-nous dans une [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) en indiquant son nom, un lien, sa licence, ce qu'il fait et les versions essayées. Figurer ici n'est pas une recommandation.
 
 ## Pour les auteurs d'outils
 
-Les outils communiquent avec le cœur par le même canal nommé par utilisateur que la fenêtre de BlueCaster. La page **[Intégration (IPC)](integration)** décrit :
-
-- le protocole,
-- les méthodes destinées aux outils,
-- le relais RFCOMM,
-- les règles de compatibilité (vérification des fonctionnalités, changement de nom du canal en 3.0.0).
-
-{: .note }
-Le protocole et le cœur peuvent encore changer d'une version à l'autre.
+Les outils communiquent avec le cœur par le même canal nommé que la fenêtre de BlueCaster. La page [Intégration (IPC)](integration) décrit le protocole, les méthodes destinées aux outils, le relais RFCOMM et les règles de compatibilité. Le protocole peut encore changer d'une version à l'autre.
