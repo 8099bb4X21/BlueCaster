@@ -53,6 +53,7 @@ The emulator's checks parse the log lines, so do not reword them.
 | `app/src/ui/src/`, `app/src/crates/ui-model/src/` | The LE parts of the window: see [below](#ui) |
 | `tools/a2dp_decode/le_audio_decode.cpp` | `bluecaster_decode --le-audio` |
 | `tools/emu/emu_le_audio_sink.py`, `tools/emu/le_audio/` | Bumble LE Audio sink(s). `le_audio/<profile>.py` = the sink side of each profile; `le_audio/mic.py` + `mic_frames.py` = the headset microphone (`--mic`) |
+| `tools/emu/lea_probe.py` | Research probe on a real WinUSB adapter (not the emulator): poses as a real headset (its PACS records, Qualcomm vendor PACs included) and logs what a source configures (ASE Control Point writes decoded, CIS parameters, SDU sizes; the first SDUs of each CIS saved). For vendor codecs over LE (aptX Lite / Adaptive) |
 | `tools/emu/le_audio_tests/` | `run_test.py --le-audio` cases and checks, one file per profile (`core.py`, `privacy.py`, `csip.py`, `vcp.py`, `mcp.py`, `ccp.py`, `tmap_gmap.py`, `bas.py`, `mic.py`, `gatt_cache.py`) |
 
 ### The `le-audio` crate
