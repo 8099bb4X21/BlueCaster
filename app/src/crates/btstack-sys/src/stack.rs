@@ -768,6 +768,11 @@ impl Stack {
         status
     }
 
+    pub fn cmd_read_clock(&self, handle: u16) -> u8 {
+        // SAFETY: called on the BTstack thread.
+        unsafe { ffi::bluecaster_cmd_read_clock(handle) }
+    }
+
     pub fn cmd_read_link_quality(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
         let status = unsafe { ffi::bluecaster_cmd_read_link_quality(con_handle) };

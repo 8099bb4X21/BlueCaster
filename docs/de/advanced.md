@@ -130,6 +130,15 @@ Experimente, alle standardmäßig aus. Unter **Kopplungsschlüssel und Windows**
 - Bei einem Sony-Gerät, das ein Nutzer getestet hat, verzerren 12 Blöcke den Ton und können die Verbindung trennen. Die Ausgabe des Encoders lässt sich korrekt dekodieren, und die anderen Blockzahlen spielen einwandfrei.
 - Ihre Auswahl bleibt gespeichert, wird aber nicht verwendet, solange der Entwicklermodus aus ist.
 
+### aptX Adaptive: Quellgesteuert {#aptx-adaptive-source-timed}
+
+Der Schalter **Quellgesteuert** in den Einstellungen von aptX Adaptive und aptX Adaptive LL erfordert den Entwicklermodus.
+
+- Er ist für Kopfhörer gedacht, die mit aptX Adaptive stumm bleiben, etwa die Bose QC Ultra Headphones.
+- BlueCaster versieht jedes Paket mit dem Abspielzeitpunkt nach dem Takt des Bluetooth-Adapters.
+- Der Adapter muss diesen Takt melden können. Kann er das nicht, startet der Stream nicht, und das Protokoll nennt den Grund.
+- Ihre Auswahl bleibt gespeichert, wird aber nicht verwendet, solange der Entwicklermodus ausgeschaltet ist.
+
 ### Opus (PipeWire) {#opus-pipewire}
 
 - Die Karte **Opus (PipeWire)** ist der Codec Opus 05 von PipeWire, für PipeWire-Senken. Die Karte erscheint nur im Entwicklermodus.

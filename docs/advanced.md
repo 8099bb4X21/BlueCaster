@@ -129,6 +129,15 @@ Experiments, all off by default. Under **Pairing keys and Windows**:
 - On one Sony device a user tested, 12 blocks garble the sound and may cause a disconnect. The encoder's output decodes correctly, and the other block counts play fine.
 - Your choices stay saved, but are not used while developer mode is off.
 
+### aptX Adaptive: Source-timed {#aptx-adaptive-source-timed}
+
+The **Source-timed** switch, in the settings of aptX Adaptive and aptX Adaptive LL, needs developer mode.
+
+- It is for headphones that stay silent with aptX Adaptive, such as the Bose QC Ultra Headphones.
+- BlueCaster marks each packet with the time to play it, taken from the Bluetooth adapter's clock.
+- The adapter must be able to report that clock. If it cannot, the stream does not start and the log says why.
+- Your choice stays saved, but is not used while developer mode is off.
+
 ### Opus (PipeWire) {#opus-pipewire}
 
 - The **Opus (PipeWire)** card is PipeWire's Opus 05 codec, for PipeWire sinks. The card appears in developer mode only.

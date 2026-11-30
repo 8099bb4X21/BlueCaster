@@ -7,4 +7,9 @@ export type CodecValues = { quality: string, sample_rate: number, bit_depth: num
 /**
  * LHDC V5: low latency asked for (issue #543)
  */
-lhdcv5_low_latency: boolean, sbc_bitpool: number, sbcxq_bitpool: number, sbc_min_bitpool: number, sbcxq_min_bitpool: number, sbc_blocks: number, sbc_subbands: number, sbc_allocation: string, sbc_channel_mode: string, unlisted_options: boolean, };
+lhdcv5_low_latency: boolean, 
+/**
+ * aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
+ * host-timed stream)
+ */
+aptxad_source_timed: boolean, sbc_bitpool: number, sbcxq_bitpool: number, sbc_min_bitpool: number, sbcxq_min_bitpool: number, sbc_blocks: number, sbc_subbands: number, sbc_allocation: string, sbc_channel_mode: string, unlisted_options: boolean, };

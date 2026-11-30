@@ -96,6 +96,10 @@ pub struct Profile {
     /// LHDC V5: low latency asked for (issue #543)
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lhdcv5_low_latency: bool,
+    /// aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
+    /// host-timed stream)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub aptxad_source_timed: bool,
     /// Legacy (v1, and v2 before issue #86's Codecs redesign): whether a
     /// codec the device does not offer falls back to another. Kept in the
     /// file but no longer used: a profile falls back to the first codec in
@@ -271,6 +275,7 @@ impl Default for Profile {
             quality: hq(),
             abr: false,
             lhdcv5_low_latency: false,
+            aptxad_source_timed: false,
             codec_fallback: true,
             codec_forced: false,
             unlisted_options: false,
@@ -330,6 +335,9 @@ pub struct CodecValues {
     /// LHDC V5: low latency asked for ([`Profile::lhdcv5_low_latency`])
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lhdcv5_low_latency: bool,
+    /// aptX Adaptive: source-timed asked for ([`Profile::aptxad_source_timed`])
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub aptxad_source_timed: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub sbc_bitpool: u8,
     #[serde(skip_serializing_if = "is_zero")]
@@ -357,6 +365,7 @@ impl CodecValues {
         req.quality = Quality::from_key(&self.quality);
         req.abr = self.abr;
         req.lhdcv5_low_latency = self.lhdcv5_low_latency;
+        req.aptxad_source_timed = self.aptxad_source_timed;
         req.sbc_bitpool = self.sbc_bitpool;
         req.sbcxq_bitpool = self.sbcxq_bitpool;
         req.sbc_min_bitpool = self.sbc_min_bitpool;
@@ -385,6 +394,7 @@ impl Default for CodecValues {
             bit_depth: 0,
             abr: false,
             lhdcv5_low_latency: false,
+            aptxad_source_timed: false,
             sbc_bitpool: 0,
             sbcxq_bitpool: 0,
             sbc_min_bitpool: 0,
@@ -446,6 +456,7 @@ impl Profile {
             bit_depth: self.bit_depth,
             abr: self.abr,
             lhdcv5_low_latency: self.lhdcv5_low_latency,
+            aptxad_source_timed: self.aptxad_source_timed,
             sbc_bitpool: self.sbc_bitpool,
             sbcxq_bitpool: self.sbcxq_bitpool,
             sbc_min_bitpool: self.sbc_min_bitpool,
@@ -491,6 +502,7 @@ impl Profile {
             bit_depth: d.bit_depth,
             abr: d.abr,
             lhdcv5_low_latency: d.lhdcv5_low_latency,
+            aptxad_source_timed: d.aptxad_source_timed,
             sbc_bitpool: d.sbc_bitpool,
             sbcxq_bitpool: d.sbcxq_bitpool,
             sbc_min_bitpool: d.sbc_min_bitpool,
@@ -727,6 +739,7 @@ impl Profile {
             quality: Quality::from_key(&self.quality),
             abr: self.abr,
             lhdcv5_low_latency: self.lhdcv5_low_latency,
+            aptxad_source_timed: self.aptxad_source_timed,
             sbc_bitpool: self.sbc_bitpool,
             sbcxq_bitpool: self.sbcxq_bitpool,
             sbc_min_bitpool: self.sbc_min_bitpool,

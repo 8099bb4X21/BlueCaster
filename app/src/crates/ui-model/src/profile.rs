@@ -119,6 +119,7 @@ pub fn new_profile() -> Profile {
         quality: "hq".into(),
         abr: false,
         lhdcv5_low_latency: false,
+        aptxad_source_timed: false,
         codec_fallback: true,
         codec_forced: false,
         unlisted_options: false,
@@ -308,6 +309,7 @@ pub fn codec_values(p: &Profile) -> CodecValues {
         bit_depth: p.bit_depth,
         abr: p.abr,
         lhdcv5_low_latency: p.lhdcv5_low_latency,
+        aptxad_source_timed: p.aptxad_source_timed,
         sbc_bitpool: p.sbc_bitpool,
         sbcxq_bitpool: p.sbcxq_bitpool,
         sbc_min_bitpool: p.sbc_min_bitpool,
@@ -370,6 +372,7 @@ pub fn with_codec(p: &Profile, codec: &str, values: Option<&CodecValues>) -> Pro
             c.bit_depth = v.bit_depth;
             c.abr = v.abr;
             c.lhdcv5_low_latency = v.lhdcv5_low_latency;
+            c.aptxad_source_timed = v.aptxad_source_timed;
             c.sbc_bitpool = v.sbc_bitpool;
             c.sbcxq_bitpool = v.sbcxq_bitpool;
             c.sbc_min_bitpool = v.sbc_min_bitpool;
@@ -788,6 +791,7 @@ pub fn tone_params(p: &Profile) -> Method {
         max_media_payload: (p.max_media_payload != 0).then_some(p.max_media_payload),
         abr: Some(p.abr),
         lhdcv5_low_latency: Some(p.lhdcv5_low_latency),
+        aptxad_source_timed: Some(p.aptxad_source_timed),
         // As a profile: a codec the device does not offer falls back (issue #86)
         codec_fallback: Some(true),
     }

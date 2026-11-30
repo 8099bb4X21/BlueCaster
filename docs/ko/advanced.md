@@ -130,6 +130,15 @@ SBC와 SBC XQ 설정의 **프레임 구성**은 개발자 모드에서만 쓸 �
 - 한 사용자가 시험한 Sony 장치에서는 12블록이면 소리가 깨지고 연결이 끊길 수 있습니다. 인코더 출력은 올바르게 디코딩되며, 다른 블록 수는 정상 재생됩니다.
 - 고른 값은 저장된 채로 남지만, 개발자 모드가 꺼져 있는 동안에는 사용되지 않습니다.
 
+### aptX Adaptive: 소스 타이밍 {#aptx-adaptive-source-timed}
+
+aptX Adaptive와 aptX Adaptive LL 설정의 **소스 타이밍** 스위치는 개발자 모드에서만 사용할 수 있습니다.
+
+- aptX Adaptive에서 소리가 나지 않는 헤드폰용입니다(예: Bose QC Ultra Headphones).
+- 켜면 BlueCaster가 Bluetooth 어댑터의 클럭을 기준으로 각 패킷에 재생 시각을 넣습니다.
+- 어댑터가 클럭을 보고하지 못하면 스트리밍이 시작되지 않고 로그에 이유가 기록됩니다.
+- 개발자 모드가 꺼져 있는 동안 이 설정은 저장된 채로 사용되지 않습니다.
+
 ### Opus (PipeWire) {#opus-pipewire}
 
 - **Opus (PipeWire)** 카드는 PipeWire 싱크용 코덱인 PipeWire의 Opus 05입니다. 이 카드는 개발자 모드에서만 표시됩니다.

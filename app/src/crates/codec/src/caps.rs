@@ -150,6 +150,8 @@ const APTXAD_RATE_48000: u8 = 0x10;
 /// 96 kHz as configured (both bits, as a Snapdragon phone sends it)
 const APTXAD_RATE_96000: u8 = 0xA0;
 const APTXAD_SOURCE_TYPE_HOST: u8 = 0x02;
+/// Where the configured rate and source type are (after the vendor header)
+const APTXAD_RATE: usize = 6;
 const APTXAD_CH_STEREO: u8 = 0x02;
 const APTXAD_CH_JOINT_STEREO: u8 = 0x08;
 const APTXAD_DATA: usize = 8;
@@ -1543,7 +1545,9 @@ impl RemoteCaps {
                 let rc = &self.aptxad_info;
                 let byte = |i: usize| rc.get(i).copied().unwrap_or(0);
                 let mode = if byte(7) & APTXAD_CH_STEREO != 0 { APTXAD_CH_STEREO } else { APTXAD_CH_JOINT_STEREO };
-                let rate = freq | APTXAD_SOURCE_TYPE_HOST;
+                // Source-timed (the profile's choice): no host source type,
+                // the packets carry their time to play on the piconet clock
+                let rate = if asks.aptxad_source_timed { freq } else { freq | APTXAD_SOURCE_TYPE_HOST };
                 let info = if self.aptxad_r2() {
                     aptxad_element(rate, mode, &APTXAD_R2_DATA)
                 } else {
@@ -1623,6 +1627,9 @@ pub struct Asks {
     pub vbr: bool,
     /// LHDC V5's low latency (P9[6]); the encoder then runs every 10 ms
     pub lhdcv5_low_latency: bool,
+    /// aptX Adaptive source-timed: without the host source type, for sinks
+    /// that drop a host-timed stream (the Bose QC Ultra)
+    pub aptxad_source_timed: bool,
 }
 
 /// SET_CONFIGURATION of a stream
@@ -1631,6 +1638,19 @@ pub struct Configuration {
     pub kind: CodecKind,
     pub remote_seid: u8,
     pub request: ConfigRequest,
+}
+
+impl Configuration {
+    /// aptX Adaptive configured source-timed (no host source type,
+    /// [`Asks::aptxad_source_timed`])
+    pub fn aptxad_source_timed(&self) -> bool {
+        match &self.request {
+            ConfigRequest::Vendor(info) if self.kind == CodecKind::AptxAdaptive => {
+                info.get(APTXAD_RATE).is_some_and(|r| r & APTXAD_SOURCE_TYPE_HOST == 0)
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2804,6 +2824,18 @@ mod tests {
                 Err(ConfigError::SampleRate(CodecKind::AptxAdaptive, 44100))
             );
         }
+
+        // Source-timed when asked for: without the host source type
+        let mut r2 = RemoteCaps::default();
+        r2.add_vendor(9, &r2_aptxad(0x0F00_0000)[..30]);
+        let host = r2.configuration(CodecKind::AptxAdaptive, 48000, 2, 24).unwrap();
+        assert!(!host.aptxad_source_timed());
+        let asks = Asks { aptxad_source_timed: true, ..Asks::default() };
+        let source =
+            r2.configuration_with(CodecKind::AptxAdaptive, 48000, 2, 24, asks, sbc::SbcParams::default()).unwrap();
+        assert!(source.aptxad_source_timed());
+        let ConfigRequest::Vendor(info) = source.request else { panic!("not a vendor configuration") };
+        assert_eq!(info[APTXAD_RATE], APTXAD_RATE_48000);
 
         // R2 sinks get the source's own R2 block, whatever their features
         for features in [0x0F00_0000, 0x0F00_0003, 0x0F00_0017] {

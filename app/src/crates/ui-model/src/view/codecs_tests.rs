@@ -600,6 +600,39 @@ fn aptx_adaptive_ll_is_a_card_of_its_own() {
     assert_eq!(ll.abr, None);
 }
 
+// The Bose QC Ultra drops a host-timed stream: in developer mode both aptX
+// Adaptive cards offer source timing (LL's is aptX Adaptive too), each its own
+#[test]
+fn both_aptx_adaptive_cards_offer_source_timing_each_its_own() {
+    let mut snap = snapshot();
+    let d = device(&snap, EARFUN);
+    // Not outside developer mode, where the core does not use it either
+    let p = props(&snap, d, None);
+    assert_eq!(settings_view(&open(&snap, EARFUN, "aptxad"), &p).source_timed, None);
+    assert_eq!(settings_view(&open(&snap, EARFUN, "aptxadll"), &p).source_timed, None);
+    snap.settings.developer_mode = true;
+    let d = device(&snap, EARFUN);
+    let p = props(&snap, d, None);
+    assert_eq!(settings_view(&open(&snap, EARFUN, "aptxad"), &p).source_timed, Some(false));
+    assert_eq!(settings_view(&open(&snap, EARFUN, "aptxadll"), &p).source_timed, Some(false));
+    assert_eq!(settings_view(&open(&snap, EARFUN, "aac"), &p).source_timed, None);
+    // aptX Adaptive chosen as it is, then LL's with source timing on
+    let base = shown_profile(&snap, &entry(&snap, EARFUN));
+    let ad = chosen_profile(&base, false, "aptxad", None, None, false);
+    assert!(!ad.aptxad_source_timed);
+    let mut ll = settings_start("aptxadll", &ad, crate::profile::kept_for(&ad, "aptxadll"), &p);
+    assert!(apply_change(&mut ll, Change::AptxadSourceTimed(true), &p));
+    assert_eq!(settings_view(&ll, &p).source_timed, Some(true));
+    let on = chosen_profile(&ad, false, "aptxadll", Some(&values_of(&ll)), None, false);
+    assert_eq!((on.codec.as_str(), on.quality.as_str(), on.aptxad_source_timed), ("aptxad", "ll", true));
+    // aptX Adaptive's own card kept its own setting, and comes back with it
+    let own = settings_start("aptxad", &on, crate::profile::kept_for(&on, "aptxad"), &p);
+    assert_eq!(settings_view(&own, &p).source_timed, Some(false));
+    let back = chosen_profile(&on, false, "aptxad", None, None, false);
+    assert_eq!((back.quality.as_str(), back.aptxad_source_timed), ("hq", false));
+    assert!(crate::profile::kept_for(&back, "aptxadll").is_some_and(|v| v.aptxad_source_timed));
+}
+
 #[test]
 fn sbc_and_sbc_xq_keep_their_own_settings() {
     let snap = snapshot();

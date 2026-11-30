@@ -272,6 +272,12 @@ impl LinkStats {
         self.link.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// The A2DP link's piconet clock reading ([`LinkDetails::piconet_clock`])
+    /// alone: the encode thread asks every second
+    pub fn piconet_clock(&self) -> Option<(u32, std::time::Instant)> {
+        self.link.lock().unwrap_or_else(|e| e.into_inner()).piconet_clock
+    }
+
     pub(crate) fn set_link(&self, d: LinkDetails) {
         *self.link.lock().unwrap_or_else(|e| e.into_inner()) = d;
     }
@@ -306,6 +312,12 @@ pub struct LinkRadio {
 /// not answer that command (the reading is then skipped for the session).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LinkDetails {
+    /// The piconet clock in µs (Read Clock) and when it was read: a
+    /// source-timed aptX Adaptive stream's time base
+    pub piconet_clock: Option<(u32, std::time::Instant)>,
+    /// The controller does not have Read Clock (or left it unanswered):
+    /// there will be no [`LinkDetails::piconet_clock`]
+    pub piconet_clock_unavailable: bool,
     /// The remote device's controller (Read Remote Version Information)
     pub remote_version: Option<RemoteVersion>,
     /// What the remote device's controller supports (LMP features page 0,

@@ -18,7 +18,12 @@ quality: string, abr: boolean,
 /**
  * LHDC V5: low latency asked for (issue #543)
  */
-lhdcv5_low_latency: boolean, codec_fallback: boolean, 
+lhdcv5_low_latency: boolean, 
+/**
+ * aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
+ * host-timed stream)
+ */
+aptxad_source_timed: boolean, codec_fallback: boolean, 
 /**
  * The codec was chosen on its card while the device did not offer it:
  * asked for anyway, no fallback (issue #86)
@@ -97,8 +102,8 @@ le_alone_channel: string,
  * the voice link (mono call quality) for as long as they stream;
  * "auto": only while an application records from mic_device_id's
  * capture side (the cable's "CABLE Output"), full-quality A2DP
- * otherwise. LE Audio keeps its media quality either way ("auto" is
- * "on" there).
+ * otherwise. LE Audio plays at the microphone's preset with either
+ * ("auto" is "on" there).
  */
 headset_mic: string, 
 /**

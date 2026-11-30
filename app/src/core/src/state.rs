@@ -232,6 +232,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         quality: p.quality.clone(),
         abr: p.abr,
         lhdcv5_low_latency: p.lhdcv5_low_latency,
+        aptxad_source_timed: p.aptxad_source_timed,
         codec_fallback: p.codec_fallback,
         codec_forced: p.codec_forced,
         unlisted_options: p.unlisted_options,
@@ -284,6 +285,7 @@ fn to_ipc_codec_values(v: &profiles::CodecValues) -> ipc::CodecValues {
         bit_depth: v.bit_depth,
         abr: v.abr,
         lhdcv5_low_latency: v.lhdcv5_low_latency,
+        aptxad_source_timed: v.aptxad_source_timed,
         sbc_bitpool: v.sbc_bitpool,
         sbcxq_bitpool: v.sbcxq_bitpool,
         sbc_min_bitpool: v.sbc_min_bitpool,
@@ -303,6 +305,7 @@ fn from_ipc_codec_values(v: &ipc::CodecValues) -> profiles::CodecValues {
         bit_depth: v.bit_depth,
         abr: v.abr,
         lhdcv5_low_latency: v.lhdcv5_low_latency,
+        aptxad_source_timed: v.aptxad_source_timed,
         sbc_bitpool: v.sbc_bitpool,
         sbcxq_bitpool: v.sbcxq_bitpool,
         sbc_min_bitpool: v.sbc_min_bitpool,
@@ -336,6 +339,7 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.quality = p.quality.clone();
     c.abr = p.abr;
     c.lhdcv5_low_latency = p.lhdcv5_low_latency;
+    c.aptxad_source_timed = p.aptxad_source_timed;
     c.codec_fallback = p.codec_fallback;
     c.codec_forced = p.codec_forced;
     c.unlisted_options = p.unlisted_options;
@@ -1257,6 +1261,7 @@ fn to_ipc_codec_details(d: bluecaster_core::CodecDetails) -> ipc::CodecDetails {
             max_bitrate: c.max_bitrate,
             lhdcv5_low_latency: c.lhdcv5_low_latency,
         }),
+        aptx_adaptive: d.aptx_adaptive.map(|a| ipc::AptxAdaptiveDetails { r2: a.r2, source_timed: a.source_timed }),
     }
 }
 
@@ -1405,6 +1410,7 @@ pub struct CustomStream {
     pub max_media_payload: Option<u16>,
     pub abr: Option<bool>,
     pub lhdcv5_low_latency: Option<bool>,
+    pub aptxad_source_timed: Option<bool>,
     pub codec_fallback: Option<bool>,
 }
 
@@ -1644,6 +1650,7 @@ pub fn custom_request(c: &CustomStream, legacy_max_media_payload: u16) -> Result
         quality: if c.quality.trim().is_empty() { "hq".into() } else { c.quality.trim().to_ascii_lowercase() },
         abr: c.abr.unwrap_or(false),
         lhdcv5_low_latency: c.lhdcv5_low_latency.unwrap_or(false),
+        aptxad_source_timed: c.aptxad_source_timed.unwrap_or(false),
         codec_fallback: c.codec_fallback.unwrap_or(false),
         sample_rate: c.sample_rate.unwrap_or(0),
         bit_depth: c.bit_depth.unwrap_or(0),
@@ -4338,6 +4345,7 @@ impl CoreState {
                 max_media_payload,
                 abr,
                 lhdcv5_low_latency,
+                aptxad_source_timed,
                 codec_fallback,
             } => {
                 let c = CustomStream {
@@ -4353,6 +4361,7 @@ impl CoreState {
                     max_media_payload,
                     abr,
                     lhdcv5_low_latency,
+                    aptxad_source_timed,
                     codec_fallback,
                 };
                 self.start_custom(&c).map(|()| Value::Null)

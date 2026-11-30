@@ -130,6 +130,15 @@ Des expériences, toutes désactivées par défaut. Sous **Clés d'association e
 - Sur un appareil Sony testé par un utilisateur, 12 blocs déforment le son et peuvent provoquer une déconnexion. La sortie de l'encodeur se décode pourtant correctement, et les autres nombres de blocs fonctionnent bien.
 - Vos choix restent enregistrés, mais ne sont pas utilisés tant que le mode développeur est désactivé.
 
+### aptX Adaptive: Horodatée par la source {#aptx-adaptive-source-timed}
+
+L’option **Horodatée par la source**, dans les réglages d’aptX Adaptive et d’aptX Adaptive LL, nécessite le mode développeur.
+
+- Elle sert aux casques qui restent muets en aptX Adaptive, comme le Bose QC Ultra Headphones.
+- BlueCaster indique dans chaque paquet le moment où le jouer, d’après l’horloge de l’adaptateur Bluetooth.
+- L’adaptateur doit pouvoir communiquer cette horloge. Sinon, la diffusion ne démarre pas et le journal en indique la raison.
+- Votre choix reste enregistré, mais n’est pas utilisé tant que le mode développeur est désactivé.
+
 ### Opus (PipeWire) {#opus-pipewire}
 
 - La carte **Opus (PipeWire)** correspond au codec Opus 05 de PipeWire, destiné aux récepteurs PipeWire. La carte ne s'affiche qu'en mode développeur.

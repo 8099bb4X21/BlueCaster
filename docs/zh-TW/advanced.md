@@ -130,6 +130,15 @@ SBC 與 SBC XQ 設定中的 **訊框結構** 需要開發人員模式。
 - 在一位使用者測試的 Sony 裝置上，12 區塊會使聲音失真，還可能中斷連線。編碼器的輸出可以正確解碼，其他區塊數也都能正常播放。
 - 您的選擇會保留下來，但開發人員模式關閉期間不會使用。
 
+### aptX Adaptive: 來源端定時 {#aptx-adaptive-source-timed}
+
+aptX Adaptive 和 aptX Adaptive LL 設定中的 **來源端定時** 開關需要開發人員模式。
+
+- 此開關適用於使用 aptX Adaptive 時沒有聲音的耳機，例如 Bose QC Ultra Headphones。
+- 開啟後，BlueCaster 會依據藍牙介面卡的時鐘，在每個封包中標註播放時間。
+- 介面卡必須能夠回報該時鐘。如果不能，串流不會開始，記錄會說明原因。
+- 關閉開發人員模式期間，您的選擇仍會保存，但不會生效。
+
 ### Opus (PipeWire) {#opus-pipewire}
 
 - **Opus (PipeWire)** 卡片就是 PipeWire 的 Opus 05 編解碼器，用於 PipeWire 接收端。此卡片僅在開發人員模式下顯示。
