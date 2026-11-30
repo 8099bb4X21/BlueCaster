@@ -182,7 +182,7 @@ Beim Entfernen eines Geräts werden auch seine Einstellungen und seine Kopplung 
 #### Solange das Mikrofon offen ist {#microphone-open}
 
 - Ein klassisches Gerät spielt über seine Anrufverbindung: mono in Anrufqualität (CVSD, mSBC oder LC3). Schließt sich das Mikrofon, kehrt das Gerät ohne neue Verbindung zu seinem Codec zurück.
-- Ein LE-Audio-Gerät spielt weiter LC3. Die Wiedergabe läuft dann mit der Abtastrate des Mikrofons, meist 32 kHz.
+- Ein LE-Audio-Gerät spielt weiter LC3. Die Wiedergabe läuft dann mit der Abtastrate des Mikrofons, meist 32 kHz. Beim Öffnen und Schließen des Mikrofons setzt der Ton kurz aus.
 - Manche Kopfhörer lehnen das Mikrofon womöglich ab oder zeigen einen Anruf an, obwohl keiner läuft.
 
 In der Seitenleiste, auf Start und im Flyout zeigt eine Zeile **Mikro:** unter dem Codec Codec und Rate des Mikrofons (*Mikro: mSBC 16 kHz*). Ein roter Punkt kennzeichnet ein offenes Mikrofon.

@@ -182,7 +182,7 @@ Al quitar un dispositivo se borran también sus ajustes y su emparejamiento. Ten
 #### Mientras el micrófono está abierto {#microphone-open}
 
 - Un dispositivo clásico reproduce por su conexión de llamada: en mono y con calidad de llamada (CVSD, mSBC o LC3). Al cerrarse el micrófono, el dispositivo vuelve a su códec sin reconectarse.
-- Un dispositivo LE Audio sigue reproduciendo LC3. La reproducción usa entonces la frecuencia de muestreo del micrófono, normalmente 32 kHz.
+- Un dispositivo LE Audio sigue reproduciendo LC3. La reproducción usa entonces la frecuencia de muestreo del micrófono, normalmente 32 kHz. El sonido se interrumpe un momento al abrirse o cerrarse el micrófono.
 - Algunos auriculares pueden rechazar el micrófono o mostrar una llamada en curso sin que la haya.
 
 En la barra lateral, en Inicio y en el panel desplegable, una línea **Micro:** bajo el códec muestra el códec y la frecuencia del micrófono (*Micro: mSBC 16 kHz*). Un punto rojo indica que el micrófono está abierto.

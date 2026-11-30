@@ -34,10 +34,10 @@ pub enum HeadsetMic {
     Off,
     /// The voice link for as long as the stream runs
     On,
-    /// Classic devices: the voice link only while an application records
-    /// from the microphone output's capture side, full-quality A2DP
-    /// otherwise. LE Audio treats it as [`HeadsetMic::On`] (its sinks then
-    /// play at the microphone's preset all the time, issue #641).
+    /// The microphone only while an application records from the
+    /// microphone output's capture side: classic devices open the voice
+    /// link (full-quality A2DP otherwise), LE Audio sets the stream up
+    /// again in the conversational configuration (the media one otherwise)
     Auto,
 }
 

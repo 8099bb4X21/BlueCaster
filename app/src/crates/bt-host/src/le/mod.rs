@@ -131,12 +131,11 @@ pub struct LeRequest {
     /// `preset` is a broadcast preset (`le_audio::broadcast::presets`)
     pub broadcast: Option<LeBroadcast>,
     /// Headset microphone: the conversational configuration (a source ASE
-    /// sends the microphone; `--headset-mic`). [`HeadsetMic::Auto`] is
-    /// [`HeadsetMic::On`] here, so the sinks play at the microphone's
-    /// preset while nobody records too (issue #641).
+    /// sends the microphone; `--headset-mic`). With [`HeadsetMic::Auto`]
+    /// the session starts without it and sets the stream up again with it
+    /// while an app records (issue #86).
     ///
     /// [`HeadsetMic::Auto`]: crate::HeadsetMic::Auto
-    /// [`HeadsetMic::On`]: crate::HeadsetMic::On
     pub headset_mic: crate::HeadsetMic,
     /// Where the microphone goes (the profile's `mic_device_id`,
     /// `--mic-output`): a path ending in ".wav" (a WAV file), else a render
