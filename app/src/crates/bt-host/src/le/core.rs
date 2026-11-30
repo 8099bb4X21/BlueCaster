@@ -2980,6 +2980,11 @@ impl LeCore {
         tracing::info!("{}: stopped", if self.audio { "LE Audio" } else { "LE" });
     }
 
+    /// An LE Audio scan runs
+    pub(crate) fn scanning(&self) -> bool {
+        self.scanning
+    }
+
     /// Changes when a scan lists another LE Audio advertiser
     pub(crate) fn scan_found(&self) -> u64 {
         self.scan_found
