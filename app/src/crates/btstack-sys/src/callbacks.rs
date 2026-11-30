@@ -155,6 +155,10 @@ extern "C" fn bluecaster_rs_on_timer(id: u32) {
             crate::transport::gate_timeout();
             return;
         }
+        if id == crate::consts::TIMER_EARLY_ACL {
+            crate::transport::early_timeout();
+            return;
+        }
         if dispatch(&stack, Pending::Timer(id)) {
             drain_pending(&stack);
         }

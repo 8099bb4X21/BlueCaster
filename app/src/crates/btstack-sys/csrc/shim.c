@@ -1106,6 +1106,13 @@ int bluecaster_acl_role(uint16_t con_handle) {
     return r == HCI_ROLE_INVALID ? -1 : (int)r;
 }
 
+/* Whether BTstack has a connection for the handle. 1 before hci_init:
+   nothing to wait for then */
+int bluecaster_acl_link_known(uint16_t con_handle) {
+    if (transport_packet_handler == NULL) return 1;
+    return hci_connection_for_handle(con_handle) != NULL;
+}
+
 int bluecaster_acl_encryption_key_size(uint16_t con_handle) {
     if (hci_connection_for_handle(con_handle) == NULL) return -1;
     return gap_encryption_key_size(con_handle);
