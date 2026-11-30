@@ -39,9 +39,10 @@ fn open(cx: &mut TestAppContext, auto: bool, codec: &str) -> (Harness, AnyWindow
 }
 
 /// The test buds with aptX Adaptive (as the Bose QC Ultra), their profile
-/// on `codec` in `quality`
+/// on `codec` in `quality`, in developer mode (source timing is its)
 fn open_aptx(cx: &mut TestAppContext, codec: &str, quality: &str) -> (Harness, AnyWindowHandle) {
     let mut s = state(false, codec);
+    s["settings"]["developer_mode"] = json!(true);
     s["devices"][0]["codecs"] = json!(["aptxad", "aac", "sbc"]);
     s["devices"][0]["codec_caps"] = json!([
         {"codec": "aptxad", "sample_rates": [48000], "bit_depths": [], "max_bitrate": 0, "lhdcv5_low_latency": false},

@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(labels[..3], ["Version", "Timing", "Sample rate"]);
         assert_eq!(text(value(&bose, "Version")), "R2");
         assert_eq!(text(value(&bose, "Timing")), "Source-timed (piconet clock)");
-        assert!(bose.sections[0].hints.iter().any(|h| h.starts_with("Source-timed: packets carry")));
+        assert!(bose.sections[0].hints.iter().any(|h| h.starts_with("Source-timed: each packet carries")));
         let d = aptx(false);
         let other = codec_details_view(&i, &d);
         assert_eq!(text(value(&other, "Timing")), "Host-timed");

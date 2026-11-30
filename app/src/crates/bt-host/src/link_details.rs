@@ -117,6 +117,9 @@ struct Acl {
     fcc_last: Option<(u16, Instant)>,
     /// Sniff is refused for now ([`LinkRead::SniffOff`])
     sniff_off: bool,
+    /// The piconet clock is read with each poll
+    /// ([`LinkTracker::piconet_clock_wanted`])
+    clock_wanted: bool,
 }
 
 #[derive(Debug, Default)]
@@ -186,7 +189,7 @@ impl LinkTracker {
     pub fn connected(&mut self, stack: &Stack, handle: u16, addr: [u8; 6]) {
         let d =
             LinkDetails { central: stack.acl_role_central(handle), mode: Some(LinkMode::Active), ..Default::default() };
-        self.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false });
+        self.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false, clock_wanted: false });
     }
 
     pub fn disconnected(&mut self, handle: u16) {
@@ -276,9 +279,26 @@ impl LinkTracker {
         }
         self.queue(LinkRead::FailedContacts, handle);
         self.queue(LinkRead::LinkQuality, handle);
+        // Read again: the PC's clock and the controller's drift apart
+        if self.links.get(&handle).is_some_and(|acl| acl.clock_wanted) {
+            self.queue(LinkRead::PiconetClock, handle);
+        }
     }
 
-    pub(crate) fn queue(&mut self, read: LinkRead, handle: u16) {
+    /// The link `handle` may carry a source-timed stream (its sink offers
+    /// aptX Adaptive): its piconet clock is read now and with each poll
+    pub fn piconet_clock_wanted(&mut self, handle: u16) {
+        let Some(acl) = self.links.get_mut(&handle) else { return };
+        acl.clock_wanted = true;
+        self.queue(LinkRead::PiconetClock, handle);
+    }
+
+    /// The controller cannot be asked for the piconet clock
+    fn piconet_clock_unavailable(&self) -> bool {
+        !self.listed(LinkRead::PiconetClock) || self.refused.contains(&HCI_OPCODE_READ_CLOCK)
+    }
+
+    fn queue(&mut self, read: LinkRead, handle: u16) {
         if self.listed(read) && !self.refused.contains(&read.opcode()) && !self.reads.contains(&(read, handle)) {
             self.reads.push_back((read, handle));
         }
@@ -404,8 +424,10 @@ impl LinkTracker {
                         acl.fcc_last = v.map(|v| (v, now));
                     }
                     HCI_OPCODE_READ_CLOCK => {
-                        // CLK[27:0] in 312.5 µs ticks, kept in µs: the
-                        // 32-bit time to play wraps with it
+                        // CLK[27:0] in 312.5 µs ticks, kept as the low 32
+                        // bits of its µs (a time to play has 32). That
+                        // value jumps where CLK wraps (every 23.3 h): the
+                        // encoder takes the jump as a new time base
                         acl.d.piconet_clock = p.get(8..12).filter(|_| ok).map(|b| {
                             let ticks = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) & 0x0FFF_FFFF;
                             ((u64::from(ticks) * 625 / 2) as u32, Instant::now())
@@ -485,17 +507,24 @@ impl LinkTracker {
                     tracing::debug!("role change of {} failed (0x{status:02X})", addr_str(&addr));
                     return false;
                 }
-                let Some(acl) = self.links.values_mut().find(|a| a.addr == addr) else { return false };
+                let Some((&handle, acl)) = self.links.iter_mut().find(|(_, a)| a.addr == addr) else { return false };
                 let central = role == 0;
                 if acl.d.central != Some(central) {
                     acl.d.role_changes += 1;
+                    // The piconet is the other device's now, and so is its
+                    // clock: the reading is of the old one
+                    acl.d.piconet_clock = None;
                 }
                 acl.d.central = Some(central);
+                let read_clock = acl.clock_wanted && acl.d.piconet_clock.is_none();
                 tracing::info!(
                     "role change: {} with {}",
                     if central { "central" } else { "peripheral" },
                     addr_str(&addr)
                 );
+                if read_clock {
+                    self.queue(LinkRead::PiconetClock, handle);
+                }
                 true
             }
             HCI_EVENT_CONNECTION_PACKET_TYPE_CHANGED => {
@@ -548,7 +577,8 @@ impl LinkTracker {
     /// Puts the details of `a2dp` (the A2DP link's handle) into the stats;
     /// nothing without it
     pub fn publish(&self, stats: &LinkStats, a2dp: Option<u16>) {
-        let d = a2dp.and_then(|h| self.links.get(&h)).map(|a| a.d.clone()).unwrap_or_default();
+        let mut d = a2dp.and_then(|h| self.links.get(&h)).map(|a| a.d.clone()).unwrap_or_default();
+        d.piconet_clock_unavailable = self.piconet_clock_unavailable();
         stats.set_link(d);
     }
 }
@@ -580,7 +610,7 @@ mod tests {
     fn tracker_with(handle: u16, addr: [u8; 6]) -> LinkTracker {
         let mut t = LinkTracker::default();
         let d = LinkDetails { central: Some(true), mode: Some(LinkMode::Active), ..Default::default() };
-        t.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false });
+        t.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false, clock_wanted: false });
         t
     }
 
@@ -620,6 +650,50 @@ mod tests {
         assert_eq!(t.links[&0x0b].d.piconet_clock.unwrap().0, 937);
         t.disconnected(0x0b);
         assert!(!t.on_hci(HCI_EVENT_COMMAND_COMPLETE, &packet, false));
+    }
+
+    #[test]
+    fn the_piconet_clock_is_read_again_with_each_poll_and_after_a_role_change() {
+        let addr = [1, 2, 3, 4, 5, 6];
+        let mut t = tracker_with(0x0B, addr);
+        let clock = (LinkRead::PiconetClock, 0x0B);
+        // Not for a link that carries no source-timed stream
+        let mut role = vec![HCI_EVENT_ROLE_CHANGE, 8, 0];
+        role.extend_from_slice(&[6, 5, 4, 3, 2, 1]);
+        role.push(1);
+        assert!(t.on_hci(HCI_EVENT_ROLE_CHANGE, &role, false));
+        assert!(!t.reads.contains(&clock));
+        t.piconet_clock_wanted(0x0B);
+        assert_eq!(t.reads.iter().filter(|&&r| r == clock).count(), 1);
+        t.reads.clear();
+        let answer = command_complete(HCI_OPCODE_READ_CLOCK, &[0, 0x0B, 0, 3, 0, 0, 0, 0, 0]);
+        assert!(t.on_hci(HCI_EVENT_COMMAND_COMPLETE, &answer, false));
+        assert!(t.links[&0x0B].d.piconet_clock.is_some());
+        // The other device's piconet now: the reading goes, another is asked for
+        role[9] = 0;
+        assert!(t.on_hci(HCI_EVENT_ROLE_CHANGE, &role, false));
+        assert_eq!(t.links[&0x0B].d.piconet_clock, None);
+        assert!(t.reads.contains(&clock));
+    }
+
+    #[test]
+    fn a_controller_without_read_clock_says_so() {
+        let stats = LinkStats::default();
+        let mut t = tracker_with(0x0B, [1; 6]);
+        t.publish(&stats, Some(0x0B));
+        assert!(!stats.link().piconet_clock_unavailable);
+        // Not in its supported commands
+        t.supported = Some([0; 64]);
+        t.piconet_clock_wanted(0x0B);
+        assert!(t.reads.is_empty());
+        t.publish(&stats, Some(0x0B));
+        assert!(stats.link().piconet_clock_unavailable);
+        // Listed, but refused as unknown
+        t.supported = None;
+        let refusal = command_complete(HCI_OPCODE_READ_CLOCK, &[ERROR_CODE_UNKNOWN_HCI_COMMAND]);
+        t.on_hci(HCI_EVENT_COMMAND_COMPLETE, &refusal, false);
+        t.publish(&stats, Some(0x0B));
+        assert!(stats.link().piconet_clock_unavailable);
     }
 
     #[test]

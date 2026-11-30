@@ -494,6 +494,17 @@ pub trait Encoder: Send {
         false
     }
 
+    /// The packets are timed by the link's clock (aptX Adaptive
+    /// source-timed): the encode thread then hands each reading of it to
+    /// [`Encoder::link_clock`]
+    fn wants_link_clock(&self) -> bool {
+        false
+    }
+
+    /// A later reading of the link's clock than
+    /// [`PeerParams::aptxad_link_clock`]: its µs and when it was read
+    fn link_clock(&mut self, _reading: (u32, std::time::Instant)) {}
+
     /// Adaptive bit rate step with the send queue depth (packets waiting);
     /// called by the encode thread when [`EncoderConfig::abr`] is set
     fn abr_adjust(&mut self, _queue_depth: u32) {}

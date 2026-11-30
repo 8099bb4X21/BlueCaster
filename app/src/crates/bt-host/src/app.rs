@@ -2048,13 +2048,14 @@ impl HostApp {
                 match self.caps.add_vendor(seid, info) {
                     VendorCapability::Taken(kind) => {
                         // A source-timed stream (the profile's choice, made
-                        // in the core) starts from a piconet clock reading:
-                        // ask for it before the stream is set up
+                        // in the core) starts from a piconet clock reading
+                        // and follows the later ones: ask for it before the
+                        // stream is set up
                         if kind == codec::CodecKind::AptxAdaptive {
                             // Not held while the command goes out
                             let handle = self.shared.lock().a2dp_con_handle;
                             if let Some(handle) = handle {
-                                self.link.queue(crate::link_details::LinkRead::PiconetClock, handle);
+                                self.link.piconet_clock_wanted(handle);
                                 self.send_link_reads(stack);
                             }
                         }

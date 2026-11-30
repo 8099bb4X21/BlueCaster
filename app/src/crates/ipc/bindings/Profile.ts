@@ -102,8 +102,8 @@ le_alone_channel: string,
  * the voice link (mono call quality) for as long as they stream;
  * "auto": only while an application records from mic_device_id's
  * capture side (the cable's "CABLE Output"), full-quality A2DP
- * otherwise. LE Audio keeps its media quality either way ("auto" is
- * "on" there).
+ * otherwise. LE Audio plays at the microphone's preset with either
+ * ("auto" is "on" there).
  */
 headset_mic: string, 
 /**

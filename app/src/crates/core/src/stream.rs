@@ -1381,12 +1381,27 @@ const PICONET_CLOCK_WAIT: Duration = Duration::from_millis(1500);
 
 /// The A2DP link's piconet clock reading. Read Clock goes out when the
 /// sink's capabilities arrive (bt-host); on a busy controller its answer can
-/// come after AVDTP OPEN, so this waits up to [`PICONET_CLOCK_WAIT`].
+/// come after AVDTP OPEN, so this waits up to [`PICONET_CLOCK_WAIT`], unless
+/// the controller does not have the command.
 fn piconet_clock(host: &BtHost) -> Option<(u32, Instant)> {
     let deadline = Instant::now() + PICONET_CLOCK_WAIT;
     loop {
-        let reading = host.stats().link().piconet_clock;
+        let link = host.stats().link();
+        let reading = link.piconet_clock;
+        if reading.is_none() && link.piconet_clock_unavailable {
+            tracing::error!(
+                "aptX Adaptive: this Bluetooth adapter does not report the piconet clock, which a source-timed \
+                 stream needs: turn Source-timed off on the codec's card"
+            );
+            return None;
+        }
         if reading.is_some() || Instant::now() >= deadline {
+            if reading.is_none() {
+                tracing::error!(
+                    "aptX Adaptive: no piconet clock reading within {} ms, which a source-timed stream needs",
+                    PICONET_CLOCK_WAIT.as_millis()
+                );
+            }
             return reading;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -1565,8 +1580,9 @@ fn asks(req: &StreamRequest, kind: CodecKind, remote: &RemoteCaps) -> caps::Asks
         vbr: req.abr && req.codec == Some(CodecKind::Aac) && kind == CodecKind::Aac && remote.aac_vbr(),
         // Issue #543: LHDC V5's card setting (P9[6] where the sink lists it)
         lhdcv5_low_latency: req.lhdcv5_low_latency && kind == CodecKind::LhdcV5,
-        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra)
-        aptxad_source_timed: req.aptxad_source_timed && kind == CodecKind::AptxAdaptive,
+        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra).
+        // Developer mode's: off, what the profile keeps is not used
+        aptxad_source_timed: req.aptxad_source_timed && req.developer_codecs && kind == CodecKind::AptxAdaptive,
     }
 }
 
@@ -2873,7 +2889,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         if r.mtu != encoder_config.mtu {
             tracing::info!("reconnect: media payload size {} -> {}", encoder_config.mtu, r.mtu);
         }
-        // A resumed ST0 stream needs a fresh time-to-play after the gap.
+        // A source-timed stream starts anew in any case: its encoder takes
+        // the new link's piconet clock reading
         let changed = new_config != encoder_config || new_config.peer.aptxad_source_timed;
         tracing::debug!(
             "reconnect: encoder config changed {changed}, pipeline {}",
@@ -3202,6 +3219,29 @@ mod tests {
         // Host-timed, or another codec: an error, as before
         assert!(!source_timed_retry(ad, &refused, caps::Asks::default()));
         assert!(!source_timed_retry(CodecKind::Aac, &refused, source));
+    }
+
+    #[test]
+    fn source_timing_is_asked_for_only_in_developer_mode() {
+        let remote = RemoteCaps::default();
+        let request = |developer: bool| {
+            let mut r = crate::profiles::Profile {
+                device_address: "00:11:22:33:44:55".into(),
+                codec: "aptxad".into(),
+                aptxad_source_timed: true,
+                ..Default::default()
+            }
+            .to_request(1000)
+            .unwrap();
+            r.developer_codecs = developer;
+            r
+        };
+        let ad = CodecKind::AptxAdaptive;
+        assert!(asks(&request(true), ad, &remote).aptxad_source_timed);
+        // Off: what the profile keeps is not used
+        assert!(!asks(&request(false), ad, &remote).aptxad_source_timed);
+        // Its own: not another codec's
+        assert!(!asks(&request(true), CodecKind::Aac, &remote).aptxad_source_timed);
     }
 
     #[test]
