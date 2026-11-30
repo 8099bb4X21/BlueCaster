@@ -1438,7 +1438,10 @@ impl BtHost {
                 return Err(ConnectFailure::Other);
             }
         }
-        match self.shared.wait(CONNECT_TIMEOUT, true, |s| s.connect_done.is_some()) {
+        let waited = self.shared.wait(CONNECT_TIMEOUT, true, |s| s.connect_done.is_some());
+        // An SDP query that never opened its channel leaves it armed
+        self.call(Duration::from_secs(2), |_, s| s.secure_next_sdp(None));
+        match waited {
             Wait::Done => {}
             w => {
                 let cancelled = w == Wait::Cancelled;

@@ -1456,6 +1456,15 @@ LINK_CASES = {
         ('sink.log', r'RFCOMM L2CAP channel opened right after encryption', True),
         ('bluecaster.log', r'authentication failed|reason 0x05|at the time limit', False),
     ]),
+    # The device answers no L2CAP request before the link is encrypted (a
+    # Sony ULT WEAR seemed to, #602): BlueCaster authenticates and encrypts
+    # before its SDP query, as Windows does, in the first session (pairing)
+    # and the second (stored key)
+    'authenticate-first': (['--ssp-host', '--l2cap-after-encryption'], ['--duration', '4', '--sessions', '2'], [
+        ('bluecaster.log', r'SDP channel to .*authenticate first.*state Streaming.*Connecting again'
+                           r'.*SDP channel to .*authenticate first.*state Streaming', True),
+        ('sink.log', r'ignored: link not encrypted', False),
+    ]),
     'device-link': (['--turn-off-after', '4'], ['--duration', '16', '--wait-off'], [
         ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),

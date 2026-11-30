@@ -857,6 +857,13 @@ impl Stack {
         unsafe { ffi::bluecaster_max_acl_data_packet_length() }
     }
 
+    /// The next SDP channel to `addr` asks for authentication and encryption
+    /// before it opens (None: none does)
+    pub fn secure_next_sdp(&self, addr: Option<&[u8; 6]>) {
+        // SAFETY: on the BTstack thread; addr is 6 bytes or null.
+        unsafe { ffi::bluecaster_secure_next_sdp(addr.map_or(std::ptr::null(), |a| a.as_ptr())) }
+    }
+
     /// Ends a page still running: its Connection Complete follows at once
     pub fn cmd_create_connection_cancel(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes.

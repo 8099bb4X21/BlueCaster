@@ -162,7 +162,11 @@ fn main() {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "c"))
         .filter(|p| !CORE_EXCLUDE.contains(&p.file_name().unwrap().to_str().unwrap()))
-        .map(|p| if p.file_name().is_some_and(|n| n == "hci.c") { patched_hci(&btstack) } else { p })
+        .map(|p| match p.file_name().and_then(|n| n.to_str()) {
+            Some("hci.c") => patched_hci(&btstack),
+            Some("l2cap.c") => patched_l2cap(&btstack),
+            _ => p,
+        })
         .collect();
     core.sort();
     build.files(&core);
@@ -308,6 +312,35 @@ fn patched_hci(btstack: &Path) -> PathBuf {
             "{idle}                            case HCI_ISO_STREAM_STATE_REQUESTED: /* BlueCaster: patched by btstack-sys \
              build.rs (patched_hci), never created */\n"
         ),
+    );
+    let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
+    std::fs::write(&path, source).unwrap();
+    path
+}
+
+/// l2cap.c with an outgoing SDP channel that asks for authentication and
+/// encryption first when the shim says so (`bluecaster_secure_sdp_to`): a
+/// connect then authenticates before its SDP query, as Windows does (issue
+/// #602). BTstack's own switch for this is global and cannot be turned off.
+fn patched_l2cap(btstack: &Path) -> PathBuf {
+    const FILE: &str = "l2cap.c";
+    let mut source = std::fs::read_to_string(btstack.join("src").join(FILE)).unwrap().replace("\r\n", "\n");
+    let proto = "static int l2cap_security_level_0_allowed_for_PSM(uint16_t psm);\n";
+    replace_once(
+        &mut source,
+        FILE,
+        proto,
+        &format!("{proto}int bluecaster_secure_sdp_to(const uint8_t * address, uint16_t psm);\n"),
+    );
+    replace_once(
+        &mut source,
+        FILE,
+        "\tconst gap_security_level_t security_level = l2cap_security_level_0_allowed_for_PSM(psm) ? LEVEL_0 : \
+         gap_get_security_level();\n\tlog_info(\"create channel addr",
+        "\t/* BlueCaster: patched by btstack-sys build.rs (patched_l2cap) */\n\
+         \tconst gap_security_level_t security_level = (l2cap_security_level_0_allowed_for_PSM(psm)\n\
+         \t    && !bluecaster_secure_sdp_to(address, psm)) ? LEVEL_0 : gap_get_security_level();\n\
+         \tlog_info(\"create channel addr",
     );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
