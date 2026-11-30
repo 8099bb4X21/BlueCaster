@@ -67,10 +67,16 @@ const PLAYBACK_IDLE_TICKS: u32 = 2;
 const PLAYBACK_HOLD: Duration = Duration::from_millis(3000);
 /// One volume command at a time; a lost response must not block for good
 const VOLUME_RESPONSE_TIMEOUT: Duration = Duration::from_millis(1000);
+/// The shared radio's LE scan, in 0.625 ms units: 160 ms interval, 10 ms window
+const SHARED_RADIO_SCAN_INTERVAL: u16 = 0x0100;
+const SHARED_RADIO_SCAN_WINDOW: u16 = 0x0010;
 
 /// What the BTstack thread needs to set up HCI
 pub(crate) struct Setup {
-    pub tcp: bool,
+    /// No adapter of our own to set up (H4 over TCP, or the shared radio)
+    pub virtual_controller: bool,
+    /// The shared radio: one LE peripheral of Windows' on this adapter
+    pub shared_radio: bool,
     pub link_key_file: Option<PathBuf>,
     pub firmware_dir: PathBuf,
     pub realtek_pid: u16,
@@ -116,8 +122,8 @@ fn is_realtek_rom_lmp(lmp_subver: u16) -> bool {
 /// without error in this run: a chip none of them covers, or a loader that
 /// failed. None after a loader's success (its firmware loaded or running
 /// already) and for the emulator's virtual controller.
-fn missing_loader_warning(company: u16, loader_ok: bool, tcp: bool) -> Option<String> {
-    if loader_ok || tcp || !matches!(company, 0x0046 | 0x001D | 0x0045) {
+fn missing_loader_warning(company: u16, loader_ok: bool, virtual_controller: bool) -> Option<String> {
+    if loader_ok || virtual_controller || !matches!(company, 0x0046 | 0x001D | 0x0045) {
         return None;
     }
     let name = crate::chips::company_name(company).unwrap_or("unknown");
@@ -136,6 +142,10 @@ pub(crate) struct HostApp {
     /// The encode thread queues packets only while this is set
     pub media_streaming: crate::media::StreamingFlag,
     pub setup: Setup,
+    /// The transport HCI runs on once the firmware loader is done, in place
+    /// of the loader's own (the shared radio, after an Intel adapter's
+    /// firmware loaded over WinUSB)
+    pub after_loader: Option<Box<dyn HciBackend>>,
     pub afh: Option<Box<dyn crate::AfhSource>>,
     /// LE Audio (experimental): None while off
     pub le: Option<LeCore>,
@@ -145,6 +155,8 @@ pub(crate) struct HostApp {
     pub l2cap: L2cap,
     /// A device's services asked for (developer mode)
     pub sdp_services: SdpServices,
+    /// A plain LE scan runs ([`crate::BtHost::le_survey`]): what it heard
+    pub le_survey: Option<crate::le_survey::Survey>,
 
     // ---- connection (BTstack thread only) ----
     pub a2dp_cid: u16,
@@ -251,7 +263,40 @@ fn signaling_failure(status: u8) -> ConnectFailure {
     }
 }
 
+/// A plain LE scan beside a stream: 15 ms of every 100 ms (0.625 ms units),
+/// leaving the radio to classic audio
+const SURVEY_STREAMING: (u16, u16) = (0x00A0, 0x0018);
+/// Without a stream: 30 ms of every 60 ms
+const SURVEY_IDLE: (u16, u16) = (0x0060, 0x0030);
+
 impl HostApp {
+    /// Starts a plain LE scan ([`crate::BtHost::le_survey`]); false while
+    /// an LE Audio scan runs. The shared radio's own scan runs already,
+    /// and is left as it is.
+    pub(crate) fn start_le_survey(&mut self, stack: &Stack) -> bool {
+        if self.le.as_ref().is_some_and(|le| le.scanning()) || self.le_survey.is_some() {
+            return false;
+        }
+        self.le_survey = Some(crate::le_survey::Survey::default());
+        if !self.setup.shared_radio {
+            let (interval, window) = if self.streaming { SURVEY_STREAMING } else { SURVEY_IDLE };
+            stack.le_set_scan_params(true, interval, window, 0);
+            stack.le_start_scan();
+        }
+        tracing::info!("LE survey: scan started");
+        true
+    }
+
+    pub(crate) fn stop_le_survey(&mut self, stack: &Stack) -> Vec<crate::le_survey::NearbyLe> {
+        let Some(mut survey) = self.le_survey.take() else { return Vec::new() };
+        if !self.setup.shared_radio && !self.le.as_ref().is_some_and(|le| le.scanning()) {
+            stack.le_stop_scan();
+        }
+        let found = survey.take();
+        tracing::info!("LE survey: {} advertiser(s)", found.len());
+        found
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         shared: Arc<Shared>,
@@ -275,11 +320,13 @@ impl HostApp {
             media,
             media_streaming,
             setup,
+            after_loader: None,
             afh,
             le,
             rfcomm: Rfcomm::default(),
             l2cap: L2cap::default(),
             sdp_services: SdpServices::default(),
+            le_survey: None,
             a2dp_cid: 0,
             avrcp_cid: 0,
             local_seid: 0,
@@ -565,7 +612,12 @@ impl HostApp {
                 tracing::info!("{vendor} controller: {said}");
                 self.loader_ok = true;
                 self.show_loader_done(vendor, said, true);
-                self.setup_hci_and_power_on(stack, None);
+                let next = self.after_loader.take();
+                if next.is_some() {
+                    // Free the adapter for the transport that takes it over
+                    stack.close_installed_transport();
+                }
+                self.setup_hci_and_power_on(stack, next);
             }
             // Raw mode stays to the end of the run: hci_init has not run, so
             // BTstack must get no packet (late answers go to the app, which
@@ -613,7 +665,7 @@ impl HostApp {
             Some(b) => stack.hci_init(b),
             None => stack.hci_init_installed(),
         }
-        if self.setup.tcp && self.setup.realtek_pid != 0 {
+        if self.setup.virtual_controller && self.setup.realtek_pid != 0 {
             // The virtual controller is no Realtek chip, even when a Realtek
             // adapter is plugged in (it would never answer vendor commands)
             tracing::info!("H4 over TCP: ignoring Realtek PID 0x{:04X}", self.setup.realtek_pid);
@@ -643,11 +695,11 @@ impl HostApp {
         }
 
         tracing::debug!(
-            "hci setup: link key file {:?}, battery (HFP) {}, LE Audio {}, tcp {}",
+            "hci setup: link key file {:?}, battery (HFP) {}, LE Audio {}, virtual controller {}",
             self.setup.link_key_file,
             self.setup.battery,
             self.le.is_some(),
-            self.setup.tcp
+            self.setup.virtual_controller
         );
         match &self.setup.link_key_file {
             Some(file) => stack.set_link_key_store(Some(Box::new(FileLinkKeyStore::open(file)))),
@@ -1839,6 +1891,16 @@ impl HostApp {
                 self.shared.update(|s| s.realtek_rom = true);
             }
         }
+        // The shared radio: Windows' scans see what this one reports (the
+        // broker forwards the selected peripheral's advertisements). Active,
+        // a 10 ms window every 160 ms, leaving the radio to classic audio.
+        if self.setup.shared_radio
+            && stack.le_set_scan_params(true, SHARED_RADIO_SCAN_INTERVAL, SHARED_RADIO_SCAN_WINDOW, 0)
+                == ERROR_CODE_SUCCESS
+        {
+            stack.le_start_scan();
+            tracing::info!("shared radio: observing LE advertisements during classic audio");
+        }
         self.completed_by_handle.clear();
         // Developer > Debug: MediaTek controllers only
         self.debug_command_sent = None;
@@ -1918,13 +1980,13 @@ impl HostApp {
                 }
             }
         }
-        if let Some(why) = missing_loader_warning(manufacturer, self.loader_ok, self.setup.tcp) {
+        if let Some(why) = missing_loader_warning(manufacturer, self.loader_ok, self.setup.virtual_controller) {
             tracing::warn!("{why}");
         }
         // Broadcom (Cypress / Infineon map to it inside BTstack): the
         // PatchRAM goes in during custom init, which follows this command;
         // after the upload BTstack resets without re-reading the version
-        if self.bcm_checked || self.setup.realtek_pid != 0 || self.setup.tcp {
+        if self.bcm_checked || self.setup.realtek_pid != 0 || self.setup.virtual_controller {
             return;
         }
         if manufacturer != COMPANY_ID_BROADCOM || stack.hci_state() != HciState::Initializing {
@@ -2907,6 +2969,11 @@ impl App for HostApp {
         }
         match source {
             Source::Hci => {
+                if let Some(survey) = self.le_survey.as_mut()
+                    && let Some(r) = btstack_sys::events::adv_report(packet)
+                {
+                    survey.on_report(&r);
+                }
                 self.handle_hci(stack, packet);
                 if let Some(le) = self.le.as_mut() {
                     let found = le.scan_found();

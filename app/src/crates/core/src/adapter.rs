@@ -50,6 +50,11 @@ pub fn scan(probe_winusb: bool) -> (Vec<Adapter>, usize) {
     let adapters = devices
         .into_iter()
         .filter_map(|d| {
+            // The shared radio's controller for Windows (USB/IP): Windows'
+            // own, never BlueCaster's to take
+            if (d.vid, d.pid) == hci_transport::shared::VIRTUAL_CONTROLLER_USB_ID {
+                return None;
+            }
             let realtek_pid = chips::resolve_realtek_pid(d.vid, d.pid, ids);
             let vendor = chips::vendor_for_usb(d.vid, d.pid, realtek_pid);
             // A chip maker's VID alone (a vendor-class adapter without a
@@ -184,7 +189,7 @@ pub fn adapter_for(settings: &Settings, broadcast: bool) -> &str {
 /// adapters
 pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path) {
     config.afh = Some(Box::new(WifiAfh::default()));
-    if matches!(config.transport, TransportConfig::Tcp(_)) {
+    if !matches!(config.transport, TransportConfig::Usb(_)) {
         return; // a virtual controller: no chipset, no firmware
     }
     let auto = chips::is_auto_chip(settings.bt_chip_pid, &settings.bt_chip_fw_stem);

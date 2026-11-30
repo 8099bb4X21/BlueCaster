@@ -679,6 +679,11 @@ impl Stack {
         transport::set_raw(false);
     }
 
+    /// Release the physical USB handle before opening the shared transport after firmware bring-up.
+    pub fn close_installed_transport(&self) {
+        transport::close();
+    }
+
     // ---- HCI ----
 
     /// HCI_POWER_ON: opens the transport. Err if it could not be opened.

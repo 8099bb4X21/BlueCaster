@@ -19,7 +19,7 @@ use gpui_kit::{
     RenderOnce, SharedString, StatefulInteractiveElement as _, StrokeOptions, Styled as _, Window, canvas, div, point,
     px, relative,
 };
-use ui_model::series::{last_known_index, nearest_index, scale_of};
+use ui_model::series::{GAP_MS, last_known_index, nearest_index_within, scale_of};
 use ui_model::view::charts::{self as geo, Pt, Status};
 
 use crate::theme::{self, ActivePalette as _, Palette};
@@ -277,6 +277,8 @@ pub struct TimeChart {
     status: Option<StatusOf>,
     refs: Vec<ChartRef>,
     group: Option<ChartGroup>,
+    /// Maximum time between consecutive samples before the line breaks (ms)
+    gap: f64,
 }
 
 impl TimeChart {
@@ -299,6 +301,7 @@ impl TimeChart {
             status: None,
             refs: Vec::new(),
             group: None,
+            gap: GAP_MS as f64,
         }
     }
 
@@ -329,6 +332,11 @@ impl TimeChart {
 
     pub fn group(mut self, group: &ChartGroup) -> Self {
         self.group = Some(group.clone());
+        self
+    }
+
+    pub fn gap(mut self, ms: f64) -> Self {
+        self.gap = ms;
         self
     }
 
@@ -371,7 +379,7 @@ impl RenderOnce for TimeChart {
         let hover = self.group.as_ref().map(|g| g.hover.clone());
         let hovered = hover.as_ref().and_then(|h| h.read(cx).0);
         // The sample under the cursor
-        let at = hovered.and_then(|h| nearest_index(&self.times, h));
+        let at = hovered.and_then(|h| nearest_index_within(&self.times, h, self.gap));
 
         // The drawing: 300 x 100, the plot 96 tall two units down
         let mut marks = Vec::new();
@@ -393,7 +401,7 @@ impl RenderOnce for TimeChart {
                 (true, 0) => p.chart_1,
                 (true, _) => p.chart_2,
             };
-            for run in geo::time_points(&self.times, &s.values, start, span, lo, hi, W, H) {
+            for run in geo::time_points_with_gap(&self.times, &s.values, start, span, lo, hi, W, H, self.gap) {
                 let points = run.into_iter().map(|(x, y)| (x, y + 2.0)).collect();
                 marks.push(Mark::Line { points, color, width: 1.5, dashed: false });
             }

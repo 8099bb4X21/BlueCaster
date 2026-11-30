@@ -25,9 +25,9 @@ use bt_host::{HeadsetMic, LinkStats};
 use ipc::{
     AdapterInfo, AdapterState, AdapterStatus, AudioApp, AudioDevice, CaptureState, DevLog, DevOverrides, Device,
     DiagInfo, DriverKind, ErrorInfo, Event, FirmwareFile, LeStreamInfo, LinkTotals, LoaderStatus, Method, MixerApp,
-    Msg, OtherRadio, ProbeResult, Profile, ReceiverConnection, ReceiverState, ScriptCheck, ScriptResult, Settings,
-    SettingsApplied, Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState, WifiAccessPoint,
-    WindowsPairedDevice,
+    Msg, NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection, ReceiverState, ScriptCheck,
+    ScriptResult, Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer, SharedRadioStatus, SharedRadioTransit,
+    Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState, WifiAccessPoint, WindowsPairedDevice,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -437,6 +437,13 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
         developer_mode: s.debug_mode,
+        shared_radio_enabled: s.shared_radio_enabled,
+        shared_radio_adapter: s.shared_radio_adapter.clone(),
+        shared_radio_peers: s
+            .shared_radio_peers
+            .iter()
+            .map(|p| SharedRadioPeer { address: p.address.clone(), name: p.name.clone() })
+            .collect(),
         dev_overrides: DevOverrides {
             rtp_marker: s.dev_overrides.rtp_marker,
             packet_dump: s.dev_overrides.packet_dump,
@@ -517,7 +524,8 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 
 /// Service mode (crate::rules): whether settings.set with `s` changes
 /// anything only an elevated client may change: developer mode and what
-/// it sets, the chip, its firmware and radio settings, the receiver host.
+/// it sets (the shared radio among it), the chip, its firmware and radio
+/// settings, the receiver host.
 /// Not the adapter to use (or the Auracast adapter): a choice among the
 /// adapters an administrator already gave to BlueCaster.
 pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
@@ -532,6 +540,9 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.realtek_custom_firmware != base.realtek_custom_firmware
         || m.afh != base.afh
         || m.remote_sink != base.remote_sink
+        || m.shared_radio_enabled != base.shared_radio_enabled
+        || m.shared_radio_adapter != base.shared_radio_adapter
+        || m.shared_radio_peers != base.shared_radio_peers
 }
 
 #[cfg(test)]
@@ -542,6 +553,54 @@ pub(crate) fn test_ipc_settings(s: &CoreSettings) -> Settings {
 #[cfg(test)]
 pub(crate) fn test_ipc_profile() -> Profile {
     to_ipc_profile(&CoreProfile::default(), 0)
+}
+
+/// The shared radio's list as the UI sent it: valid addresses ("XX:..",
+/// upper case) once each, at most SHARED_RADIO_MAX_PEERS
+fn shared_radio_peers(list: &[SharedRadioPeer]) -> Vec<bluecaster_core::settings::SharedPeer> {
+    let mut peers: Vec<bluecaster_core::settings::SharedPeer> = Vec::new();
+    for p in list {
+        let Some(addr) = bt_host::parse_addr(p.address.trim()) else { continue };
+        let address = bt_host::addr_str(&addr).to_uppercase();
+        if peers.iter().any(|q| q.address == address) {
+            continue;
+        }
+        peers.push(bluecaster_core::settings::SharedPeer { address, name: p.name.trim().to_owned() });
+    }
+    peers.truncate(bluecaster_core::settings::SHARED_RADIO_MAX_PEERS);
+    peers
+}
+
+/// The shared radio's report for the Adapter screen and Diagnostics > Sharing
+fn shared_radio_status(r: &hci_transport::shared::SharedRadioStatus) -> SharedRadioStatus {
+    let n = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
+    let transit = |t: Option<hci_transport::shared::Transit>| {
+        t.map(|t| SharedRadioTransit { median_us: t.median_us, p99_us: t.p99_us, packets: t.packets })
+    };
+    SharedRadioStatus {
+        state: r.state.key().into(),
+        error: r.error.clone(),
+        peers: r
+            .peers
+            .iter()
+            .map(|p| SharedRadioLink {
+                address: p.address.clone(),
+                connected: p.connected,
+                rssi: p.rssi,
+                interval: p.interval,
+                latency: p.latency,
+                timeout: p.timeout,
+                tx_packets: n(p.tx_packets),
+                rx_packets: n(p.rx_packets),
+                tx_bytes: n(p.tx_bytes),
+                rx_bytes: n(p.rx_bytes),
+                seconds: n(p.seconds),
+                seen: p.seen.map(n),
+            })
+            .collect(),
+        audio_transit: transit(r.audio_transit),
+        guest_transit: transit(r.guest_transit),
+    }
 }
 
 fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
@@ -570,6 +629,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
     c.debug_mode = s.developer_mode;
+    c.shared_radio_enabled = s.shared_radio_enabled;
+    c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
+    c.shared_radio_peers = shared_radio_peers(&s.shared_radio_peers);
     c.dev_overrides = codec::dev::DevOverrides {
         rtp_marker: s.dev_overrides.rtp_marker,
         packet_dump: s.dev_overrides.packet_dump,
@@ -2423,6 +2485,7 @@ impl CoreState {
                 hung,
                 loader: None,
                 active: None,
+                shared_radio: None,
             },
             devices: saved_devices(&dir, &[], &service.device_codecs()),
             scanning: false,
@@ -2885,6 +2948,11 @@ impl CoreState {
                     }),
                     ..s.adapter
                 }));
+                return;
+            }
+            // The Adapters screen shows where the shared radio is
+            ServiceEvent::SharedRadio(r) => {
+                self.publish(Event::Adapter(AdapterState { shared_radio: Some(shared_radio_status(&r)), ..s.adapter }));
                 return;
             }
             ServiceEvent::LeSetLearned => {
@@ -4412,6 +4480,35 @@ impl CoreState {
                 self.service.stop_scan();
                 Ok(Value::Null)
             }
+            Method::SharedRadioScan { seconds } => {
+                if !self.service.settings().debug_mode {
+                    return Err(err("shared_radio.developer", "error.shared_scan_developer"));
+                }
+                blocking(Box::new(move |me| {
+                    let found = me.service.le_survey(seconds).map_err(|m| ErrorInfo {
+                        code: if m.key == "error.shared_scan_busy" {
+                            "shared_radio.scan_busy"
+                        } else {
+                            "adapter.init_failed"
+                        }
+                        .into(),
+                        message: msg(&m),
+                    })?;
+                    let list: Vec<NearbyLeDevice> = found
+                        .iter()
+                        .map(|d| NearbyLeDevice {
+                            address: bt_host::addr_str(&d.addr).to_uppercase(),
+                            name: d.name.clone(),
+                            rssi: d.rssi.into(),
+                            appearance: d.appearance.into(),
+                            random: d.random,
+                            connectable: d.connectable,
+                        })
+                        .collect();
+                    Ok(json(&list))
+                }))
+                .await
+            }
             Method::DeviceWindowsPaired => blocking(Box::new(|_| Ok(json(&windows_paired())))).await,
             Method::DeviceWindowsPairedThrough { adapter } => {
                 let Some(instance_id) = self.adapter_instance(&adapter) else {
@@ -5460,6 +5557,17 @@ fn local_stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_radio_peers_are_valid_addresses_once_each() {
+        use bluecaster_core::settings::{SHARED_RADIO_MAX_PEERS, SharedPeer};
+        let peer = |a: &str| SharedRadioPeer { address: a.into(), name: " Xbox ".into() };
+        let list =
+            shared_radio_peers(&[peer(" ac:8e:bd:28:83:a3 "), peer("AC:8E:BD:28:83:A3"), peer("not an address")]);
+        assert_eq!(list, vec![SharedPeer { address: "AC:8E:BD:28:83:A3".into(), name: "Xbox".into() }]);
+        let many: Vec<SharedRadioPeer> = (0..10).map(|i| peer(&format!("00:00:00:00:00:{i:02X}"))).collect();
+        assert_eq!(shared_radio_peers(&many).len(), SHARED_RADIO_MAX_PEERS);
+    }
 
     #[test]
     fn measure_play_swaps_the_source_and_gives_it_back() {

@@ -1,7 +1,7 @@
 //! What the Diagnostics tabs share: the window-wide view state (masking, the
-//! losses' Reset baseline, the core's clock), the link samples of the radio,
-//! stream and capture tabs, their charts' common time axis, and the losses
-//! card.
+//! losses' Reset baseline, the core's clock, the shared radio's history), the
+//! link samples of the radio, stream and capture tabs, their charts' common
+//! time axis, and the losses card.
 
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -12,7 +12,9 @@ use gpui_kit::{
     AnyElement, App, BorrowAppContext as _, Context, Div, Entity, FontWeight, Global, ParentElement as _, SharedString,
     Styled as _, div, px,
 };
-use ipc::{CaptureState, DiagBundle, LeStreamInfo, LinkSample, StreamState, StreamStatus, WifiAccessPoint};
+use ipc::{
+    CaptureState, DiagBundle, LeStreamInfo, LinkSample, SharedRadioStatus, StreamState, StreamStatus, WifiAccessPoint,
+};
 use ui_model::i18n::t;
 use ui_model::linkstats::{LinkBaseline, LossStats, loss_stats, take_baseline};
 use ui_model::logview::{core_time_of_day, next_epoch, time_of_day};
@@ -20,6 +22,7 @@ use ui_model::store::LINK_KEEP;
 use ui_model::t;
 use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::BandFilter;
+use ui_model::view::shared_radio::SharingHistory;
 
 use crate::app;
 use crate::core::{self, CoreEvent, WantKind};
@@ -53,6 +56,9 @@ pub struct DiagShared {
     pub scan_error: Option<String>,
     /// The table's band: 2.4 GHz first, the only one Bluetooth shares
     pub band_filter: BandFilter,
+    // The Sharing tab's
+    /// The shared radio's last two minutes of reports
+    pub sharing: SharingHistory,
 }
 
 impl Default for DiagShared {
@@ -68,6 +74,7 @@ impl Default for DiagShared {
             scan: None,
             scan_error: None,
             band_filter: BandFilter::default(),
+            sharing: SharingHistory::default(),
         }
     }
 }
@@ -108,6 +115,16 @@ pub fn observe_core_time(time_ms: u64, cx: &mut App) {
         s.last_core_time = time_ms as i64;
         s.epoch = Some(next_epoch(s.epoch, time_ms, now_ms()));
     });
+}
+
+/// The shared radio's report: the Sharing tab's history moves on (the same
+/// report again, the snapshot changing elsewhere, changes nothing)
+pub fn record_sharing(status: Option<&SharedRadioStatus>, cx: &mut App) {
+    let Some(status) = status else { return };
+    let mut history = shared(cx).sharing.clone();
+    if history.record(now_ms() as f64, status) {
+        update_shared(cx, |s| s.sharing = history);
+    }
 }
 
 /// A core time as the time of day (v1): from the core's clock, else from

@@ -52,8 +52,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::consts::{
     ERROR_CODE_UNKNOWN_HCI_COMMAND, HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_COMMAND_COMPLETE,
@@ -256,9 +256,25 @@ pub struct UsbDescriptors {
 
 /// The way back from a backend's I/O threads into BTstack. Belongs to one
 /// run: after the stack it was opened for has stopped, it does nothing.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Upstream {
     generation: u64,
+    /// [`Upstream::tapped`]: the controller's packets go here instead
+    tap: Option<Arc<dyn UpstreamTap>>,
+}
+
+impl std::fmt::Debug for Upstream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Upstream").field("generation", &self.generation).field("tapped", &self.tap.is_some()).finish()
+    }
+}
+
+/// Sees a backend's received packets before BTstack does (a backend that
+/// wraps another: the shared radio, which shares the controller with
+/// Windows). It passes on BTstack's with the untapped [`Upstream`].
+pub trait UpstreamTap: Send + Sync {
+    /// A packet from the controller (H4 packet type, packet without it)
+    fn deliver(&self, packet_type: u8, packet: &[u8]);
 }
 
 struct RxQueue {
@@ -501,9 +517,21 @@ impl Upstream {
         self.generation == GENERATION.load(Ordering::Acquire)
     }
 
+    /// This run's way back for a backend inside another one: received
+    /// packets go to `tap`, and [`packet_sent`](Self::packet_sent) does
+    /// nothing (the outer backend is synchronous to BTstack). Failures
+    /// still reach BTstack.
+    pub fn tapped(&self, tap: Arc<dyn UpstreamTap>) -> Upstream {
+        Upstream { generation: self.generation, tap: Some(tap) }
+    }
+
     /// A packet from the controller (H4 packet type, packet without it)
     pub fn deliver(&self, packet_type: u8, packet: &[u8]) {
         if !self.current() {
+            return;
+        }
+        if let Some(tap) = &self.tap {
+            tap.deliver(packet_type, packet);
             return;
         }
         {
@@ -518,7 +546,7 @@ impl Upstream {
 
     /// Asynchronous backends: the packet of the last `send` is out
     pub fn packet_sent(&self) {
-        if !self.current() {
+        if !self.current() || self.tap.is_some() {
             return;
         }
         SENT.fetch_add(1, Ordering::AcqRel);
@@ -613,7 +641,7 @@ pub(crate) fn set_sco_config(voice_setting: u16, connections: u8) {
 }
 
 pub(crate) fn open() -> bool {
-    let upstream = Upstream { generation: GENERATION.load(Ordering::Acquire) };
+    let upstream = Upstream { generation: GENERATION.load(Ordering::Acquire), tap: None };
     let result = BACKEND.with(|b| match b.borrow_mut().as_mut() {
         Some(backend) => backend.open(upstream),
         None => Err("no HCI backend installed".into()),
