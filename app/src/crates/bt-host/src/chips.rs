@@ -758,6 +758,15 @@ pub fn resolve_realtek_pid(vid: u16, pid: u16, btstack_table: &[(u16, u16, &str)
     oem
 }
 
+/// VID:PID of the MediaTek controllers in [`LOADER_CHIPS`] under another
+/// maker's VID (MediaTek's own VID is MediaTek's anyway)
+pub fn mediatek_usb_ids() -> impl Iterator<Item = (u16, u16)> {
+    LOADER_CHIPS
+        .iter()
+        .filter(|&&(v, vid, _)| v == ChipVendor::MediaTek && vid != 0x0E8D)
+        .map(|&(_, vid, pid)| (vid, pid))
+}
+
 /// The vendor of a USB VID:PID (`realtek_pid` from resolve_realtek_pid:
 /// Some means Realtek whatever the VID)
 pub fn vendor_for_usb(vid: u16, pid: u16, realtek_pid: Option<u16>) -> ChipVendor {
@@ -1081,6 +1090,16 @@ pub fn scan_firmware_files(dir: &Path) -> Vec<FirmwareFileEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mediatek_modules_under_other_vids() {
+        let ids: Vec<_> = mediatek_usb_ids().collect();
+        // MT7922 (AMD RZ616) under Foxconn's VID, #674
+        assert!(ids.contains(&(0x0489, 0xE0D8)));
+        assert!(ids.iter().all(|&(vid, pid)| vid != 0x0E8D && vendor_for_usb(vid, pid, None) == ChipVendor::MediaTek));
+        // A Qualcomm module under the same VID
+        assert!(!ids.contains(&(0x0489, 0xE0C7)));
+    }
 
     #[test]
     fn a_loader_for_some_chips_leaves_the_others_unsupported() {

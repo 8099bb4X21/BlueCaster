@@ -572,6 +572,9 @@ fn backend(
             // that do not identify as Bluetooth class
             sel.known.extend(btstack_sys::realtek_usb_ids());
             sel.known.extend([(0x0A12, 0x0001), (0x8087, 0x0029), (0x8087, 0x0032)]);
+            // MediaTek modules under their maker's VID: the MediaTek path
+            // for ISO data (#674)
+            sel.mediatek.extend(chips::mediatek_usb_ids());
             Box::new(UsbTransport::new(sel).with_sco(voice))
         }
     }
