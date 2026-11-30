@@ -193,6 +193,9 @@ pub struct Shared {
     /// of its own: the packet hook runs wherever BTstack sends, also while
     /// the state lock is held.
     l2cap_closes: Mutex<Vec<(u16, u8)>>,
+    /// Channels of ours the remote accepted but has not configured yet
+    /// ([`crate::l2cap_configs`]); a lock of its own, as above
+    l2cap_configs: Mutex<Vec<crate::l2cap_configs::Waiting>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,6 +223,22 @@ impl Shared {
             let mut c = self.l2cap_closes.lock().unwrap_or_else(|e| e.into_inner());
             crate::l2cap_closes::track(&mut c, packet_type, incoming, p);
         }
+    }
+
+    /// Feeds one HCI packet to the L2CAP configuration tracker
+    pub fn track_l2cap_configs(&self, packet_type: u8, incoming: bool, p: &[u8]) {
+        if crate::l2cap_configs::concerns(packet_type, incoming, p) {
+            let mut c = self.l2cap_configs.lock().unwrap_or_else(|e| e.into_inner());
+            crate::l2cap_configs::track(&mut c, packet_type, incoming, p, Instant::now());
+        }
+    }
+
+    /// A channel of ours on `handle` the remote accepted at least `limit`
+    /// ago and has not sent its Configure Request for: its ID and the time
+    /// it has waited
+    pub fn l2cap_config_stalled(&self, handle: u16, limit: Duration) -> Option<(u16, Duration)> {
+        let c = self.l2cap_configs.lock().unwrap_or_else(|e| e.into_inner());
+        c.iter().filter(|w| w.handle == handle).map(|w| (w.cid, w.since.elapsed())).find(|&(_, waited)| waited >= limit)
     }
 
     /// L2CAP Disconnection Requests of ours not answered yet

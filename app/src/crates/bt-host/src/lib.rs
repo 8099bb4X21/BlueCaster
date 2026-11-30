@@ -24,6 +24,7 @@ pub mod hid;
 pub mod intel;
 pub mod l2cap;
 mod l2cap_closes;
+mod l2cap_configs;
 mod le;
 pub mod le_bond_file;
 pub mod le_import;
@@ -100,6 +101,11 @@ const INIT_TIMEOUT: Duration = Duration::from_secs(30);
 const INIT_NO_ANSWER: Duration = Duration::from_secs(5);
 /// Must exceed the HCI page timeout (~20 s)
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A channel the device accepted and has not configured after this: it
+/// never will (a Sony ULT WEAR answers within 50 ms, or not at all, #602).
+/// The connect starts over on a new link instead of waiting for
+/// CONNECT_TIMEOUT.
+const CONFIG_STALL: Duration = Duration::from_secs(4);
 const STREAM_TIMEOUT: Duration = Duration::from_secs(10);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the AVRCP / HFP closes of an A2DP release may take before the
@@ -803,6 +809,7 @@ impl BtHost {
                         let closes = shared.clone();
                         stack.set_packet_logger(Some(Box::new(move |t, incoming, p| {
                             closes.track_l2cap_closes(t, incoming, p);
+                            closes.track_l2cap_configs(t, incoming, p);
                             logger.log_packet(t, incoming, p)
                         })));
                         let (sink, consumer, media_streaming) = media::queue(stats.clone(), remote);
@@ -1494,9 +1501,21 @@ impl BtHost {
                 return Err(ConnectFailure::Other);
             }
         }
-        let waited = self.shared.wait(CONNECT_TIMEOUT, true, |s| s.connect_done.is_some());
+        let waited = self.wait_for_connect();
         // An SDP query that never opened its channel leaves it armed
         self.call(Duration::from_secs(2), |_, s| s.secure_next_sdp(None));
+        let waited = match waited {
+            Ok(w) => w,
+            Err((cid, waited)) => {
+                tracing::warn!(
+                    "the device accepted channel 0x{cid:04x} but has not configured it after {} ms: dropping the link to start over",
+                    waited.as_millis()
+                );
+                self.abort_pending_connection();
+                self.set_failure(ConnectFailure::LinkLost);
+                return Err(ConnectFailure::LinkLost);
+            }
+        };
         match waited {
             Wait::Done => {}
             w => {
@@ -1543,6 +1562,24 @@ impl BtHost {
             started.elapsed().as_millis()
         );
         Ok(caps)
+    }
+
+    /// Waits for the connect to finish, up to CONNECT_TIMEOUT. Err: a channel
+    /// on the target link stalled ([`CONFIG_STALL`]), with its ID and wait.
+    fn wait_for_connect(&self) -> Result<Wait, (u16, Duration)> {
+        const SLICE: Duration = Duration::from_millis(250);
+        let deadline = Instant::now() + CONNECT_TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let w = self.shared.wait(left.min(SLICE), true, |s| s.connect_done.is_some());
+            if w != Wait::TimedOut || left <= SLICE {
+                return Ok(w);
+            }
+            let handle = self.shared.lock().target_acl_handle;
+            if let Some(stall) = handle.and_then(|h| self.shared.l2cap_config_stalled(h, CONFIG_STALL)) {
+                return Err(stall);
+            }
+        }
     }
 
     /// Waits until a link to `addr` that is going down has gone. BTstack

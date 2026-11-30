@@ -1238,6 +1238,20 @@ async def main(args):
 
     device.on('connection', on_connection)
 
+    if args.leave_channel_unconfigured:
+        # As a Sony ULT WEAR now and then does (#602): the first channel the
+        # PC opens is accepted, but the sink's Configure Request never comes
+        left = []
+        send_configure_request = l2cap.ClassicChannel.send_configure_request
+
+        def leave_unconfigured(channel):
+            if not left and channel.state == channel.State.WAIT_CONFIG:
+                left.append(True)
+                print(f'L2CAP channel 0x{channel.source_cid:04X} accepted and left unconfigured', flush=True)
+                return
+            send_configure_request(channel)
+        l2cap.ClassicChannel.send_configure_request = leave_unconfigured
+
     if args.l2cap_after_encryption:
         # As a Sony ULT WEAR seemed to (#602): L2CAP requests on a link that
         # is not encrypted yet get no answer at all
@@ -1295,6 +1309,8 @@ if __name__ == '__main__':
                         help='open an RFCOMM L2CAP channel to the PC as soon as the link is encrypted')
     parser.add_argument('--l2cap-after-encryption', action='store_true',
                         help='leave L2CAP channel requests unanswered until the link is encrypted')
+    parser.add_argument('--leave-channel-unconfigured', action='store_true',
+                        help='accept the first L2CAP channel the PC opens, but never send a Configure Request for it')
     parser.add_argument('--crossed-page', action='store_true',
                         help="page the PC at its first page, which its controller then refuses (0x0B)")
     parser.add_argument('--silent-remote-version', action='store_true',
