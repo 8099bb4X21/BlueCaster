@@ -58,8 +58,9 @@ use std::sync::{Arc, Mutex};
 use crate::consts::{
     ERROR_CODE_UNKNOWN_HCI_COMMAND, HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_COMMAND_COMPLETE,
     HCI_EVENT_PACKET, HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS, HCI_OPCODE_READ_LOCAL_SUPPORTED_FEATURES,
-    HCI_OPCODE_WRITE_LE_HOST_SUPPORTED, OGF_LE_CONTROLLER, TIMER_ENCRYPTION_GATE,
+    HCI_OPCODE_WRITE_LE_HOST_SUPPORTED, OGF_LE_CONTROLLER, TIMER_EARLY_ACL, TIMER_ENCRYPTION_GATE,
 };
+use crate::early_acl::EarlyAcl;
 use crate::encryption_gate::{Gate, HOLD_LIMIT_MS};
 use crate::{GENERATION, WAKE_APP, WAKE_FLAGS, post_wake};
 
@@ -308,6 +309,8 @@ thread_local! {
     /// Channel requests held until their link is encrypted
     /// ([`crate::encryption_gate`])
     static GATE: RefCell<Gate> = RefCell::new(Gate::default());
+    /// ACL data held until its connection is known ([`crate::early_acl`])
+    static EARLY: RefCell<EarlyAcl> = RefCell::new(EarlyAcl::default());
 }
 
 /// Whether the controller lists LE Set Address Resolution Enable, as it
@@ -683,6 +686,7 @@ pub(crate) fn close() {
 pub(crate) fn uninstall() {
     close();
     GATE.with(|g| *g.borrow_mut() = Gate::default());
+    EARLY.with(|e| *e.borrow_mut() = EarlyAcl::default());
     BACKEND.with(|b| b.borrow_mut().take());
 }
 
@@ -781,8 +785,8 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
         if RAW.with(|r| r.get()) {
             tracing::trace!(target: "hci", "raw deliver type 0x{packet_type:02X}, {} bytes", buf.len());
             raw(packet_type, &buf);
-        } else if packet_type == HCI_ACL_DATA_PACKET && gate_hold(&buf) {
-            // Kept by the gate until its link is encrypted
+        } else if packet_type == HCI_ACL_DATA_PACKET && (early_hold(&buf) || gate_hold(&buf)) {
+            // Kept until its connection is known, or its link encrypted
         } else {
             let event = packet_type == HCI_EVENT_PACKET;
             if event {
@@ -790,6 +794,7 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
             }
             deliver(packet_type, &mut buf, le_hidden());
             if event {
+                early_release(false);
                 gate_release(false);
             }
         }
@@ -798,6 +803,68 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
             q.free.push(buf);
         }
     }
+}
+
+/// Whether BTstack has a connection for the handle
+fn link_known(handle: u16) -> bool {
+    // SAFETY: on the run loop thread; BTstack only looks the handle up.
+    unsafe { crate::ffi::bluecaster_acl_link_known(handle) != 0 }
+}
+
+/// Holds `acl` back if BTstack does not know its connection yet (true)
+fn early_hold(acl: &[u8]) -> bool {
+    let (held, first, overfull) = EARLY.with(|e| {
+        let mut e = e.borrow_mut();
+        let first = !e.holding();
+        let held = e.hold(acl, link_known);
+        (held, first, e.overfull())
+    });
+    if held && first {
+        tracing::debug!(target: "hci", "holding ACL data until its connection is known");
+        // SAFETY: on the run loop thread.
+        unsafe { crate::ffi::bluecaster_timer_start(TIMER_EARLY_ACL, crate::early_acl::HOLD_LIMIT_MS) };
+    }
+    if overfull {
+        early_release(true);
+    }
+    held
+}
+
+/// Delivers the held packets whose connection BTstack knows now (all of
+/// them with `all`: time limit)
+fn early_release(all: bool) {
+    let (packets, still) = EARLY.with(|e| {
+        let mut e = e.borrow_mut();
+        if !e.holding() {
+            return (Vec::new(), false);
+        }
+        let packets = e.release(all, link_known);
+        (packets, e.holding())
+    });
+    if packets.is_empty() {
+        return;
+    }
+    tracing::debug!(
+        target: "hci",
+        "{} held packet(s) delivered {}",
+        packets.len(),
+        if all { "at the time limit" } else { "after the connection" }
+    );
+    if !still {
+        // SAFETY: on the run loop thread.
+        unsafe { crate::ffi::bluecaster_timer_stop(TIMER_EARLY_ACL) };
+    }
+    let hidden = le_hidden();
+    for mut p in packets {
+        if !gate_hold(&p) {
+            deliver(HCI_ACL_DATA_PACKET, &mut p, hidden);
+        }
+    }
+}
+
+/// The time limit of held ACL data ([`TIMER_EARLY_ACL`])
+pub(crate) fn early_timeout() {
+    early_release(true);
 }
 
 /// Holds `acl` back if its link is not encrypted yet (true)

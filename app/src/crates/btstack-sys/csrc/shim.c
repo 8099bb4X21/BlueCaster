@@ -24,6 +24,7 @@
 #include <windows.h>
 
 #include "bluetooth.h"
+#include "btstack_debug.h"
 #include "btstack_defines.h"
 #include "btstack_memory.h"
 #include "btstack_run_loop.h"
@@ -1106,6 +1107,13 @@ int bluecaster_acl_role(uint16_t con_handle) {
     return r == HCI_ROLE_INVALID ? -1 : (int)r;
 }
 
+/* Whether BTstack has a connection for the handle. 1 before hci_init:
+   nothing to wait for then */
+int bluecaster_acl_link_known(uint16_t con_handle) {
+    if (transport_packet_handler == NULL) return 1;
+    return hci_connection_for_handle(con_handle) != NULL;
+}
+
 int bluecaster_acl_encryption_key_size(uint16_t con_handle) {
     if (hci_connection_for_handle(con_handle) == NULL) return -1;
     return gap_encryption_key_size(con_handle);
@@ -1127,6 +1135,24 @@ uint8_t bluecaster_cmd_read_bd_addr(void) {
 
 uint8_t bluecaster_cmd_read_local_version(void) {
     return hci_send_cmd(&hci_read_local_version_information);
+}
+
+/* The device whose next outgoing SDP channel asks for authentication and
+   encryption first (patched l2cap.c): a connect authenticates before its SDP
+   query, as Windows does. Once, then off. */
+static bd_addr_t secure_sdp_addr;
+static int secure_sdp_armed;
+
+void bluecaster_secure_next_sdp(const uint8_t *addr) {
+    secure_sdp_armed = addr != NULL;
+    if (addr != NULL) memcpy(secure_sdp_addr, addr, 6);
+}
+
+int bluecaster_secure_sdp_to(const uint8_t *address, uint16_t psm) {
+    if (!secure_sdp_armed || psm != 0x0001 /* SDP */ || memcmp(address, secure_sdp_addr, 6) != 0) return 0;
+    secure_sdp_armed = 0;
+    log_info("SDP channel to %s: authenticate first", bd_addr_to_str(secure_sdp_addr));
+    return 1;
 }
 
 uint8_t bluecaster_cmd_create_connection_cancel(const uint8_t *addr) {

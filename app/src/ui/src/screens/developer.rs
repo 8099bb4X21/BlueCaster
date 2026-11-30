@@ -244,6 +244,22 @@ impl Developer {
             _subs: subs,
         };
         this.sync_packets(window, cx);
+        // For looking at one screen: open another tab first
+        if let Some(name) = crate::demo::dev_tab() {
+            let tab = match name.as_str() {
+                "overrides" => Tab::Overrides,
+                "vendors" => Tab::Vendors,
+                "logging" => Tab::Logging,
+                "receiver" => Tab::Receiver,
+                "auracast" => Tab::Auracast,
+                "tws" => Tab::Tws,
+                "chip" => Tab::Chip,
+                "measure" => Tab::Measure,
+                "debug" => Tab::Debug,
+                _ => Tab::App,
+            };
+            this.select_tab(tab, window, cx);
+        }
         this
     }
 
