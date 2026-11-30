@@ -105,12 +105,14 @@ unsafe extern "C" {
     // ---- shim.c: state queries, HCI commands ----
     pub fn bluecaster_acl_state(addr: *const u8, con_handle: *mut u16) -> c_int;
     pub fn bluecaster_cmd_create_connection_cancel(addr: *const u8) -> u8;
+    pub fn bluecaster_secure_next_sdp(addr: *const u8);
     pub fn bluecaster_avdtp_state_for_addr(addr: *const u8, avdtp_cid: *mut u16) -> c_int;
     pub fn bluecaster_avdtp_state_for_cid(avdtp_cid: u16) -> c_int;
     pub fn bluecaster_cmd_set_afh_classification(map: *const u8) -> u8;
     pub fn bluecaster_cmd_read_afh_channel_map(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_rssi(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_failed_contact_counter(con_handle: u16) -> u8;
+    pub fn bluecaster_cmd_read_clock(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_link_quality(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_remote_version(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_link_supervision_timeout(con_handle: u16) -> u8;
@@ -121,6 +123,7 @@ unsafe extern "C" {
     pub fn bluecaster_acl_role(con_handle: u16) -> c_int;
     pub fn bluecaster_connection_address(con_handle: u16, addr: *mut u8) -> c_int;
     pub fn bluecaster_acl_encryption_key_size(con_handle: u16) -> c_int;
+    pub fn bluecaster_acl_link_known(con_handle: u16) -> c_int;
     pub fn bluecaster_remote_features_query(con_handle: u16);
     pub fn bluecaster_max_acl_data_packet_length() -> u16;
     pub fn bluecaster_cmd_read_bd_addr() -> u8;

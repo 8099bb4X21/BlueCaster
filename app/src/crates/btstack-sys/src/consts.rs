@@ -90,6 +90,7 @@ pub const HCI_OPCODE_READ_BD_ADDR: u16 = 0x1009;
 pub const HCI_OPCODE_READ_RSSI: u16 = 0x1405;
 pub const HCI_OPCODE_READ_AFH_CHANNEL_MAP: u16 = 0x1406;
 pub const HCI_OPCODE_READ_FAILED_CONTACT_COUNTER: u16 = 0x1401;
+pub const HCI_OPCODE_READ_CLOCK: u16 = 0x1407;
 pub const HCI_OPCODE_READ_LINK_QUALITY: u16 = 0x1403;
 pub const HCI_OPCODE_READ_LINK_SUPERVISION_TIMEOUT: u16 = 0x0C36;
 pub const HCI_OPCODE_READ_REMOTE_VERSION_INFORMATION: u16 = 0x041D;
@@ -212,6 +213,10 @@ pub const TIMER_LE: u32 = 3;
 /// Timer id btstack-sys keeps for itself: the time limit of a channel
 /// request held until its link is encrypted (never reaches the app)
 pub const TIMER_ENCRYPTION_GATE: u32 = 15;
+
+/// Timer id btstack-sys keeps for itself: the time limit of ACL data held
+/// until its connection is known (never reaches the app)
+pub const TIMER_EARLY_ACL: u32 = 14;
 
 /// The LE controller commands' OGF (opcode >> 10)
 pub const OGF_LE_CONTROLLER: u16 = 0x08;

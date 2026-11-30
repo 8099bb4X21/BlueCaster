@@ -285,6 +285,9 @@ fn abr_per_packet(kind: CodecKind) -> bool {
 }
 
 const ABR_INTERVAL: Duration = Duration::from_millis(100);
+/// How often an encoder that times its packets by the link's clock is given
+/// the last reading of it (bt-host reads it with the link's other details)
+const LINK_CLOCK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// What an ABR encoder runs at now, for [`LinkStats::live_codec`]
 fn live_codec(encoder: &dyn Encoder) -> LiveCodec {
@@ -429,6 +432,10 @@ fn encode_thread(
     let mut holding = false;
     // The bit rate lowered for a slow link (LinkStats::slow_link)
     let mut reduced = false;
+    // The encoder times its packets by the link's clock (aptX Adaptive
+    // source-timed): it gets each reading
+    let link_clock = encoder.wants_link_clock();
+    let mut link_clock_checked = Instant::now();
     tracing::debug!(
         "encode thread: {kind}, {:?} {} ch -> {fmt:?} {out_ch} ch at {} Hz, {per_encode} frames per encode, \
          {per_codec_frame} per codec frame (rtp timestamp step), rounds of {round_frames} frames, output buffer {} \
@@ -464,6 +471,12 @@ fn encode_thread(
             abr_last = Instant::now();
         }
         control.report_overflows("encode thread", &mut overflow_report);
+        if link_clock && link_clock_checked.elapsed() >= LINK_CLOCK_INTERVAL {
+            link_clock_checked = Instant::now();
+            if let Some(reading) = sink.stats().piconet_clock() {
+                encoder.link_clock(reading);
+            }
+        }
         let slow = sink.stats().slow_link.load(Ordering::Acquire);
         if slow != reduced {
             reduced = slow;

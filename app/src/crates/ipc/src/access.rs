@@ -56,6 +56,9 @@ pub fn access(m: &Method) -> Access {
         | Method::StreamSetNoiseControl { .. } => Open,
         Method::DeviceScan { .. }
         | Method::DeviceScanStop
+        // A plain LE scan, as device.scan (developer mode only, and
+        // developer mode needs an elevated client)
+        | Method::SharedRadioScan { .. }
         | Method::DeviceWindowsPaired
         | Method::DeviceServices { .. }
         | Method::DeviceWindowsPairedThrough { .. }
@@ -424,6 +427,7 @@ mod tests {
         assert_eq!(access(&Method::HidDisable), Access::Open);
         assert_eq!(access(&Method::HidCheckCancel { address: String::new() }), Access::Open);
         assert_eq!(access(&Method::HidCheckDismiss), Access::Open);
+        assert_eq!(access(&Method::SharedRadioScan { seconds: 8 }), Access::Open);
         assert_eq!(access(&Method::AppQuit), Access::NotInService);
         assert_eq!(access(&Method::HidConnect { address: String::new() }), Access::Depends);
     }

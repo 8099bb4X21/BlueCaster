@@ -121,6 +121,7 @@ fn sbc_abr() -> CodecDetails {
         }),
         aac: None,
         device: None,
+        aptx_adaptive: None,
     }
 }
 

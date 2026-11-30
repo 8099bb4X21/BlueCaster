@@ -393,6 +393,7 @@ impl ReceiverTest {
                         max_media_payload: None,
                         abr: None,
                         lhdcv5_low_latency: None,
+                        aptxad_source_timed: None,
                         codec_fallback: None,
                     },
                     cx,

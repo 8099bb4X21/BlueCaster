@@ -198,6 +198,7 @@ mod tests {
         ServiceList::export_all(&cfg).unwrap();
         WindowsImport::export_all(&cfg).unwrap();
         KeysComparison::export_all(&cfg).unwrap();
+        NearbyLeDevice::export_all(&cfg).unwrap();
         WindowsPairedDevice::export_all(&cfg).unwrap();
         VoiceRxCounters::export_all(&cfg).unwrap();
         HidStatus::export_all(&cfg).unwrap();

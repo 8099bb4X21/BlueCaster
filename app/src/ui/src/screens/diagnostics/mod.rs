@@ -14,6 +14,7 @@ pub mod log_panel;
 pub mod mic_panel;
 pub mod radio_panel;
 pub mod shared;
+pub mod sharing_panel;
 pub mod stream_panel;
 
 use std::rc::Rc;
@@ -35,6 +36,7 @@ use ui_model::t;
 use ui_model::view::diagnostics::{
     GITHUB_ATTACHMENT_LIMIT, VerboseChoice, verbose_choice, verbose_help, verbose_level,
 };
+use ui_model::view::shared_radio::sharing_tab_shown;
 use ui_model::view::stream::bug_report_for;
 
 use self::capture_panel::CapturePanel;
@@ -42,7 +44,8 @@ use self::flow_panel::{FlowPanel, OnJump};
 use self::log_panel::{JUMP_WAIT, LogPanel, LogView};
 use self::mic_panel::MicPanel;
 use self::radio_panel::RadioPanel;
-use self::shared::{DiagShared, observe_core_time, shared, update_shared};
+use self::shared::{DiagShared, observe_core_time, record_sharing, shared, update_shared};
+use self::sharing_panel::SharingPanel;
 use self::stream_panel::StreamPanel;
 use crate::app::{self, NoticeKind};
 use crate::core::{self, Core, CoreEvent, WantKind};
@@ -55,6 +58,8 @@ use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 enum Tab {
     Stream,
     Radio,
+    /// Developer mode, while sharing is on (Adapter > Share with Windows)
+    Sharing,
     Capture,
     Mic,
     Flow,
@@ -81,17 +86,29 @@ impl Diagnostics {
         }
         let core = app::core(cx);
         cx.observe_global::<DiagShared>(|_, cx| cx.notify()).detach();
-        cx.observe(&core, |this, core, cx| {
+        cx.observe_in(&core, window, |this, core, window, cx| {
             let c = core.read(cx);
             // The adapters' own addresses: <adapter> in masked copies
             if let Some(s) = c.snap() {
                 ui_model::format::know_adapters(s.adapter.adapters.iter().map(|a| a.address.as_deref()));
             }
             let connected = c.connected();
+            let (sharing, status) = c
+                .snap()
+                .map(|s| {
+                    (sharing_tab_shown(&s.settings, s.adapter.shared_radio.as_ref()), s.adapter.shared_radio.clone())
+                })
+                .unwrap_or_default();
             if this.connected && !connected {
                 update_shared(cx, |s| s.epoch = None);
             }
             this.connected = connected;
+            // The shared radio's report (once a second): the Sharing tab's
+            // history, kept while the tab is not shown; the tab goes with sharing
+            record_sharing(status.as_ref(), cx);
+            if this.tab == Tab::Sharing && !sharing {
+                this.select(Tab::Stream, window, cx);
+            }
             cx.notify();
         })
         .detach();
@@ -111,6 +128,12 @@ impl Diagnostics {
         if let Some(s) = core.read(cx).snap() {
             ui_model::format::know_adapters(s.adapter.adapters.iter().map(|a| a.address.as_deref()));
         }
+        let (sharing, status) = core
+            .read(cx)
+            .snap()
+            .map(|s| (sharing_tab_shown(&s.settings, s.adapter.shared_radio.as_ref()), s.adapter.shared_radio.clone()))
+            .unwrap_or_default();
+        record_sharing(status.as_ref(), cx);
         let connected = core.read(cx).connected();
         let log_view = cx.new(|_| LogView::default());
         let panel = cx.new(|cx| StreamPanel::new(window, cx)).into();
@@ -130,6 +153,7 @@ impl Diagnostics {
         if let Some(name) = crate::demo::diag_tab() {
             let tab = match name.as_str() {
                 "radio" => Tab::Radio,
+                "sharing" if sharing => Tab::Sharing,
                 "capture" => Tab::Capture,
                 "mic" => Tab::Mic,
                 "flow" => Tab::Flow,
@@ -150,6 +174,7 @@ impl Diagnostics {
         self.panel = match tab {
             Tab::Stream => cx.new(|cx| StreamPanel::new(window, cx)).into(),
             Tab::Radio => cx.new(|cx| RadioPanel::new(window, cx)).into(),
+            Tab::Sharing => cx.new(|cx| SharingPanel::new(window, cx)).into(),
             Tab::Capture => cx.new(|cx| CapturePanel::new(window, cx)).into(),
             Tab::Mic => cx.new(|cx| MicPanel::new(window, cx)).into(),
             Tab::Flow => {
@@ -522,18 +547,28 @@ impl Diagnostics {
 
 impl Render for Diagnostics {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(recording) = self.core.read(cx).snap().map(|s| s.capture.is_some()) else {
+        let Some((recording, sharing)) = self
+            .core
+            .read(cx)
+            .snap()
+            .map(|s| (s.capture.is_some(), sharing_tab_shown(&s.settings, s.adapter.shared_radio.as_ref())))
+        else {
             return div().into_any_element();
         };
         let this = cx.entity().downgrade();
-        let tabs = vec![
+        let mut tabs = vec![
             Choice::new(Tab::Stream, t("quality.section_stream")).icon(IconName::Pulse),
             Choice::new(Tab::Radio, t("ui.diag.tab_radio")).icon(IconName::Bluetooth),
+        ];
+        if sharing {
+            tabs.push(Choice::new(Tab::Sharing, t("ui.diag.tab_sharing")).icon(IconName::WindowApps));
+        }
+        tabs.extend([
             Choice::new(Tab::Capture, t("ui.diag.tab_capture")).icon(IconName::Speaker2),
             Choice::new(Tab::Mic, t("ui.diag.tab_mic")).icon(IconName::Mic),
             Choice::new(Tab::Flow, t("dbgc.section_flow")).icon(IconName::CheckmarkCircle),
             Choice::new(Tab::Log, t("dbgc.section_log")).icon(IconName::PeopleList),
-        ];
+        ]);
         let head = self.head(recording, cx);
         let report = self.report_card(cx);
         let capture = self.capture_line(cx);

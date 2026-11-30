@@ -85,6 +85,20 @@ fn default_alphas() -> bool {
     crate::update::is_alpha(env!("CARGO_PKG_VERSION"))
 }
 
+/// The shared radio's peripherals: Windows' connections go to these, at
+/// most this many listed
+pub const SHARED_RADIO_MAX_PEERS: usize = 8;
+
+/// A peripheral of the shared radio's list (Adapter > Share with Windows)
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SharedPeer {
+    /// "XX:XX:XX:XX:XX:XX"
+    pub address: String,
+    /// As it advertised when it was added (may be empty)
+    #[serde(default)]
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -198,6 +212,14 @@ pub struct Settings {
     pub hid_host: bool,
 
     pub debug_mode: bool,
+    /// Adapter > Share with Windows (experimental, developer mode): on, and
+    /// with an adapter and peripherals, the next stack runs the shared
+    /// radio. Kept while developer mode is off, which turns sharing off.
+    pub shared_radio_enabled: bool,
+    /// The WinUSB adapter ("VID:PID") classic audio shares with Windows
+    pub shared_radio_adapter: String,
+    /// The LE peripherals Windows may connect to on the shared adapter
+    pub shared_radio_peers: Vec<SharedPeer>,
     /// Developer mode: overrides of the codec and media path (in force only
     /// while debug_mode is on)
     pub dev_overrides: codec::dev::DevOverrides,
@@ -425,6 +447,9 @@ impl Default for Settings {
             all_audio_devices: false,
             hid_host: false,
             debug_mode: false,
+            shared_radio_enabled: false,
+            shared_radio_adapter: String::new(),
+            shared_radio_peers: Vec::new(),
             dev_overrides: codec::dev::DevOverrides::default(),
             dev_vendors: Default::default(),
             dev_log: DevLog::default(),
@@ -548,6 +573,14 @@ impl Settings {
         self.hid_host && self.debug_mode
     }
 
+    /// The shared radio in force: its adapter and peripherals, only in
+    /// developer mode with sharing on (the list stays while it is off)
+    pub fn shared_radio(&self) -> Option<(String, Vec<String>)> {
+        let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
+        (self.debug_mode && self.shared_radio_enabled && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
+            .then(|| (self.shared_radio_adapter.clone(), peers))
+    }
+
     /// Whether a stream mutes the default output device
     pub fn mutes_output(&self) -> bool {
         self.mute_output && self.volume_mixer && self.debug_mode
@@ -593,6 +626,25 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shared_radio_runs_only_in_developer_mode() {
+        let mut s = Settings {
+            shared_radio_enabled: true,
+            shared_radio_adapter: "8087:0033".into(),
+            shared_radio_peers: vec![SharedPeer { address: "AC:8E:BD:28:83:A3".into(), name: "Xbox".into() }],
+            ..Settings::default()
+        };
+        assert_eq!(s.shared_radio(), None);
+        s.debug_mode = true;
+        assert_eq!(s.shared_radio(), Some(("8087:0033".into(), vec!["AC:8E:BD:28:83:A3".to_owned()])));
+        // Off, or with no peripherals: none; the list stays
+        s.shared_radio_enabled = false;
+        assert_eq!(s.shared_radio(), None);
+        s.shared_radio_enabled = true;
+        s.shared_radio_peers.clear();
+        assert_eq!(s.shared_radio(), None);
+    }
 
     #[test]
     fn language_from_the_windows_display_languages() {

@@ -358,6 +358,15 @@ mod tests {
             ("firmware stem", settings_call(|x| x.bt_chip_fw_stem = "x".into())),
             ("afh", settings_call(|x| x.afh = "other".into())),
             ("receiver", settings_call(|x| x.remote_sink = "10.0.0.1".into())),
+            ("shared radio", settings_call(|x| x.shared_radio_enabled = true)),
+            ("shared radio adapter", settings_call(|x| x.shared_radio_adapter = "8087:0033".into())),
+            (
+                "shared radio peers",
+                settings_call(|x| {
+                    x.shared_radio_peers =
+                        vec![ipc::SharedRadioPeer { address: "AC:8E:BD:28:83:A3".into(), name: String::new() }]
+                }),
+            ),
         ];
         for (what, call) in &admin_only {
             assert_eq!(code(check(&PLAIN, call, &s)).as_deref(), Some(NEEDS_ADMIN), "{what}");

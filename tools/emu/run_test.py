@@ -436,7 +436,8 @@ NEGOTIATION = {
     # Enco Free4 earbuds that cap LHDC V5 until asked for Hi-Res (issue #237):
     # one new connection for the write gives the first stream 1000 kbps, the
     # second goes by what they list, with no write; with the mode off or on
-    # already, by whichever write they advertise, or ending the link for it
+    # already, by the feature write (after the codec write when they list it,
+    # issue #663), or ending the link for it
     'oppo-hi-res': ('lhdcv5', OPPO_SINK + ['--oppo', 'off'], 'lhdcv5', OPPO_TWICE),
     'oppo-hi-res-on': ('lhdcv5', OPPO_SINK + ['--oppo', 'on'], 'lhdcv5', OPPO_TWICE),
     'oppo-codec-write': ('lhdcv5', OPPO_SINK + ['--oppo', 'off', '--oppo-codec-write'], 'lhdcv5', OPPO_TWICE),
@@ -592,7 +593,7 @@ LOG_CHECKS = {
     'oppo-hi-res': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2),
                     ('sink.log', 'AVDTP connection', 3)],
     'oppo-hi-res-on': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2)],
-    'oppo-codec-write': [('sink.log', HI_RES_CODEC, 1), ('sink.log', HI_RES_ON, False),
+    'oppo-codec-write': [('sink.log', HI_RES_CODEC, 1), ('sink.log', HI_RES_ON, 1),
                          ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2)],
     'oppo-drop': [('sink.log', HI_RES_ON, True), ('bluecaster.log', ENCODED_1000, True), ('bluecaster.log', ENCODED_400, False)],
     'oppo-once': [('sink.log', 'OPPO control: 0100', 1), ('bluecaster.log', ENCODED_1000, 3)],
@@ -1455,6 +1456,15 @@ LINK_CASES = {
                            r'.*held packet\(s\) delivered after encryption.*state Streaming', True),
         ('sink.log', r'RFCOMM L2CAP channel opened right after encryption', True),
         ('bluecaster.log', r'authentication failed|reason 0x05|at the time limit', False),
+    ]),
+    # The device answers no L2CAP request before the link is encrypted (a
+    # Sony ULT WEAR seemed to, #602): BlueCaster authenticates and encrypts
+    # before its SDP query, as Windows does, in the first session (pairing)
+    # and the second (stored key)
+    'authenticate-first': (['--ssp-host', '--l2cap-after-encryption'], ['--duration', '4', '--sessions', '2'], [
+        ('bluecaster.log', r'SDP channel to .*authenticate first.*state Streaming.*Connecting again'
+                           r'.*SDP channel to .*authenticate first.*state Streaming', True),
+        ('sink.log', r'ignored: link not encrypted', False),
     ]),
     'device-link': (['--turn-off-after', '4'], ['--duration', '16', '--wait-off'], [
         ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),

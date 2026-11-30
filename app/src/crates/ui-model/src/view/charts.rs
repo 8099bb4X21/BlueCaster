@@ -58,9 +58,9 @@ pub fn bounds(values: &[Option<f64>], min: Option<f64>, max: Option<f64>) -> (f6
 
 /// [`crate::series::time_runs`] as points: the values over [start, start +
 /// span], one run per stretch of known values, broken where a value is
-/// unknown or samples are missing
+/// unknown or samples are further apart than `gap_ms`
 #[allow(clippy::too_many_arguments)]
-pub fn time_points(
+pub fn time_points_with_gap(
     times: &[f64],
     values: &[Option<f64>],
     start: f64,
@@ -69,6 +69,7 @@ pub fn time_points(
     hi: f64,
     width: f64,
     height: f64,
+    gap_ms: f64,
 ) -> Vec<Vec<Pt>> {
     let mut runs = Vec::new();
     let mut cur: Vec<Pt> = Vec::new();
@@ -81,7 +82,7 @@ pub fn time_points(
     };
     for (i, v) in values.iter().enumerate() {
         let Some(&time) = times.get(i) else { break };
-        if i > 0 && time - times[i - 1] > GAP_MS as f64 {
+        if i > 0 && time - times[i - 1] > gap_ms {
             flush(&mut cur, &mut runs);
         }
         match v {
@@ -95,6 +96,21 @@ pub fn time_points(
     }
     flush(&mut cur, &mut runs);
     runs
+}
+
+/// [`time_points_with_gap`] with the link chart's default [`GAP_MS`]
+#[allow(clippy::too_many_arguments)]
+pub fn time_points(
+    times: &[f64],
+    values: &[Option<f64>],
+    start: f64,
+    span: f64,
+    lo: f64,
+    hi: f64,
+    width: f64,
+    height: f64,
+) -> Vec<Vec<Pt>> {
+    time_points_with_gap(times, values, start, span, lo, hi, width, height, GAP_MS as f64)
 }
 
 /// The height of `v` on a scale of [lo, hi] drawn `height` tall
@@ -149,6 +165,22 @@ mod tests {
         // Samples before the axis starts are left out
         let p = time_points(&[0.0, 250.0], &[Some(1.0), Some(1.0)], 100.0, 1000.0, 0.0, 1.0, 100.0, 10.0);
         assert_eq!(svg(&p), ["15.00,0.00"]);
+        // A 1 Hz series (~1020 ms apart) stays one line with a 3 s gap, and
+        // still breaks across a longer pause
+        let slow = time_points_with_gap(
+            &[0.0, 1020.0, 2040.0, 6000.0, 7010.0],
+            &[Some(1.0), Some(1.0), Some(1.0), Some(0.0), Some(0.0)],
+            0.0,
+            10_000.0,
+            0.0,
+            1.0,
+            100.0,
+            10.0,
+            3000.0,
+        );
+        assert_eq!(slow.len(), 2);
+        assert_eq!(slow[0].len(), 3);
+        assert_eq!(slow[1].len(), 2);
     }
 
     #[test]

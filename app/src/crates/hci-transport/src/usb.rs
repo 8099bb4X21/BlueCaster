@@ -371,6 +371,10 @@ pub struct UsbSelector {
     /// Instance ID of the adapter tried first when several are on WinUSB:
     /// the one the chipset setup (Realtek firmware) was made for
     pub preferred: Option<String>,
+    /// VID:PID of MediaTek controllers under another maker's VID (laptop
+    /// modules, e.g. Foxconn 0489:E0D8, #674); MediaTek's own VID needs no
+    /// entry
+    pub mediatek: Vec<(u16, u16)>,
 }
 
 impl UsbSelector {
@@ -1089,6 +1093,11 @@ impl UsbTransport {
 
 const MEDIATEK_VID: u16 = 0x0E8D;
 
+/// A MediaTek controller: MediaTek's VID, or a module the selector lists
+fn is_mediatek(selector: &UsbSelector, vid: u16, pid: u16) -> bool {
+    vid == MEDIATEK_VID || selector.mediatek.contains(&(vid, pid))
+}
+
 /// GET_STATUS of an endpoint: halted, or no answer
 fn halted(interface: &Interface, addr: u8) -> bool {
     let status = interface
@@ -1319,7 +1328,8 @@ impl HciBackend for UsbTransport {
         // A MediaTek controller seems to keep its data toggle on a clear: a
         // clear of a running pipe cost the first event after a restart
         // (#86). Its pipes are cleared only when halted.
-        let keep = |addr: u8| vid == MEDIATEK_VID && !halted(&interface, addr);
+        let mediatek = is_mediatek(&self.selector, vid, pid);
+        let keep = |addr: u8| mediatek && !halted(&interface, addr);
         for (name, r) in [
             ("event", (!keep(event_addr)).then(|| event_in.clear_halt().wait())),
             ("ACL in", (!keep(acl_in_addr)).then(|| acl_in.clear_halt().wait())),
@@ -1336,7 +1346,7 @@ impl HciBackend for UsbTransport {
         }
         // Interface 1 only when the stack offers voice
         let sco = if self.sco { Sco::claim(&device) } else { None };
-        let iso = crate::iso_intr::IsoInterface::open(&device, vid, &upstream);
+        let iso = crate::iso_intr::IsoInterface::open(&device, mediatek, &upstream);
         STATS.take();
         tracing::info!(
             target: "hci",
@@ -2248,6 +2258,17 @@ mod tests {
         let id = UsbSelector::from_arg(r"usb\vid_0bda&pid_8771\1").unwrap();
         assert!(id.takes(&usb_candidate(0x0BDA, 0x8771, true, false)));
         assert!(!id.takes(&usb_candidate(0x0BDA, 0x8772, true, false)));
+    }
+
+    #[test]
+    fn mediatek_by_vid_or_listed_module() {
+        let sel = UsbSelector { mediatek: vec![(0x0489, 0xE0D8)], ..Default::default() };
+        assert!(is_mediatek(&sel, 0x0E8D, 0x7925));
+        // MT7922 under Foxconn's VID (#674)
+        assert!(is_mediatek(&sel, 0x0489, 0xE0D8));
+        // Foxconn's VID is on other makers' chips too
+        assert!(!is_mediatek(&sel, 0x0489, 0xE0C7));
+        assert!(!is_mediatek(&UsbSelector::default(), 0x0489, 0xE0D8));
     }
 
     #[test]

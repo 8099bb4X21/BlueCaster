@@ -1,7 +1,7 @@
 //! The codec cards driven as a user does: dragged into an order, moved with
-//! Alt+arrow keys, chosen with a click, Enter or Space, and the bitpool's
-//! two handles in a codec's "..." dialog (the old UI's codecs.test.tsx is
-//! the spec).
+//! Alt+arrow keys, chosen with a click, Enter or Space, the bitpool's two
+//! handles in a codec's "..." dialog and aptX Adaptive's source timing (the
+//! old UI's codecs.test.tsx is the spec).
 
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, MouseButton, Point, TestAppContext, point, px};
@@ -36,6 +36,24 @@ fn open(cx: &mut TestAppContext, auto: bool, codec: &str) -> (Harness, AnyWindow
     h.answer("audio.devices", Answer::Ok(json!([])));
     let (w, view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
     (h, w, view)
+}
+
+/// The test buds with aptX Adaptive (as the Bose QC Ultra), their profile
+/// on `codec` in `quality`, in developer mode (source timing is its)
+fn open_aptx(cx: &mut TestAppContext, codec: &str, quality: &str) -> (Harness, AnyWindowHandle) {
+    let mut s = state(false, codec);
+    s["settings"]["developer_mode"] = json!(true);
+    s["devices"][0]["codecs"] = json!(["aptxad", "aac", "sbc"]);
+    s["devices"][0]["codec_caps"] = json!([
+        {"codec": "aptxad", "sample_rates": [48000], "bit_depths": [], "max_bitrate": 0, "lhdcv5_low_latency": false},
+        {"codec": "aac", "sample_rates": [44100, 48000], "bit_depths": [], "max_bitrate": 320000, "lhdcv5_low_latency": false},
+        {"codec": "sbc", "sample_rates": [44100, 48000], "bit_depths": [], "max_bitrate": 0, "lhdcv5_low_latency": false}
+    ]);
+    s["profiles"] = json!([profile(PROFILE, ADDR, "Test Buds", json!({"codec": codec, "quality": quality}))]);
+    let mut h = Harness::start(cx, s);
+    h.answer("audio.devices", Answer::Ok(json!([])));
+    let (w, _view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
+    (h, w)
 }
 
 fn section(view: &Entity<Codecs>, cx: &TestAppContext) -> Entity<DeviceCodecs> {
@@ -199,4 +217,29 @@ fn the_bitpool_handles_move_apart_and_never_cross(cx: &mut TestAppContext) {
     h.settle(cx);
     let p = h.last_saved();
     assert_eq!((p["sbc_min_bitpool"].as_u64(), p["sbc_bitpool"].as_u64()), (Some(0), Some(0)));
+}
+
+// The Bose QC Ultra drops a host-timed stream: aptX Adaptive LL's card
+// (aptX Adaptive too) asks for source timing as its own
+#[gpui_kit::test]
+fn aptx_adaptive_lls_dialog_turns_source_timing_on(cx: &mut TestAppContext) {
+    let (mut h, w) = open_aptx(cx, "aptxad", "ll");
+    let more = SharedString::from(format!("codec-{ADDR}-aptxadll-more"));
+    h.on(cx, w, |window, cx| window.click(more, cx));
+    h.on(cx, w, |window, cx| window.click("codec-source-timed", cx));
+    cx.executor().advance_clock(Duration::from_millis(SAVE_DELAY_MS + 10));
+    h.settle(cx);
+    assert_eq!(h.calls("profile.save").len(), 1);
+    let p = h.last_saved();
+    assert_eq!((p["codec"].as_str(), p["quality"].as_str()), (Some("aptxad"), Some("ll")));
+    assert_eq!(p["aptxad_source_timed"], true);
+}
+
+#[gpui_kit::test]
+fn aptx_adaptives_own_dialog_offers_source_timing_too(cx: &mut TestAppContext) {
+    let (mut h, w) = open_aptx(cx, "aptxad", "hq");
+    let more = SharedString::from(format!("codec-{ADDR}-aptxad-more"));
+    h.on(cx, w, |window, cx| window.click(more, cx));
+    let b = h.on(cx, w, |window, _| window.find("codec-source-timed").bounds());
+    assert!(b.size.width > px(0.));
 }

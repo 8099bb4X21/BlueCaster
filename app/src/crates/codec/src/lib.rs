@@ -392,6 +392,13 @@ pub struct PeerParams {
     /// aptX Adaptive: the sink is R2 (its codec information has the
     /// capability extension), which changes the bitstream and the tables
     pub aptxad_r2: bool,
+    /// aptX Adaptive configured source-timed (the RTP
+    /// timestamp is a time to play on the piconet clock, SSRC
+    /// [`aptx_adaptive::SSRC_SOURCE_TIMED`])
+    pub aptxad_source_timed: bool,
+    /// aptX Adaptive, source-timed: the piconet clock in µs and when it was
+    /// read (None: no reading, the encoder is unavailable)
+    pub aptxad_link_clock: Option<(u32, std::time::Instant)>,
     /// LHDC V5: low latency is in the configuration (asked for and listed
     /// by the sink): the encoder runs every 10 ms instead of 20
     pub lhdcv5_low_latency: bool,
@@ -486,6 +493,17 @@ pub trait Encoder: Send {
     fn bitrate_capped(&self) -> bool {
         false
     }
+
+    /// The packets are timed by the link's clock (aptX Adaptive
+    /// source-timed): the encode thread then hands each reading of it to
+    /// [`Encoder::link_clock`]
+    fn wants_link_clock(&self) -> bool {
+        false
+    }
+
+    /// A later reading of the link's clock than
+    /// [`PeerParams::aptxad_link_clock`]: its µs and when it was read
+    fn link_clock(&mut self, _reading: (u32, std::time::Instant)) {}
 
     /// Adaptive bit rate step with the send queue depth (packets waiting);
     /// called by the encode thread when [`EncoderConfig::abr`] is set
