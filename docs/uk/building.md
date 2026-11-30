@@ -23,7 +23,10 @@ nav_order: 3
 - **Git** (для підмодулів)
 - **PowerShell 7** (`pwsh`) для `build.ps1` / `build.bat` (`winget install Microsoft.PowerShell`)
 - **Python 3.11 або новіший** для перевірок (`tools/check_lang.py`) і [тесту з емулятором](#emu)
-- Для збірок ARM64: компоненти Visual Studio «MSVC v143 - VS 2022 C++ ARM64 build tools» і, на ПК x64, «C++ Clang Compiler for Windows» (`ring` із rustls асемблює свій код ARM64 за допомогою clang; `installer/build-release.ps1` автоматично знаходить clang із Visual Studio), а також `rustup target add aarch64-pc-windows-msvc`
+- **Для збірок ARM64**:
+  - Компонент Visual Studio «MSVC v143 - VS 2022 C++ ARM64 build tools»
+  - На ПК x64 також «C++ Clang Compiler for Windows». `ring` із rustls асемблює свій код ARM64 за допомогою clang; `installer/build-release.ps1` автоматично знаходить clang із Visual Studio.
+  - `rustup target add aarch64-pc-windows-msvc`
 
 ## Швидке збирання {#quick-build}
 
@@ -33,9 +36,28 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-Або двічі клацніть `build.bat` у Провіднику: він запускає `build.ps1` і наприкінці чекає натискання клавіші (`build.bat -Test` передає ключі далі). `build.ps1` спершу перевіряє, чи є Rust і підмодулі, а потім збирає три програми в `target/release/`: `bluecaster-core.exe` (резидентне ядро: Bluetooth, звук, область сповіщень), `bluecaster.exe` (вікно) і `bluecaster-driver.exe` (допоміжна програма з правами адміністратора, яка встановлює й відновлює драйвер WinUSB). Тримайте всі три в одній папці; `bluecaster-core.exe --cli` передає звук без вікна.
+Або двічі клацніть `build.bat` у Провіднику. `build.bat` запускає `build.ps1` і наприкінці чекає натискання клавіші. `build.bat -Test` передає ключі далі.
 
-Ключі: `-Debug` (профіль dev, `target/debug/`), `-Test` (додатково запускає перевірки з розділу «Тести»), `-Decoder` (додатково збирає інструмент декодування), `-Emu` (додатково запускає [тест з емулятором](#emu); `-Emu -Codecs sbc,ldac` перевіряє лише ці кодеки), `-Release -Arch x64|arm64` (запускає лише скрипт випуску, див. «Пакети випуску»).
+`build.ps1` спершу перевіряє, чи є Rust і підмодулі. Потім скрипт збирає три програми в `target/release/`:
+
+| Програма | Призначення |
+|:---------|:------------|
+| `bluecaster-core.exe` | Резидентне ядро: Bluetooth, звук, область сповіщень. `bluecaster-core.exe --cli` передає звук без вікна |
+| `bluecaster.exe` | Вікно |
+| `bluecaster-driver.exe` | Допоміжна програма з правами адміністратора, яка встановлює й відновлює драйвер WinUSB |
+
+{: .note }
+Тримайте всі три програми в одній папці.
+
+### Ключі {#switches}
+
+| Ключ | Дія |
+|:-----|:----|
+| `-Debug` | Профіль dev, `target/debug/` |
+| `-Test` | Додатково запускає перевірки з розділу [Тести](#tests) |
+| `-Decoder` | Додатково збирає інструмент декодування |
+| `-Emu` | Додатково запускає [тест з емулятором](#emu); `-Emu -Codecs sbc,ldac` перевіряє лише ці кодеки |
+| `-Release -Arch x64` або `-Release -Arch arm64` | Запускає лише скрипт випуску, див. [Пакети випуску](#release-packages) |
 
 **Без скрипту** (що запускає `build.ps1`):
 
@@ -49,7 +71,8 @@ cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-
 git submodule update --init --recursive
 ```
 
-Виконайте цю команду знову після pull, який оновлює бібліотеку. Якщо бібліотека в `extern/` не на коміті, указаному в `extern/versions.txt`, збирання зупиняється, а в повідомленні про помилку пояснено, як усе ж зібрати іншу версію.
+- Виконайте цю команду знову після pull, який оновлює бібліотеку.
+- Якщо бібліотека в `extern/` не на коміті, указаному в `extern/versions.txt`, збирання зупиняється. У повідомленні про помилку пояснено, як усе ж зібрати іншу версію.
 
 ## Структура проєкту {#project-structure}
 
@@ -91,9 +114,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`cargo test --workspace` перевіряє й вікно: `ui-model` містить правила екранів, переклади й форматування, і для його тестів вікно не потрібне.
+`cargo test --workspace` перевіряє й вікно. `ui-model` містить правила екранів, переклади й форматування, і для його тестів вікно не потрібне.
 
-Щоб переглянути екрани без ядра й адаптера, запустіть `bluecaster.exe`, указавши в `BLUECASTER_UI_DEMO` шлях до JSON-файлу зі знімком стану ядра. `BLUECASTER_UI_ROUTE` відкриває один екран, а `BLUECASTER_UI_SIZE` задає розмір вікна. Формат файлу описано в `app/src/ui/src/demo.rs`.
+### Екрани без ядра й адаптера {#screens-without-a-core-or-an-adapter}
+
+Запустіть `bluecaster.exe` з такими змінними середовища:
+
+| Змінна | Дія |
+|:-------|:----|
+| `BLUECASTER_UI_DEMO` | Шлях до JSON-файлу зі знімком стану ядра. Формат файлу описано в `app/src/ui/src/demo.rs` |
+| `BLUECASTER_UI_ROUTE` | Відкриває один екран |
+| `BLUECASTER_UI_SIZE` | Задає розмір вікна |
 
 ## Пакети випуску {#release-packages}
 
@@ -101,11 +132,24 @@ python tools/check_lang.py
 pwsh installer/build-release.ps1 -Arch x64
 ```
 
-записує в `target/dist` інсталятор (`BlueCaster-<version>-win64-setup.exe`), портативний ZIP-архів, ZIP-архів символів (файли `.pdb` для аварійних дампів) і маніфест оновлювача. Потрібен Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`). Про підписування оновлень у програмі та інші подробиці див. `installer/README.md`.
+Скрипт записує в `target/dist` такі файли:
+
+- Інсталятор (`BlueCaster-<version>-win64-setup.exe`)
+- Портативний ZIP-архів
+- ZIP-архів символів (файли `.pdb` для аварійних дампів)
+- Маніфест оновлювача
+
+**Потрібен** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
+
+Про підписування оновлень у програмі та інші подробиці див. `installer/README.md`.
 
 ## Тестування без обладнання (tools/emu) {#emu}
 
-`tools/emu` передає кожен кодек із BlueCaster на віртуальний Bluetooth-приймач на тому самому ПК — без адаптера й навушників. Він працює лише у Windows, а для інструмента декодування потрібні **Python 3.11 або новіший** і **CMake** (входить до Visual Studio).
+`tools/emu` передає кожен кодек із BlueCaster на віртуальний Bluetooth-приймач на тому самому ПК — без адаптера й навушників.
+
+- Працює лише у Windows.
+- Потрібен **Python 3.11 або новіший**.
+- Для інструмента декодування потрібен **CMake** (входить до Visual Studio).
 
 ```bash
 python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
@@ -115,11 +159,21 @@ cargo build --release -p bluecaster-core-exe
 python tools/emu/run_test.py                        # every codec and negotiation case
 ```
 
-Як це працює:
+### Як це працює {#how-it-works}
 
-- `emu_sink.py` запускає два віртуальні контролери [Bumble](https://github.com/google/bumble), з'єднані всередині процесу. BlueCaster підключається до одного з них як H4 через TCP (`127.0.0.1`). Другий використовує A2DP-приймач Bumble: він пропонує SBC (з підтримкою SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05 і aptX Adaptive та записує свій трафік HCI.
-- `run_test.py` запускає `bluecaster-core.exe --cli` для кожного кодека з параметрами для розробки: `--hci-tcp` (віртуальний контролер замість WinUSB), `--test-tone` (1 kHz ліворуч / 1,5 kHz праворуч замість системного звуку), `--duration`, `--hci-capture`. Змінна середовища `BLUECASTER_CONFIG_DIR` спрямовує BlueCaster в окрему папку конфігурації, тож сполучення з віртуальним приймачем ніколи не зачіпає ваших справжніх ключів зв'язку.
-- Потім обидва записи HCI перевіряє `bluecaster_decode` (бік приймача — з ключем `--received`).
+1. `emu_sink.py` запускає два віртуальні контролери [Bumble](https://github.com/google/bumble), з'єднані всередині процесу.
+   - BlueCaster підключається до одного контролера як H4 через TCP (`127.0.0.1`).
+   - Другий контролер використовує A2DP-приймач Bumble, який записує свій трафік HCI.
+   - Приймач пропонує SBC (з підтримкою SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05 і aptX Adaptive.
+2. `run_test.py` запускає `bluecaster-core.exe --cli` для кожного кодека з параметрами для розробки:
+   - `--hci-tcp`: віртуальний контролер замість WinUSB
+   - `--test-tone`: 1 kHz ліворуч / 1,5 kHz праворуч замість системного звуку
+   - `--duration`
+   - `--hci-capture`
+   - Змінна середовища `BLUECASTER_CONFIG_DIR` спрямовує BlueCaster в окрему папку параметрів, тож сполучення з віртуальним приймачем ніколи не зачіпає ваших справжніх ключів зв'язку.
+3. Потім `bluecaster_decode` перевіряє обидва записи HCI (бік приймача — з ключем `--received`).
+
+### Коли кодек проходить тест {#when-a-codec-passes}
 
 Кодек проходить тест, якщо виконано всі умови:
 
@@ -127,6 +181,8 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 - `bluecaster_decode` не знаходить проблем ні на боці надсилання, ні на боці приймання
 - приймач отримав кожен медіапакет і кожен кадр, надісланий BlueCaster, і надіслано щонайменше 90 % запитаної тривалості звуку
 - декодований звук однаковий на обох боках і збігається з тестовим тоном (крім LDAC, LHDC V5 і aptX Adaptive, для яких немає декодера з відкритим кодом)
+
+### Параметри {#options}
 
 | Параметр | Опис |
 |:-------|:------------|
@@ -143,16 +199,29 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 | `--base-port <port>` | Перший порт TCP (за замовчуванням 9101; випадки LE Audio використовують +100); змініть його, щоб запускати кілька тестів одночасно |
 | `--out <dir>` | Вихідна папка (за замовчуванням `tools/emu/out`) |
 
-Для кожного кодека в `tools/emu/out/<codec>/` зберігаються записи (`bluecaster.pklg`, `sink.pklg`), журнали, звіти `bluecaster_decode` і декодовані файли WAV. Код виходу дорівнює 0, якщо всі кодеки пройшли тест.
+### Результати {#results}
+
+- Для кожного кодека в `tools/emu/out/<codec>/` зберігаються записи (`bluecaster.pklg`, `sink.pklg`), журнали, звіти `bluecaster_decode` і декодовані файли WAV.
+- Код виходу дорівнює 0, якщо всі кодеки пройшли тест.
 
 {: .note }
-Віртуальне з'єднання не має радіо: воно перевіряє кодування, пакетизацію, сигналізацію AVDTP / L2CAP і сумісність із незалежним стеком Bluetooth (Bumble), але не умови радіоканалу, таймінги на справжньому обладнанні чи те, як справжні навушники відтворюють звук. Пакети Bumble — лише засоби тестування й не входять до BlueCaster (див. THIRD_PARTY_LICENSES.md).
+Віртуальне з'єднання не має радіо. Тест перевіряє кодування, пакетизацію, сигналізацію AVDTP / L2CAP і сумісність із незалежним стеком Bluetooth (Bumble). Умови радіоканалу, таймінги на справжньому обладнанні чи те, як справжні навушники відтворюють звук, тест не перевіряє.
 
-`emu_vhci.py` робить те саме для стеку Bluetooth Linux: у Linux він під'єднує до BlueZ віртуальний адаптер через `/dev/vhci`, і вимірювальний приймач `tools/linux_sink` використовує його як справжній. Так приймач можна тестувати без обладнання, за потреби із втраченими або затриманими медіапакетами (`--drop`, `--stall`). Див. `tools/linux_sink/README.md`.
+Пакети Bumble — лише засоби тестування й не входять до BlueCaster (див. THIRD_PARTY_LICENSES.md).
+
+### Приймач у Linux (emu_vhci.py)
+
+`emu_vhci.py` робить те саме для стеку Bluetooth Linux.
+
+- У Linux `emu_vhci.py` під'єднує до BlueZ віртуальний адаптер через `/dev/vhci`.
+- Вимірювальний приймач `tools/linux_sink` потім використовує цей адаптер як справжній.
+- Так приймач можна тестувати без обладнання, за потреби із втраченими або затриманими медіапакетами (`--drop`, `--stall`).
+- Див. `tools/linux_sink/README.md`.
 
 ## Залежності {#dependencies}
 
-Бібліотеки C підключено як підмодулі git; Rust-крейти завантажує Cargo (версії зафіксовано в `Cargo.lock`; `cargo deny check` перевіряє їхні ліцензії).
+- Бібліотеки C підключено як підмодулі git.
+- Rust-крейти завантажує Cargo. Їхні версії зафіксовано в `Cargo.lock`, а `cargo deny check` перевіряє їхні ліцензії.
 
 | Бібліотека | Спосіб | Зафіксована версія | Ліцензія |
 |:--------|:-------|:---------------|:--------|
