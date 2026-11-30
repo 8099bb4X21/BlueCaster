@@ -357,7 +357,7 @@ Captures audio in real time using the Windows Audio Session API.
 
 ### Vendor protocols (`bluecaster-core::vendor`)
 
-Some earbuds offer a codec or bit rate only after the vendor's app switches on a mode through the earbuds' own RFCOMM service. A module per vendor does the same over BlueCaster's link and recognizes the earbuds by the maker's ID in their Device ID record. It never goes by the device's name, because the user can change that.
+Some earbuds offer a codec or bit rate only after the vendor's app switches on a mode through the earbuds' own RFCOMM service. A module per vendor does the same over BlueCaster's link and recognizes the earbuds by the maker's ID in their Device ID record. For earbuds without that record, the module looks for a service that only that vendor's earbuds offer. It never goes by the device's name, because the user can change that.
 
 | Vendor | Runs when | What the module does |
 |:-------|:----------|:---------------------|

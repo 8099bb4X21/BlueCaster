@@ -358,7 +358,7 @@ sequenceDiagram
 
 ### 廠商協定 (`bluecaster-core::vendor`) {#vendor-protocols-bluecaster-corevendor}
 
-有些耳塞式耳機必須由廠商的 App 透過耳機本身的 RFCOMM 服務切換模式後，才會提供某種編解碼器或位元率。BlueCaster 為每個廠商各準備一個模組，透過 BlueCaster 的連結執行相同的切換，並依耳機 Device ID 記錄中的廠商 ID 辨識耳機。模組從不依裝置名稱辨識，因為使用者可以變更名稱。
+有些耳塞式耳機必須由廠商的 App 透過耳機本身的 RFCOMM 服務切換模式後，才會提供某種編解碼器或位元率。BlueCaster 為每個廠商各準備一個模組，透過 BlueCaster 的連結執行相同的切換，並依耳機 Device ID 記錄中的廠商 ID 辨識耳機。沒有 Device ID 記錄的耳機，則依只有該廠商耳機才提供的服務來辨識。模組從不依裝置名稱辨識，因為使用者可以變更名稱。
 
 | 廠商 | 執行時機 | 模組的作用 |
 |:-------|:----------|:---------------------|

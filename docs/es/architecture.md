@@ -358,7 +358,7 @@ Captura el audio en tiempo real mediante Windows Audio Session API.
 
 ### Protocolos de fabricante (`bluecaster-core::vendor`) {#vendor-protocols-bluecaster-corevendor}
 
-Algunos auriculares solo ofrecen un códec o una tasa de bits después de que la app del fabricante active un modo a través del servicio RFCOMM propio de los auriculares. Un módulo por fabricante hace lo mismo a través del enlace de BlueCaster y reconoce los auriculares por el ID del fabricante de su registro Device ID. Nunca se guía por el nombre del dispositivo, porque el usuario puede cambiarlo.
+Algunos auriculares solo ofrecen un códec o una tasa de bits después de que la app del fabricante active un modo a través del servicio RFCOMM propio de los auriculares. Un módulo por fabricante hace lo mismo a través del enlace de BlueCaster y reconoce los auriculares por el ID del fabricante de su registro Device ID. Si los auriculares no tienen ese registro, el módulo los reconoce por un servicio que solo ofrecen los auriculares de ese fabricante. Nunca se guía por el nombre del dispositivo, porque el usuario puede cambiarlo.
 
 | Fabricante | Se ejecuta cuando | Qué hace el módulo |
 |:-------|:----------|:---------------------|

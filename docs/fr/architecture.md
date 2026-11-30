@@ -358,7 +358,7 @@ Capture l'audio en temps réel avec Windows Audio Session API (WASAPI).
 
 ### Protocoles des fabricants (`bluecaster-core::vendor`)
 
-Certains écouteurs ne proposent un codec ou un débit qu'une fois que l'application du fabricant a activé un mode via le propre service RFCOMM des écouteurs. Un module par fabricant fait de même par la liaison de BlueCaster et reconnaît les écouteurs à l'identifiant du fabricant dans leur enregistrement Device ID. Le module ne se fie jamais au nom de l'appareil, car l'utilisateur peut le modifier.
+Certains écouteurs ne proposent un codec ou un débit qu'une fois que l'application du fabricant a activé un mode via le propre service RFCOMM des écouteurs. Un module par fabricant fait de même par la liaison de BlueCaster et reconnaît les écouteurs à l'identifiant du fabricant dans leur enregistrement Device ID. Sans cet enregistrement, le module les reconnaît à un service que seuls les écouteurs de ce fabricant proposent. Le module ne se fie jamais au nom de l'appareil, car l'utilisateur peut le modifier.
 
 | Fabricant | S'exécute quand | Ce que fait le module |
 |:-------|:----------|:---------------------|

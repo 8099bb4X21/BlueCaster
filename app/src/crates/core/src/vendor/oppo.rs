@@ -23,11 +23,11 @@ use bt_host::BtHost;
 
 use super::channel::{Channel, Place, Received};
 
-const PLACES: [Place; 3] = [
-    Place::Service("0000079A-D102-11E1-9B23-00025B00A5A5"),
-    Place::Service("00001107-D102-11E1-9B23-00025B00A5A5"),
-    Place::Channel(15),
-];
+/// The service of the HeyMelody protocol
+pub const OWN_SERVICE: &str = "0000079a-d102-11e1-9b23-00025b00a5a5";
+
+const PLACES: [Place; 3] =
+    [Place::Service(OWN_SERVICE), Place::Service("00001107-D102-11E1-9B23-00025B00A5A5"), Place::Channel(15)];
 
 const START: u8 = 0xAA;
 const ANSWER: u16 = 0x8000;
