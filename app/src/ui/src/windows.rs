@@ -106,6 +106,9 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
     if let Some(main) = windows(cx).main {
         let shown = main.update(cx, |_, window, _| window.activate_window()).is_ok();
         if shown {
+            if focus {
+                to_front(windows(cx).main_hwnd);
+            }
             return;
         }
         windows(cx).main = None;
@@ -147,8 +150,20 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
             windows(cx).main = Some(handle);
             windows(cx).main_hwnd = main_hwnd;
             tracing::info!("[main] shown");
+            if focus {
+                to_front(main_hwnd);
+            }
         }
         Err(e) => tracing::error!("[main] cannot open the window: {e}"),
+    }
+}
+
+/// Brings the main window to the front now, while the click that asked for it
+/// still counts: GPUI's own activation runs later and Windows can refuse it
+/// then (issue #671, the flyout beside Quick Settings)
+fn to_front(hwnd: isize) {
+    if hwnd != 0 && !win_sys::window::bring_to_front(hwnd) {
+        tracing::warn!("[main] Windows kept another window in front");
     }
 }
 
