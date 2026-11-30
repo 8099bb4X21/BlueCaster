@@ -7,14 +7,10 @@ nav_order: 3.6
 # Works With
 {: .no_toc }
 
-Third-party apps and tools that work with BlueCaster, as reported by their authors or users in the issues.
+Third-party apps that work with BlueCaster, as reported by users or the apps' authors.
 
 {: .warning }
-> These tools are **not part of BlueCaster**. The BlueCaster project does not make, test or support them. They are listed only because someone reported that they work with BlueCaster.
->
-> - We take no responsibility if a tool does not work, stops working after either program is updated, or causes any problem.
-> - Check each project's own license and documentation.
-> - Report problems with a tool to that tool's project first.
+These tools are **not part of BlueCaster**. The BlueCaster project does not make, test or support them, and takes no responsibility for them. Report problems to the tool's own project.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -30,34 +26,14 @@ Third-party apps and tools that work with BlueCaster, as reported by their autho
 
 ### EncoDeck
 
-- Earbud and headphone control: battery, noise control, EQ and gestures.
-- Connects to the core's pipe as a second client. From there, EncoDeck:
-  - shows the stream state and codec,
-  - starts and stops profiles,
-  - sets the AVRCP volume, and
-  - helps assign WinUSB.
-- Earbud settings travel over BlueCaster's own Bluetooth link through the RFCOMM passthrough.
-- The RFCOMM passthrough needs BlueCaster 2.0.2-beta.10 or later. It has been tried only in the emulator so far.
+- Shows battery and sets noise control, EQ and gestures over BlueCaster's Bluetooth link.
+- Shows the stream state and codec, starts and stops profiles, sets the volume and helps assign WinUSB.
+- The earbud settings have been tried only in the emulator so far.
 
 ## Adding a tool
 
-Made or found a tool that works with BlueCaster? Tell us in an [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) with:
-
-- its name and a link,
-- its license,
-- what it does with BlueCaster, and
-- the versions you tried.
-
-A listing here is not a review or an endorsement.
+Know a tool that works with BlueCaster? Tell us in an [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) with its name, link, license, what it does and the versions you tried. A listing is not an endorsement.
 
 ## For tool authors
 
-Tools talk to the core over the same per-user named pipe as the BlueCaster window. **[Integration (IPC)](integration)** describes:
-
-- the protocol,
-- the methods meant for tools,
-- the RFCOMM passthrough, and
-- the compatibility rules (feature check, the pipe's rename in 3.0.0).
-
-{: .note }
-The protocol and the core may still change between versions.
+Tools talk to the core over the same named pipe as the BlueCaster window. [Integration (IPC)](integration) describes the protocol, the methods for tools, the RFCOMM passthrough and the compatibility rules. The protocol may still change between versions.

@@ -12,7 +12,7 @@ channels that Wi-Fi scans and the controller's own AFH map point at.
 
 - Available only in developer mode: `blend-mild`, `blend-medium`, `blend-strong`.
 - Without developer mode the core runs a saved `blend-*` as `auto`.
-- What users see is described in [Link Quality and AFH](usage#afh-blend).
+- What users see is described in [Blend](advanced#afh-blend).
 
 {: .warning }
 Blend is not the default. Blend must not become the default until the measurements below show that it helps.
@@ -113,7 +113,7 @@ known to work well and where it does not.
     adapter at hand: Intel, Broadcom, CSR.
   - Use a copy of the settings folder via `BLUECASTER_CONFIG_DIR`, never the real one.
 - **Receiver**: `tools/linux_sink` on a Linux PC, as in
-  [Peer Receiver Test](usage#receiver).
+  [Peer Receiver Test](advanced#receiver).
   - BlueCaster is the central, so the host classification applies just as it
     does with headphones.
   - Keep sender and receiver at fixed positions, 3 m apart, the same for every run.
