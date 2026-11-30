@@ -149,6 +149,11 @@ def configure_sink(sink, args):
         sink_audio_locations=AudioLocation(sink.locations),
         **pacs_args,
     )
+    # Real headsets notify every PACS characteristic, and some sources drop
+    # the link without it; Bumble's template notifies only Available Audio
+    # Contexts. Set before add_service(), which adds the CCCDs.
+    for chr in pacs.characteristics:
+        chr.properties |= gatt.Characteristic.Properties.NOTIFY
     ascs = AudioStreamControlService(device, sink_ase_id=list(range(1, sink.sink_ases + 1)),
                                      source_ase_id=source_ases)
     cas = gatt.Service(gatt.GATT_COMMON_AUDIO_SERVICE, [])

@@ -792,6 +792,10 @@ impl HostApp {
         while self.media.pop().is_ok() {}
         self.can_send_requested = false;
         tracing::debug!("establish: {} (acl {:?})", addr_str(&addr), stack.acl_state(&addr));
+        // Authenticate and encrypt before the SDP query, as Windows does.
+        // Some headphones (Sony ULT WEAR) ignore L2CAP on a link that is not
+        // authenticated yet and drop it after 10 s (issue #602).
+        stack.secure_next_sdp(Some(&addr));
         match stack.a2dp_establish_stream(&addr) {
             Ok(cid) => {
                 tracing::debug!("establish: a2dp cid 0x{cid:04X}");
@@ -799,6 +803,7 @@ impl HostApp {
                 Ok(())
             }
             Err(status) => {
+                stack.secure_next_sdp(None);
                 tracing::debug!("establish: refused 0x{status:02X} ({})", hci_error_string(status));
                 Err(status)
             }

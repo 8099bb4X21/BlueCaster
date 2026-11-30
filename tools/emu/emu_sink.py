@@ -1238,6 +1238,19 @@ async def main(args):
 
     device.on('connection', on_connection)
 
+    if args.l2cap_after_encryption:
+        # As a Sony ULT WEAR seemed to (#602): L2CAP requests on a link that
+        # is not encrypted yet get no answer at all
+        manager = device.l2cap_channel_manager
+        answer = manager.on_l2cap_connection_request
+
+        def on_l2cap_connection_request(connection, cid, request):
+            if not connection.is_encrypted:
+                print(f'L2CAP request for PSM 0x{request.psm:04X} ignored: link not encrypted', flush=True)
+                return
+            answer(connection, cid, request)
+        manager.on_l2cap_connection_request = on_l2cap_connection_request
+
     if args.crossed_page:
         async def page_the_pc():
             # The Connection Request follows the refused page by some 10 ms
@@ -1280,6 +1293,8 @@ if __name__ == '__main__':
                         help='report Secure Simple Pairing host support in feature page 1')
     parser.add_argument('--rfcomm-on-encryption', action='store_true',
                         help='open an RFCOMM L2CAP channel to the PC as soon as the link is encrypted')
+    parser.add_argument('--l2cap-after-encryption', action='store_true',
+                        help='leave L2CAP channel requests unanswered until the link is encrypted')
     parser.add_argument('--crossed-page', action='store_true',
                         help="page the PC at its first page, which its controller then refuses (0x0B)")
     parser.add_argument('--silent-remote-version', action='store_true',

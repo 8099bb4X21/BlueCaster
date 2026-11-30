@@ -28,6 +28,9 @@ pub struct Vendor {
     pub name: &'static str,
     /// Its makers' ids in a Device ID record: (source, vendor id)
     pub ids: &'static [(u16, u16)],
+    /// Service classes only its earbuds list (128-bit, lowercase): they
+    /// tell them apart when there is no Device ID record
+    pub services: &'static [&'static str],
     /// Developer mode's switches of its own (ids; the UI labels them)
     pub options: &'static [&'static str],
 }
@@ -40,18 +43,28 @@ pub const OPPO_EVERY_CONNECTION: &str = "every_connection";
 
 pub const VENDORS: &[Vendor] = &[
     // Apple
-    Vendor { id: APPLE, name: "AirPods", ids: &[(ID_SOURCE_BLUETOOTH, 0x004C), (ID_SOURCE_USB, 0x05AC)], options: &[] },
+    Vendor {
+        id: APPLE,
+        name: "AirPods",
+        ids: &[(ID_SOURCE_BLUETOOTH, 0x004C), (ID_SOURCE_USB, 0x05AC)],
+        services: &[],
+        options: &[],
+    },
     // Huawei, and Honor (the same protocol)
     Vendor {
         id: HUAWEI,
         name: "Huawei",
         ids: &[(ID_SOURCE_BLUETOOTH, 0x027D), (ID_SOURCE_BLUETOOTH, 0x09C6), (ID_SOURCE_USB, 0x12D1)],
+        services: &[],
         options: &[],
     },
     Vendor {
         id: OPPO,
         name: "OPPO",
         ids: &[(ID_SOURCE_BLUETOOTH, 0x079A), (ID_SOURCE_USB, 0x22D9)],
+        // HeyMelody's own service, named after OPPO's company id: OnePlus
+        // Buds 4 list it and no Device ID record (issue #663)
+        services: &[oppo::OWN_SERVICE],
         options: &[OPPO_EVERY_CONNECTION],
     },
 ];
@@ -64,6 +77,11 @@ impl Vendor {
     /// Whether a Device ID is one of this vendor's
     pub fn made(&self, d: DeviceId) -> bool {
         self.ids.contains(&(d.source, d.vendor))
+    }
+
+    /// Whether SDP records list a service only this vendor's earbuds have
+    pub fn lists_own_service(&self, records: &[bt_host::SdpRecord]) -> bool {
+        records.iter().flat_map(|r| &r.classes).any(|c| self.services.iter().any(|s| c.eq_ignore_ascii_case(s)))
     }
 }
 
@@ -148,6 +166,17 @@ mod tests {
         set_overrides(Overrides::new());
         assert_eq!(mode(OPPO), Mode::Auto);
         assert!(!option(OPPO, OPPO_EVERY_CONNECTION));
+    }
+
+    #[test]
+    fn earbuds_without_a_device_id_by_their_own_service() {
+        let record = |class: &str| bt_host::SdpRecord { classes: vec![class.into()], ..Default::default() };
+        let oppo = vendor(OPPO).unwrap();
+        // As OnePlus Buds 4 list it (issue #663)
+        assert!(oppo.lists_own_service(&[record("0000110b-0000-1000-8000-00805f9b34fb"), record(oppo::OWN_SERVICE)]));
+        // The shared GAIA-style service tells no vendor
+        assert!(!oppo.lists_own_service(&[record("00001107-d102-11e1-9b23-00025b00a5a5")]));
+        assert!(!vendor(HUAWEI).unwrap().lists_own_service(&[record(oppo::OWN_SERVICE)]));
     }
 
     #[test]

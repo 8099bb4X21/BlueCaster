@@ -1344,9 +1344,15 @@ fn vendor_made(host: &BtHost, req: &StreamRequest, records: &mut Records, id: &s
         }
         vendor::Mode::Auto => {}
     }
-    let Some(d) = records.get(host, req.device).and_then(bt_host::device_id) else {
-        tracing::info!("{}: no Device ID from the device, left alone", v.name);
-        return false;
+    let listed = records.get(host, req.device);
+    let Some(d) = listed.and_then(bt_host::device_id) else {
+        let own = listed.is_some_and(|r| v.lists_own_service(r));
+        if own {
+            tracing::info!("{}: no Device ID from the device, their own service listed", v.name);
+        } else {
+            tracing::info!("{}: no Device ID from the device, left alone", v.name);
+        }
+        return own;
     };
     let made = v.made(d);
     tracing::info!(

@@ -554,6 +554,9 @@ impl AuracastMixer {
         // is as wide as its content, which would otherwise be the fields'
         // natural width. At the window's default size the grid fits (without
         // the full range column).
+        // The fields' own padding is too wide for a gain such as -0.707 at
+        // the least width
+        const CELL_PX: gpui_kit::Pixels = px(4.);
         fn name_col<E: Styled>(d: E) -> E {
             d.w(px(40.)).flex_none()
         }
@@ -595,20 +598,29 @@ impl AuracastMixer {
             .gap(px(2.))
             .text_size(theme::FS_SMALL)
             .child(
+                // The headings sit on the line above the S/M buttons; the
+                // delay's unit goes under its name. A heading a little wider
+                // than its column (Ausgang, Verzögerung) reaches into the gap
+                // beside it instead of being cut
                 div()
                     .flex()
-                    .items_center()
+                    .items_end()
                     .gap(px(4.))
-                    .child(name_col(div()).truncate().text_color(p.text_2).child(t("ui.dev.auracast_mix_output")))
+                    .child(
+                        name_col(div()).whitespace_nowrap().text_color(p.text_2).child(t("ui.dev.auracast_mix_output")),
+                    )
                     .children(INPUT_NAMES.iter().enumerate().map(|(c, name)| {
                         absent(st.present.get(c).copied().unwrap_or(false) && in_heard(c), head_cell((*name).into()))
                     }))
                     .child(
                         delay_col(div())
-                            .truncate()
-                            .text_center()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .whitespace_nowrap()
                             .text_color(p.text_2)
-                            .child(format!("{} ({unit_label})", t("ui.dev.auracast_mix_delay"))),
+                            .child(t("ui.dev.auracast_mix_delay"))
+                            .child(format!("({unit_label})")),
                     )
                     .child(
                         invert_col(div())
@@ -650,6 +662,8 @@ impl AuracastMixer {
                         .readonly(mix.auto)
                         .aria_label(SharedString::from(format!("{inp} → {out}")))
                         .w_full()
+                        .px(CELL_PX)
+                        .text_size(theme::FS_SMALL)
                         .when(on, |i| i.border_color(p.accent_fill))
                         .when(mix.auto, |i| i.bg(p.surface_2));
                     absent(
@@ -678,7 +692,9 @@ impl AuracastMixer {
                             delay_col(div()).child(
                                 Input::new(&self.input(MixField::Delay(r)))
                                     .aria_label(SharedString::from(format!("{} {out}", t("ui.dev.auracast_mix_delay"))))
-                                    .w_full(),
+                                    .w_full()
+                                    .px(CELL_PX)
+                                    .text_size(theme::FS_SMALL),
                             ),
                         )
                         .child(

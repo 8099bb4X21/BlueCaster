@@ -23,7 +23,10 @@ nav_order: 3
 - **Git** (서브모듈용)
 - `build.ps1` / `build.bat`용 **PowerShell 7** (`pwsh`, `winget install Microsoft.PowerShell`)
 - 검사(`tools/check_lang.py`)와 [에뮬레이터 테스트](#emu)용 **Python 3.11 이상**
-- ARM64 빌드: Visual Studio 구성 요소 "MSVC v143 - VS 2022 C++ ARM64 build tools", x64 PC에서는 "C++ Clang Compiler for Windows"도 필요합니다(rustls의 `ring`이 ARM64 코드를 clang으로 어셈블하며, `installer/build-release.ps1`이 Visual Studio의 clang을 자동으로 찾습니다). 그리고 `rustup target add aarch64-pc-windows-msvc`를 실행하세요
+- **ARM64 빌드**:
+  - Visual Studio 구성 요소 "MSVC v143 - VS 2022 C++ ARM64 build tools"
+  - x64 PC에서는 "C++ Clang Compiler for Windows"도 필요합니다. rustls의 `ring`이 ARM64 코드를 clang으로 어셈블합니다. `installer/build-release.ps1`이 Visual Studio의 clang을 자동으로 찾습니다.
+  - `rustup target add aarch64-pc-windows-msvc`
 
 ## 빠른 빌드 {#quick-build}
 
@@ -33,9 +36,28 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-탐색기에서 `build.bat`을 더블클릭해도 됩니다. `build.bat`은 `build.ps1`을 실행하고, 끝나면 키 입력을 기다립니다(`build.bat -Test`처럼 스위치도 그대로 전달됩니다). `build.ps1`은 먼저 Rust와 서브모듈이 있는지 확인한 다음, 세 프로그램을 `target/release/`에 만듭니다. `bluecaster-core.exe`(상주 코어: Bluetooth, 오디오, 트레이), `bluecaster.exe`(창), `bluecaster-driver.exe`(WinUSB 드라이버를 할당·복원하는, 관리자 권한으로 실행되는 도우미)입니다. 세 프로그램은 같은 폴더에 두세요. `bluecaster-core.exe --cli`를 쓰면 창 없이 스트리밍합니다.
+탐색기에서 `build.bat`을 더블클릭해도 됩니다. `build.bat`은 `build.ps1`을 실행하고, 끝나면 키 입력을 기다립니다. `build.bat -Test`처럼 스위치도 그대로 전달됩니다.
 
-스위치: `-Debug`(개발 프로필, `target/debug/`), `-Test`(테스트 항목의 검사도 실행), `-Decoder`(디코더 도구도 빌드), `-Emu`([에뮬레이터 테스트](#emu)도 실행. `-Emu -Codecs sbc,ldac`는 지정한 코덱만 테스트), `-Release -Arch x64|arm64`(릴리스 스크립트만 실행, 릴리스 패키지 항목 참고).
+`build.ps1`은 먼저 Rust와 서브모듈이 있는지 확인합니다. 그다음 세 프로그램을 `target/release/`에 만듭니다.
+
+| 프로그램 | 역할 |
+|:---------|:-----|
+| `bluecaster-core.exe` | 상주 코어: Bluetooth, 오디오, 트레이. `bluecaster-core.exe --cli`를 쓰면 창 없이 스트리밍합니다 |
+| `bluecaster.exe` | 창 |
+| `bluecaster-driver.exe` | WinUSB 드라이버를 할당·복원하는, 관리자 권한으로 실행되는 도우미 |
+
+{: .note }
+세 프로그램은 같은 폴더에 두세요.
+
+### 스위치
+
+| 스위치 | 효과 |
+|:-------|:-----|
+| `-Debug` | 개발 프로필, `target/debug/` |
+| `-Test` | [테스트](#tests)의 검사도 실행 |
+| `-Decoder` | 디코더 도구도 빌드 |
+| `-Emu` | [에뮬레이터 테스트](#emu)도 실행. `-Emu -Codecs sbc,ldac`는 지정한 코덱만 테스트 |
+| `-Release -Arch x64` 또는 `-Release -Arch arm64` | 릴리스 스크립트만 실행. [릴리스 패키지](#release-packages) 참고 |
 
 **스크립트 없이 빌드하려면** (`build.ps1`이 실행하는 명령):
 
@@ -49,7 +71,8 @@ cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-
 git submodule update --init --recursive
 ```
 
-pull로 라이브러리가 업데이트된 뒤에도 다시 실행하세요. `extern/`의 라이브러리가 `extern/versions.txt`에 적힌 커밋과 다르면 빌드가 멈춥니다. 그래도 다른 버전으로 빌드하려면 오류 메시지의 방법을 따르세요.
+- pull로 라이브러리가 업데이트된 뒤에도 다시 실행하세요.
+- `extern/`의 라이브러리가 `extern/versions.txt`에 적힌 커밋과 다르면 빌드가 멈춥니다. 그래도 다른 버전으로 빌드하는 방법은 오류 메시지에 나옵니다.
 
 ## 프로젝트 구조 {#project-structure}
 
@@ -93,7 +116,15 @@ python tools/check_lang.py
 
 `cargo test --workspace`는 창도 테스트합니다. 각 화면의 규칙, 번역, 서식은 `ui-model`에 있어 창 없이 테스트할 수 있습니다.
 
-코어나 어댑터 없이 화면을 확인하려면, 코어 상태의 스냅샷이 담긴 JSON 파일 경로를 `BLUECASTER_UI_DEMO`에 지정하고 `bluecaster.exe`를 실행하세요. `BLUECASTER_UI_ROUTE`는 특정 화면을 열고, `BLUECASTER_UI_SIZE`는 창 크기를 정합니다. 파일 형식은 `app/src/ui/src/demo.rs`에 설명되어 있습니다.
+### 코어나 어댑터 없이 화면 확인하기
+
+다음 환경 변수를 지정하고 `bluecaster.exe`를 실행하세요.
+
+| 변수 | 효과 |
+|:-----|:-----|
+| `BLUECASTER_UI_DEMO` | 코어 상태의 스냅샷이 담긴 JSON 파일 경로. 파일 형식은 `app/src/ui/src/demo.rs`에 설명되어 있습니다 |
+| `BLUECASTER_UI_ROUTE` | 특정 화면을 엽니다 |
+| `BLUECASTER_UI_SIZE` | 창 크기를 정합니다 |
 
 ## 릴리스 패키지 {#release-packages}
 
@@ -101,11 +132,24 @@ python tools/check_lang.py
 pwsh installer/build-release.ps1 -Arch x64
 ```
 
-위 명령은 설치 프로그램(`BlueCaster-<version>-win64-setup.exe`), 포터블 zip, 심볼 zip(충돌 덤프용 `.pdb` 파일), 업데이터 매니페스트를 `target/dist`에 생성합니다. Inno Setup 7.1.0이 필요합니다(`winget install JRSoftware.InnoSetup.7 --version 7.1.0`). 앱 내 업데이트 서명 등 자세한 내용은 `installer/README.md`를 참고하세요.
+위 명령은 다음 파일을 `target/dist`에 만듭니다.
+
+- 설치 프로그램(`BlueCaster-<version>-win64-setup.exe`)
+- 포터블 zip
+- 심볼 zip(충돌 덤프용 `.pdb` 파일)
+- 업데이터 매니페스트
+
+**필요 조건**: Inno Setup 7.1.0(`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
+
+앱 내 업데이트 서명 등 자세한 내용은 `installer/README.md`를 참고하세요.
 
 ## 하드웨어 없이 테스트 (tools/emu) {#emu}
 
-`tools/emu`는 어댑터나 헤드폰 없이 같은 PC의 가상 Bluetooth 싱크로 BlueCaster의 모든 코덱을 스트리밍합니다. Windows에서만 실행되며, **Python 3.11 이상**과 디코더 도구용 **CMake**(Visual Studio에 포함)가 필요합니다.
+`tools/emu`는 어댑터나 헤드폰 없이 같은 PC의 가상 Bluetooth 싱크로 BlueCaster의 모든 코덱을 스트리밍합니다.
+
+- Windows에서만 실행됩니다.
+- **Python 3.11 이상**이 필요합니다.
+- 디코더 도구용 **CMake**(Visual Studio에 포함)가 필요합니다.
 
 ```bash
 python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
@@ -115,11 +159,21 @@ cargo build --release -p bluecaster-core-exe
 python tools/emu/run_test.py                        # every codec and negotiation case
 ```
 
-작동 방식:
+### 작동 방식
 
-- `emu_sink.py`는 프로세스 내부 링크로 이어진 [Bumble](https://github.com/google/bumble) 가상 컨트롤러 두 개를 실행합니다. BlueCaster는 그중 하나에 TCP(`127.0.0.1`)를 통한 H4로 연결합니다. 다른 하나는 Bumble A2DP 싱크가 사용합니다. 이 싱크는 SBC(SBC XQ 가능), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive를 제공하고, HCI 트래픽을 기록합니다.
-- `run_test.py`는 각 코덱에 대해 개발용 옵션과 함께 `bluecaster-core.exe --cli`를 실행합니다: `--hci-tcp`(WinUSB 대신 가상 컨트롤러), `--test-tone`(시스템 오디오 대신 왼쪽 1 kHz / 오른쪽 1.5 kHz), `--duration`, `--hci-capture`. 환경 변수 `BLUECASTER_CONFIG_DIR`로 BlueCaster가 별도의 설정 폴더를 쓰게 하므로, 가상 싱크와 페어링해도 실제 링크 키는 바뀌지 않습니다.
-- 그런 다음 두 HCI 캡처를 `bluecaster_decode`로 검사합니다(싱크 측은 `--received` 사용).
+1. `emu_sink.py`는 프로세스 내부 링크로 이어진 [Bumble](https://github.com/google/bumble) 가상 컨트롤러 두 개를 실행합니다.
+   - BlueCaster는 그중 하나에 TCP(`127.0.0.1`)를 통한 H4로 연결합니다.
+   - 다른 하나는 Bumble A2DP 싱크가 사용하며, 이 싱크가 HCI 트래픽을 기록합니다.
+   - 싱크는 SBC(SBC XQ 가능), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive를 제공합니다.
+2. `run_test.py`는 각 코덱에 대해 개발용 옵션과 함께 `bluecaster-core.exe --cli`를 실행합니다.
+   - `--hci-tcp`: WinUSB 대신 가상 컨트롤러
+   - `--test-tone`: 시스템 오디오 대신 왼쪽 1 kHz / 오른쪽 1.5 kHz
+   - `--duration`
+   - `--hci-capture`
+   - 환경 변수 `BLUECASTER_CONFIG_DIR`로 BlueCaster가 별도의 설정 폴더를 씁니다. 그래서 가상 싱크와 페어링해도 실제 링크 키는 바뀌지 않습니다.
+3. 그런 다음 `bluecaster_decode`가 두 HCI 캡처를 검사합니다(싱크 측은 `--received` 사용).
+
+### 코덱 통과 조건
 
 다음 조건을 모두 충족하면 코덱이 통과합니다.
 
@@ -127,6 +181,8 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 - `bluecaster_decode`가 전송 측과 수신 측 모두에서 문제를 찾지 못함
 - BlueCaster가 보낸 미디어 패킷과 프레임을 싱크가 모두 받았고, 요청한 오디오 길이의 90% 이상이 전송됨
 - 양쪽에서 디코딩한 오디오가 똑같고 테스트 톤과 일치함(오픈 소스 디코더가 없는 LDAC, LHDC V5, aptX Adaptive는 제외)
+
+### 옵션
 
 | 옵션 | 설명 |
 |:-----|:-----|
@@ -143,16 +199,29 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 | `--base-port <port>` | 첫 TCP 포트 (기본값 9101. LE Audio 케이스는 +100 사용). 여러 테스트를 동시에 실행하려면 바꾸세요 |
 | `--out <dir>` | 출력 폴더 (기본값 `tools/emu/out`) |
 
-각 코덱의 `tools/emu/out/<codec>/`에는 캡처(`bluecaster.pklg`, `sink.pklg`), 로그, `bluecaster_decode` 보고서, 디코딩된 WAV 파일이 저장됩니다. 모든 코덱이 통과하면 종료 코드는 0입니다.
+### 결과
+
+- 각 코덱의 `tools/emu/out/<codec>/`에는 캡처(`bluecaster.pklg`, `sink.pklg`), 로그, `bluecaster_decode` 보고서, 디코딩된 WAV 파일이 저장됩니다.
+- 모든 코덱이 통과하면 종료 코드는 0입니다.
 
 {: .note }
-가상 링크에는 무선 구간이 없습니다. 인코딩, 패킷화, AVDTP / L2CAP 시그널링, 독립적인 Bluetooth 스택(Bumble)과의 상호 운용성은 확인하지만, 무선 환경, 실제 하드웨어에서의 타이밍, 실제 헤드폰의 재생 상태는 확인하지 못합니다. Bumble 패키지는 테스트 도구일 뿐 BlueCaster에 포함되지 않습니다(THIRD_PARTY_LICENSES.md 참고).
+가상 링크에는 무선 구간이 없습니다. 이 테스트는 인코딩, 패킷화, AVDTP / L2CAP 시그널링, 독립적인 Bluetooth 스택(Bumble)과의 상호 운용성을 확인합니다. 무선 환경, 실제 하드웨어에서의 타이밍, 실제 헤드폰의 재생 상태는 확인하지 못합니다.
 
-`emu_vhci.py`는 Linux Bluetooth 스택에서 같은 역할을 합니다. Linux에서 `/dev/vhci`로 BlueZ에 가상 어댑터를 연결하면, 측정용 수신기 `tools/linux_sink`가 이 어댑터를 실제 어댑터처럼 사용합니다. 이렇게 하드웨어 없이 수신기를 테스트할 수 있고, 미디어 패킷을 일부러 잃거나 늦출 수도 있습니다(`--drop`, `--stall`). `tools/linux_sink/README.md`를 참고하세요.
+Bumble 패키지는 테스트 도구일 뿐 BlueCaster에 포함되지 않습니다(THIRD_PARTY_LICENSES.md 참고).
+
+### Linux 수신기 (emu_vhci.py)
+
+`emu_vhci.py`는 Linux Bluetooth 스택에서 같은 역할을 합니다.
+
+- Linux에서 `emu_vhci.py`가 `/dev/vhci`로 BlueZ에 가상 어댑터를 연결합니다.
+- 그러면 측정용 수신기 `tools/linux_sink`가 이 어댑터를 실제 어댑터처럼 사용합니다.
+- 이렇게 하드웨어 없이 수신기를 테스트할 수 있습니다. 미디어 패킷을 일부러 잃거나 늦출 수도 있습니다(`--drop`, `--stall`).
+- `tools/linux_sink/README.md`를 참고하세요.
 
 ## 종속성 {#dependencies}
 
-C 라이브러리는 git 서브모듈로 가져오고, Rust 크레이트는 Cargo가 내려받습니다(버전은 `Cargo.lock`에 고정, 라이선스는 `cargo deny check`로 검사).
+- C 라이브러리는 git 서브모듈로 가져옵니다.
+- Rust 크레이트는 Cargo가 내려받습니다. 버전은 `Cargo.lock`에 고정되어 있고, 라이선스는 `cargo deny check`로 검사합니다.
 
 | 라이브러리 | 방식 | 고정 버전 | 라이선스 |
 |:-----------|:-----|:----------|:---------|
