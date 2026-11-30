@@ -21,7 +21,9 @@ BUMBLE_RTK_FIRMWARE_DIR.
 
 Output in --out: probe.log (the decoded log), hci.pklg (PacketLogger
 capture, ISO data included), --keys (bonding, shared by every
---out so the source can reconnect), sdus-<hhmmss>-<cis handle>-<direction>.bin (length-prefixed SDUs:
+--out so the source can reconnect; next to it <keys>_gatt.json, the GATT
+layout each source saw: another --profile or --no-mic sends it Service
+Changed), sdus-<hhmmss>-<cis handle>-<direction>.bin (length-prefixed SDUs:
 u16 length, u32 timestamp, payload).
 
 --play DEVICE decodes LC3 streams (liblc3, --lc3-dll) and plays them on an
@@ -35,6 +37,7 @@ the configured size, all BYTE, on every source ASE.
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import struct
@@ -46,12 +49,13 @@ with warnings.catch_warnings():
     import audioop             # --play gain (Python 3.12 still has it)
 
 import bumble.logging
-from bumble import gatt, hci, utils
+from bumble import att, gatt, hci, utils
 from bumble.core import AdvertisingData
 from bumble.device import Device
 from bumble.keys import JsonKeyStore
 from bumble.pairing import PairingConfig, PairingDelegate
-from bumble.profiles.ascs import ASE_Operation, AudioRole, AudioStreamControlService
+from bumble.profiles.ascs import (ASE_Operation, AseReasonCode, AseResponseCode, AseStateMachine, AudioRole,
+                                  AudioStreamControlService)
 from bumble.transport import open_transport
 
 from le_audio.controller import PacketLoggerSnooper
@@ -182,6 +186,90 @@ def pacs_service(profile):
     chars.append(readable(gatt.GATT_SUPPORTED_AUDIO_CONTEXTS_CHARACTERISTIC,
                           struct.pack('<HH', *profile['supported_contexts'])))
     return gatt.Service(gatt.GATT_PUBLISHED_AUDIO_CAPABILITIES_SERVICE, chars)
+
+
+def refuse_reads(device):
+    """A read of a write-only value (the ASE Control Point) gets Read Not
+    Permitted: Bumble's AttributeValue without a read function raises
+    instead, no response goes out and the source waits 30 s for it, then
+    disconnects."""
+    def refuse(_connection):
+        raise att.ATT_Error(error_code=att.ATT_READ_NOT_PERMITTED_ERROR)
+    for attribute in device.gatt_server.attributes:
+        value = attribute.value
+        if isinstance(value, (att.AttributeValue, att.AttributeValueV2)) and value._read is None:
+            value._read = refuse
+
+
+def ordered_release(device, ase):
+    """Release as Bumble does it, with the Idle notification last. Bumble
+    notifies Idle from a task that runs before the control point handler
+    sends the Releasing value it took at the write, so the source sees Idle,
+    then Releasing, and waits for Idle until it drops the link (FMA120
+    opening the microphone: Release of both sinks, 30 s nothing, disconnect
+    0x13). A failed Remove ISO Data Path (the CIS already gone) also left
+    the ASE in Releasing."""
+    def on_release():
+        if ase.state == AseStateMachine.State.IDLE:
+            return AseResponseCode.INVALID_ASE_STATE_MACHINE_TRANSITION, AseReasonCode.NONE
+        ase.state = AseStateMachine.State.RELEASING
+
+        async def to_idle():
+            await asyncio.sleep(0.05)       # after the control point's notifications
+            if ase.cis_link:
+                try:
+                    await ase.cis_link.remove_data_path([ase.role])
+                except Exception as e:  # noqa: BLE001
+                    log.debug('ASE %d: remove data path: %s', ase.ase_id, e)
+            ase.state = AseStateMachine.State.IDLE
+            await device.notify_subscribers(ase, ase.value)
+        utils.cancel_on_event(device, 'flush', to_idle())
+        return AseResponseCode.SUCCESS, AseReasonCode.NONE
+    return on_release
+
+
+class GattLayout:
+    """A bonded source keeps the handles and PAC records it read before
+    (and does not read them again on its own). The layout seen by each
+    source is kept next to --keys; when it differs (another --profile,
+    --no-mic), the source gets Service Changed for the whole range."""
+    VERSION = 'v2'      # the service order; a new value makes every known source rediscover
+
+    def __init__(self, path, layout):
+        self.path, self.layout = path, f'{self.VERSION}|{layout}'
+
+    def load(self):
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def remember(self, address):
+        peers = self.load()
+        if peers.get(address) != self.layout:
+            peers[address] = self.layout
+            try:
+                with open(self.path, 'w', encoding='utf-8') as f:
+                    json.dump(peers, f, indent=1)
+            except OSError as e:
+                log.warning('cannot save %s: %s', self.path, e)
+
+    async def check(self, device, connection):
+        address = str(connection.peer_address)
+        seen = self.load().get(address)
+        self.remember(address)
+        if seen is None or seen == self.layout:
+            return
+        await asyncio.sleep(0.5)
+        log.info('GATT database changed (%s -> %s): Service Changed to %s', seen, self.layout, address)
+        try:
+            # forced: Bumble keeps no subscriptions across connections
+            await device.gatt_server._indicate_single_bearer(
+                connection, device.gatt_service.service_changed_characteristic,
+                struct.pack('<HH', 0x0001, 0xFFFF), True)
+        except Exception as e:  # noqa: BLE001
+            log.warning('Service Changed failed: %s', e)
 
 
 class SduRecorder:
@@ -452,6 +540,7 @@ async def main(args):
             ase.supported_presentation_delay_max = 40000
             ase.on('state_change', lambda ase=ase: log.info('ASE %d (%s) -> %s', ase.ase_id, ase.role.name,
                                                             ase.state.name))
+            ase.on_release = ordered_release(device, ase)
 
         original_write = ascs.on_write_ase_control_point
 
@@ -462,12 +551,17 @@ async def main(args):
             return original_write(connection, data)
         ascs.ase_control_point.value = gatt.CharacteristicValue(write=on_write)
 
-        device.add_service(pacs_service(profile))
-        device.add_service(ascs)
+        # Fixed-size services first, PACS and ASCS (which change with
+        # --profile / --no-mic) last, so the others keep their handles
         device.add_service(gatt.Service(gatt.GATT_COMMON_AUDIO_SERVICE, []))
         device.add_service(gatt.Service(gatt.GATT_TELEPHONY_AND_MEDIA_AUDIO_SERVICE, [gatt.Characteristic(
             gatt.GATT_TMAP_ROLE_CHARACTERISTIC, gatt.Characteristic.Properties.READ,
             gatt.Characteristic.Permissions.READABLE, struct.pack('<H', profile['tmap_role']))]))
+        device.add_service(pacs_service(profile))
+        device.add_service(ascs)
+        refuse_reads(device)
+        layout = GattLayout(os.path.splitext(args.keys)[0] + '_gatt.json',
+                            f"{args.profile}|{'mic' if profile['source_ases'] else 'no-mic'}")
 
         recorders = {}
 
@@ -480,6 +574,12 @@ async def main(args):
             log.info('LE connection from %s, interval %s', connection.peer_address, connection.parameters)
             connection.on('disconnection', lambda reason: log.info('LE disconnection, reason 0x%02X', reason))
             connection.on('pairing', lambda keys: log.info('paired (bonded)'))
+
+            def on_encryption_change(*_):
+                if connection.is_encrypted:
+                    # the identity address is known by now (after pairing too)
+                    asyncio.get_running_loop().create_task(layout.check(device, connection))
+            connection.on('connection_encryption_change', on_encryption_change)
             connection.on('connection_parameters_update',
                           lambda: log.info('LE parameters now %s', connection.parameters))
 
