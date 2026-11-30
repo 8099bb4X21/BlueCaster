@@ -1023,8 +1023,10 @@ impl Inner {
     }
 
     /// The host to start. `shared_radio`: the shared radio's transport when
-    /// sharing is set up (classic audio only: not with LE Audio or hearing
-    /// aids); false for a probe of the adapter itself
+    /// sharing is set up (classic audio only: not with LE Audio, hearing
+    /// aids, or keyboards and mice, whose LE scans and connections on this
+    /// stack the broker would take for Windows'); false for a probe of the
+    /// adapter itself
     fn host_config(&self, le_on: bool, asha_on: bool, shared_radio: bool) -> HostConfig {
         let mut s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // The Auracast adapter for a broadcast: configure opens it first
@@ -1035,9 +1037,10 @@ impl Inner {
         if self.broadcast.load(Ordering::Acquire) {
             s.adapter_id = self.broadcast_adapter();
         }
-        let sharing = s.shared_radio().filter(|_| shared_radio && !le_on && !asha_on);
-        if shared_radio && sharing.is_none() && s.shared_radio().is_some() && (le_on || asha_on) {
-            tracing::info!("shared radio: skipped while LE Audio or hearing aids are on");
+        let le_in_use = le_on || asha_on || s.hid_host();
+        let sharing = s.shared_radio().filter(|_| shared_radio && !le_in_use);
+        if shared_radio && sharing.is_none() && s.shared_radio().is_some() && le_in_use {
+            tracing::info!("shared radio: skipped while LE Audio, hearing aids or keyboards and mice are on");
         }
         let transport = match (&self.opts.hci_tcp, sharing) {
             (Some(addr), _) => TransportConfig::Tcp(addr.clone()),

@@ -1181,6 +1181,7 @@
   "ui.adapter.shared_state_failed": "Freigabe beendet",
   "ui.adapter.shared_state_blocked": "Pausiert",
   "ui.adapter.shared_blocked_le": "Schalten Sie LE Audio und Hörgeräte unten aus, um diesen Adapter mit Windows zu teilen.",
+  "ui.adapter.shared_blocked_hid": "Schalten Sie die Unterstützung für Bluetooth-Tastatur und -Maus unter „Entwickler“ aus, um diesen Adapter mit Windows zu teilen.",
   "ui.adapter.shared_on": "BLE-Peripheriegeräte mit Windows teilen",
   "ui.adapter.shared_hint": "Erfordert usbip-win2. Änderungen gelten ab dem nächsten Start von klassischem Audio.",
   "ui.adapter.shared_attached": "Koppeln oder verbinden Sie die Geräte unter Windows-Einstellungen > Bluetooth und Geräte.",

@@ -125,6 +125,9 @@ pub fn shared_radio_banner(s: &Settings, status: Option<&SharedRadioStatus>) -> 
             None if s.le_audio_experimental || s.hearing_aids => {
                 banner(BannerTone::Warn, "ui.adapter.shared_state_blocked", Some(t("ui.adapter.shared_blocked_le")))
             }
+            None if s.hid_host => {
+                banner(BannerTone::Warn, "ui.adapter.shared_state_blocked", Some(t("ui.adapter.shared_blocked_hid")))
+            }
             None => banner(BannerTone::Info, "ui.adapter.shared_state_idle", Some(t("ui.adapter.shared_idle"))),
         },
     })
@@ -132,7 +135,7 @@ pub fn shared_radio_banner(s: &Settings, status: Option<&SharedRadioStatus>) -> 
 
 // ---- Adapter > Share with Windows: the adapter -------------------------------
 
-/// An adapter the shared radio may open: its USB IDs ("0BDA:A729", what
+/// An adapter the shared radio may open: its USB IDs ("8087:0033", what
 /// Settings::shared_radio_adapter holds) and its name
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdapterChoice {
@@ -140,10 +143,12 @@ pub struct AdapterChoice {
     pub label: String,
 }
 
-/// The adapters on WinUSB, as the shared radio names them
+/// The adapters the shared radio may open, as it names them: Intel's on
+/// WinUSB. The shared transport loads no other vendor's firmware (bt-host
+/// runs only the Intel loader before it), and no other chip was tested.
 pub fn adapter_choices(list: &[AdapterInfo]) -> Vec<AdapterChoice> {
     list.iter()
-        .filter(|a| a.driver == DriverKind::Winusb)
+        .filter(|a| a.driver == DriverKind::Winusb && a.vendor == "Intel")
         .map(|a| AdapterChoice { value: format!("{:04X}:{:04X}", a.vid, a.pid), label: adapter_name(a) })
         .collect()
 }
@@ -432,7 +437,7 @@ mod tests {
     fn sharing() -> Settings {
         Settings {
             shared_radio_enabled: true,
-            shared_radio_adapter: "0BDA:A729".into(),
+            shared_radio_adapter: "8087:0033".into(),
             shared_radio_peers: vec![peer("AC:8E:BD:28:83:A3", "Xbox"), peer("F3:11:22:33:44:55", "")],
             ..settings()
         }
@@ -468,9 +473,9 @@ mod tests {
             instance_id: format!("USB\\VID_{vid:04X}&PID_{pid:04X}\\1"),
             vid,
             pid,
-            display_name: "RTL8761BU".into(),
+            display_name: "AX210".into(),
             device_name: String::new(),
-            vendor: "Realtek".into(),
+            vendor: "Intel".into(),
             driver,
             driver_service: String::new(),
             realtek_chip: None,
@@ -539,6 +544,10 @@ mod tests {
         assert_eq!(le_blocked.text, Some(t("ui.adapter.shared_blocked_le")));
         let ha_blocked = shared_radio_banner(&Settings { hearing_aids: true, ..sharing() }, None).unwrap();
         assert_eq!((ha_blocked.tone, ha_blocked.title.as_str()), (BannerTone::Warn, "Paused"));
+        // Keyboards and mice on: the same, naming their switch
+        let hid_blocked = shared_radio_banner(&Settings { hid_host: true, ..sharing() }, None).unwrap();
+        assert_eq!((hid_blocked.tone, hid_blocked.title.as_str()), (BannerTone::Warn, "Paused"));
+        assert_eq!(hid_blocked.text, Some(t("ui.adapter.shared_blocked_hid")));
         // Switch turned off while a shared session is still connected: live
         // banner and Sharing tab stay until the session actually stops
         let off = Settings { shared_radio_enabled: false, ..sharing() };
@@ -551,26 +560,34 @@ mod tests {
 
     #[test]
     fn the_adapter_is_one_on_winusb_named_by_its_usb_ids() {
+        // Another vendor's adapter on WinUSB: its firmware would not load
+        let realtek = AdapterInfo {
+            display_name: "RTL8761BU".into(),
+            vendor: "Realtek".into(),
+            ..adapter(0x0bda, 0xa729, DriverKind::Winusb)
+        };
         let list = [
-            adapter(0x0bda, 0xa729, DriverKind::Winusb),
+            adapter(0x8087, 0x0033, DriverKind::Winusb),
             adapter(0x8087, 0x0032, DriverKind::None),
-            adapter(0x0a12, 1, DriverKind::Winusb),
+            realtek,
+            adapter(0x8087, 0x0026, DriverKind::Winusb),
         ];
         let choices = adapter_choices(&list);
-        assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["0BDA:A729", "0A12:0001"]);
-        assert_eq!(choices[0].label, "Realtek RTL8761BU");
+        assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["8087:0033", "8087:0026"]);
+        assert_eq!(choices[0].label, "Intel AX210");
         // The saved one, else the first
-        assert_eq!(selected_adapter(&sharing(), &choices), "0BDA:A729");
+        assert_eq!(selected_adapter(&sharing(), &choices), "8087:0033");
         assert_eq!(
             selected_adapter(&Settings { shared_radio_adapter: String::new(), ..sharing() }, &choices),
-            "0BDA:A729"
+            "8087:0033"
         );
         assert_eq!(selected_adapter(&Settings { shared_radio_adapter: String::new(), ..sharing() }, &[]), "");
-        assert!(adapter_ok(&choices, "0bda:a729"));
+        assert!(adapter_ok(&choices, "8087:0033"));
         assert!(!adapter_ok(&choices, "8087:0032"));
+        assert!(!adapter_ok(&choices, "0BDA:A729"));
         // Two with the same IDs cannot be told apart
         let twins = adapter_choices(&[list[0].clone(), list[0].clone()]);
-        assert!(!adapter_ok(&twins, "0BDA:A729"));
+        assert!(!adapter_ok(&twins, "8087:0033"));
         assert_eq!(unique_choices(&twins).len(), 1);
     }
 

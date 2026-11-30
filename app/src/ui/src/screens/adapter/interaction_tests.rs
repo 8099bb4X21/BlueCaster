@@ -125,8 +125,8 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
     let mut s = snapshot();
     s["settings"]["developer_mode"] = json!(true);
     s["adapter"]["adapters"] = json!([{
-        "instance_id": "USB\\VID_0BDA&PID_A729\\1", "vid": 0x0bda, "pid": 0xa729, "display_name": "RTL8761BU",
-        "device_name": "", "vendor": "Realtek", "driver": "winusb", "driver_service": "WinUSB", "firmware_files": []
+        "instance_id": "USB\\VID_8087&PID_0033\\1", "vid": 0x8087, "pid": 0x0033, "display_name": "AX210",
+        "device_name": "", "vendor": "Intel", "driver": "winusb", "driver_service": "WinUSB", "firmware_files": []
     }]);
     let mut h = Harness::start(cx, s);
     let (w, a) = h.open_sized(cx, (1000., 2400.), |window, cx| cx.new(|cx| Adapter::new(window, cx)));
@@ -152,7 +152,7 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
     assert_eq!(h.on(cx, w, |window, _| window.find(id("shared-add-5A:01:02:03:04:05")).disabled()), Some(true));
     h.on(cx, w, |window, cx| window.click(id("shared-add-AC:8E:BD:28:83:A3"), cx));
     assert_eq!(peers(&h), json!([{"address": "AC:8E:BD:28:83:A3", "name": "Xbox Wireless Controller"}]));
-    assert_eq!(saved(&h)["shared_radio_adapter"], json!("0BDA:A729"));
+    assert_eq!(saved(&h)["shared_radio_adapter"], json!("8087:0033"));
     // Listed: Added, and not again
     assert_eq!(h.on(cx, w, |window, _| window.find(id("shared-add-AC:8E:BD:28:83:A3")).disabled()), Some(true));
 
@@ -168,7 +168,7 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
     h.on(cx, w, |window, cx| window.click("shared-radio", cx));
     assert_eq!(
         (&saved(&h)["shared_radio_enabled"], &saved(&h)["shared_radio_adapter"]),
-        (&json!(true), &json!("0BDA:A729"))
+        (&json!(true), &json!("8087:0033"))
     );
 
     // Removed

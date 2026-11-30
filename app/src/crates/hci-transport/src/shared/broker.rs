@@ -442,6 +442,10 @@ impl Broker {
             }
             OP_RESET => {
                 self.guest_closed(io);
+                // As a controller after a reset: Windows sets these again
+                self.accept_list.clear();
+                self.random_address = None;
+                self.guest_le_mask = 0;
                 return false;
             }
             OP_LE_SET_RANDOM_ADDRESS => {
@@ -877,6 +881,10 @@ impl Broker {
                 }
                 self.connecting = None;
                 self.create = None;
+                // The link came up before a retarget's cancel took effect:
+                // that retarget is over (its cancel answers Command
+                // Disallowed, which is dropped)
+                self.retarget = None;
                 if status == 0 {
                     self.link_up(peer, packet, sub);
                     tracing::info!(
@@ -897,9 +905,9 @@ impl Broker {
                 } else {
                     io.guest(packet);
                 }
-                if status != 0 {
-                    self.restore_scan(io);
-                }
+                // Connected or not, the scan goes on: Windows finds and
+                // connects its other peripherals by their advertisements
+                self.restore_scan(io);
                 return true;
             }
         }
@@ -1280,6 +1288,52 @@ mod tests {
         r.controller(&connection_complete(0x02, 0, &[0; 6], 24));
         assert_eq!(&r.io.guest.last().unwrap()[3..5], &[1, 2]);
         assert_eq!(r.b.connecting, None);
+    }
+
+    #[test]
+    fn a_link_that_beats_the_retarget_ends_it() {
+        let mut r = two_peers();
+        r.seen(0, 0, -60);
+        r.guest(&accept_list_create());
+        r.controller(&status_event(OP_LE_CREATE, 0));
+        r.advance(2000);
+        r.seen(1, 0, -55);
+        assert_eq!(r.io.phy.last().unwrap(), &cmd(OP_LE_CREATE_CANCEL, &[]));
+        // The first peripheral connects before the cancel takes effect
+        r.controller(&connection_complete(0, 0x40, &r.raw(0), 24));
+        r.controller(&complete(OP_LE_CREATE_CANCEL, 0x0C));
+        assert_eq!(r.b.peers[0].handle, Some(0x40));
+        // Windows' next connection and its cancel are the controller's again
+        r.guest(&accept_list_create());
+        assert_eq!(r.created_to(), r.raw(1));
+        r.controller(&status_event(OP_LE_CREATE, 0));
+        r.guest(&cmd(OP_LE_CREATE_CANCEL, &[]));
+        assert_eq!(r.io.phy.last().unwrap(), &cmd(OP_LE_CREATE_CANCEL, &[]));
+    }
+
+    #[test]
+    fn the_scan_goes_on_after_a_connection() {
+        let mut r = one_peer();
+        let scan = cmd(OP_LE_SCAN_ENABLE, &[1, 0]);
+        r.b.scan_enable = Some(scan.clone());
+        let mut p = vec![0u8; 25];
+        p[6..12].copy_from_slice(&r.raw(0));
+        r.guest(&cmd(OP_LE_CREATE, &p));
+        assert_eq!(r.io.phy, vec![cmd(OP_LE_SCAN_ENABLE, &[0, 0])]);
+        r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
+        r.controller(&status_event(OP_LE_CREATE, 0));
+        r.controller(&connection_complete(0, 0x40, &r.raw(0), 24));
+        assert_eq!(r.io.phy.last().unwrap(), &scan);
+    }
+
+    #[test]
+    fn windows_reset_clears_its_accept_list() {
+        let mut r = two_peers();
+        r.seen(0, 0, -60);
+        assert!(!r.guest(&cmd(OP_RESET, &[])));
+        r.guest(&accept_list_create());
+        assert!(r.io.phy.is_empty());
+        assert_eq!(r.io.guest.last().unwrap(), &status_event(OP_LE_CREATE, 2));
     }
 
     #[test]
