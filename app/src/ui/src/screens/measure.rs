@@ -34,8 +34,8 @@ use ui_model::t;
 use ui_model::view::measure::{
     DIFF_RANGE_DB, DifferenceHold, LEVELS, SONOGRAM_ROWS, SPECTRUM_BANDS, SPECTRUM_DEFAULT_BANDS,
     SPECTRUM_DEFAULT_FFT_LEN, SPECTRUM_FFT_LENS, SPECTRUM_KEY_MARKS_HZ, SPECTRUM_MARKS_HZ, WAV_DEFAULT_RATE,
-    WAV_DEFAULT_SECONDS, WAV_FOLDER, WAV_RATES, WAV_SECONDS, build, db_field, default_params, diff_y, fft_resolution,
-    fields, freq_x, hz_field, hz_text, kinds, level_of, level_y, params_of, saves_wav, scope_xy, sonogram_row,
+    WAV_DEFAULT_SECONDS, WAV_FOLDER, WAV_RATES, WAV_SECONDS, axis_hz, build, db_field, default_params, diff_y,
+    fft_resolution, fields, freq_x, hz_field, kinds, level_of, level_y, params_of, saves_wav, scope_xy, sonogram_row,
     sonogram_runs, takes_level, wav_name,
 };
 use ui_model::view::measure_summary::{
@@ -510,12 +510,12 @@ impl Measure {
         ));
         let table = div().flex().flex_col().gap(theme::S1).text_size(theme::FS_SMALL).children(rows.into_iter().map(
             |(label, value)| {
+                // A long label or value wraps (the column is narrow)
                 div()
                     .flex()
                     .gap(theme::S2)
-                    .whitespace_nowrap()
-                    .child(div().w(px(SUMMARY_LABEL_W)).flex_none().overflow_hidden().text_color(p.text_2).child(label))
-                    .child(div().flex_1().min_w_0().overflow_hidden().font_family(theme::FONT_MONO).child(value))
+                    .child(div().w(px(SUMMARY_LABEL_W)).flex_none().text_color(p.text_2).child(label))
+                    .child(div().flex_1().min_w_0().child(value))
             },
         ));
         // The recorder's delay and the edge, then again and the log
@@ -595,10 +595,10 @@ impl Measure {
         });
         let delay = (an.input.is_some() && an.output.is_some()).then(|| {
             let text = match (an.delay_ms, an.delay_match) {
-                (Some(ms), Some(m)) => t!("ui.dev.measure_delay", format!("{ms:>6.1}"), format!("{m:.2}")),
+                (Some(ms), Some(m)) => t!("ui.dev.measure_delay", format!("{ms:.1}"), format!("{m:.2}")),
                 _ => t("ui.dev.measure_delay_none"),
             };
-            div().font_family(theme::FONT_MONO).child(text)
+            div().child(text)
         });
         let input = match &an.input {
             Some(s) => side_view(t("ui.dev.measure_input"), s, &self.sonogram_in, a, &p),
@@ -1127,28 +1127,45 @@ fn mark_lines(marks: &[(f32, f64)], keys: &[(f32, f64)], p: &theme::Palette) -> 
     marks.iter().map(|&(_, x)| v(x, p.border, true)).chain(keys.iter().map(|&(_, x)| v(x, p.bad, false))).collect()
 }
 
-/// The box a frequency's label is centred in
+/// The box a frequency's label is placed in
 const MARK_LABEL_W: f32 = 80.0;
+/// A label's gap to its line when it stands beside it
+const MARK_LABEL_GAP: f32 = 3.0;
 
+/// Where a label stands against its line
+#[derive(Clone, Copy)]
+enum Anchor {
+    Left,
+    Centre,
+    Right,
+}
+
+/// The labels of the usual marks (centred on their lines), and under them
+/// the codec limits'. Those are close together (12 / 16 / 22 kHz are a few
+/// per cent of the width apart), so the first ends at its line, the last
+/// starts at it and only the ones between are centred.
 fn label_rows(marks: &[(f32, f64)], keys: &[(f32, f64)], p: &theme::Palette) -> [gpui_kit::Div; 2] {
-    let row = |at: &[(f32, f64)], color| {
-        div().relative().h(px(LABELS_H)).w_full().text_size(theme::FS_SMALL).text_color(color).children(at.iter().map(
-            |&(hz, x)| {
-                // Centred on its line: a box of its own width around it
-                div().absolute().left(relative(x as f32)).w(px(0.)).child(
-                    div()
-                        .absolute()
-                        .left(px(-MARK_LABEL_W / 2.0))
-                        .w(px(MARK_LABEL_W))
-                        .flex()
-                        .justify_center()
-                        .whitespace_nowrap()
-                        .child(hz_text(hz).replace(".00", "")),
-                )
-            },
-        ))
+    let row = |at: &[(f32, f64)], color, anchor: &dyn Fn(usize) -> Anchor| {
+        div().relative().h(px(LABELS_H)).w_full().text_size(theme::FS_SMALL).text_color(color).children(
+            at.iter().enumerate().map(|(i, &(hz, x))| {
+                let label = div().absolute().w(px(MARK_LABEL_W)).flex().whitespace_nowrap().child(axis_hz(hz));
+                let label = match anchor(i) {
+                    Anchor::Left => label.left(px(-MARK_LABEL_W)).justify_end().pr(px(MARK_LABEL_GAP)),
+                    Anchor::Centre => label.left(px(-MARK_LABEL_W / 2.0)).justify_center(),
+                    Anchor::Right => label.left(px(0.)).justify_start().pl(px(MARK_LABEL_GAP)),
+                };
+                div().absolute().left(relative(x as f32)).w(px(0.)).child(label)
+            }),
+        )
     };
-    [row(marks, p.text_2), row(keys, p.bad_text)]
+    let last = keys.len().saturating_sub(1);
+    let key_anchor = |i: usize| match i {
+        _ if keys.len() == 1 => Anchor::Centre,
+        0 => Anchor::Left,
+        i if i == last => Anchor::Right,
+        _ => Anchor::Centre,
+    };
+    [row(marks, p.text_2, &|_| Anchor::Centre), row(keys, p.bad_text, &key_anchor)]
 }
 
 /// One side: its readout, spectrum (L blue, R orange, peak green) and sonogram
@@ -1211,16 +1228,26 @@ fn side_view(
         .bg(p.surface_2)
         .child(plot(ViewBox::new(0.0, 0.0, n, rows), cells, None).size_full());
     let (bin_hz, window_ms) = fft_resolution(s.rate, a.fft_len);
-    let readout = format!(
-        "{} · {} · {} · {}",
+    let readout = readout([
         t!("ui.dev.measure_peak", hz_field(s.peak_hz), db_field(s.peak_db)),
         t!("ui.dev.measure_rms", db_field(s.rms_left), db_field(s.rms_right)),
         ui_model::codecdetails::khz(s.rate),
-        t!("ui.dev.measure_resolution", format!("{bin_hz:.1}"), format!("{window_ms:.0}"))
-    );
+        t!("ui.dev.measure_resolution", format!("{bin_hz:.1}"), format!("{window_ms:.0}")),
+    ]);
     titled(title, &p)
-        .child(div().font_family(theme::FONT_MONO).whitespace_nowrap().overflow_hidden().child(readout))
+        .child(readout)
         .child(div().flex().flex_col().h(px(PLOT_H)).child(chart).child(labels).child(key_labels).child(sonogram))
+}
+
+/// A readout's parts side by side, wrapping between parts when the column
+/// is narrow (none is cut off)
+fn readout<const N: usize>(parts: [String; N]) -> gpui_kit::Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(theme::S4)
+        .text_size(theme::FS_SMALL)
+        .children(parts.into_iter().map(|part| div().whitespace_nowrap().child(part)))
 }
 
 /// A side's spectrum, its frequencies and sonogram, as tall as its XY scope
@@ -1290,15 +1317,10 @@ fn xy_view(title: String, s: Option<&MeasureSpectrum>, p: &theme::Palette) -> gp
     }
     // Fixed widths: the numbers do not move
     let correlation = s.and_then(|s| s.correlation).map_or_else(|| format!("{:>5}", "—"), |c| format!("{c:+5.2}"));
-    let readout = t!("ui.dev.measure_xy_readout", correlation, format!("{zoom:>2.0}"));
-    titled(title, p)
-        .child(div().font_family(theme::FONT_MONO).whitespace_nowrap().overflow_hidden().child(readout))
-        .child(
-            div()
-                .size(px(PLOT_H))
-                .bg(p.surface_2)
-                .child(plot(ViewBox::new(0.0, 0.0, 1.0, 1.0), marks, None).size_full()),
-        )
+    let text = t!("ui.dev.measure_xy_readout", correlation, format!("{zoom:.0}"));
+    titled(title, p).child(readout([text])).child(
+        div().size(px(PLOT_H)).bg(p.surface_2).child(plot(ViewBox::new(0.0, 0.0, 1.0, 1.0), marks, None).size_full()),
+    )
 }
 
 /// Output less input (levelled): L blue, R orange, 0 dB solid
