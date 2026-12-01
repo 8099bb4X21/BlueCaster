@@ -1143,11 +1143,12 @@ address, name, the channels each plays) make BlueCaster an Auracast assistant
    subgroup).
 4. It sends the Broadcast_Code when asked.
 5. Once a receiver plays (3 s, or 10 s when it reports other BIS than
-   asked), its link is slowed to a 300 ms connection interval with a 5 s
-   supervision timeout (`le_set_link_interval`), and the log says the
-   interval it got 5 s later. An ASUS BT600 sent its BIGs at half the rate
-   for minutes while assistant links stayed open at 30-50 ms. The link stays
-   for step 6. `BLUECASTER_AURACAST_ASSIST_FAST=1` keeps the interval.
+   asked), its link is slowed to a 300 ms connection interval with a 20 s
+   supervision timeout (`le_set_link_interval`; 5 s lost links while the
+   BIGs were set up again), and the log says the interval it got 5 s later.
+   An ASUS BT600 sent its BIGs at half the rate for minutes while assistant
+   links stayed open at 30-50 ms. The link stays for step 6.
+   `BLUECASTER_AURACAST_ASSIST_FAST=1` keeps the interval.
 6. At the stop, it takes the source off again (Modify, Remove: about 2 s at
    the slow interval).
 

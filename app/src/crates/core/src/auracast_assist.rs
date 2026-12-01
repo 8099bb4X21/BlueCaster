@@ -72,8 +72,10 @@ const LEAVE_AFTER_OTHER_BIS: Duration = Duration::from_secs(10);
 /// minutes while assistant links stayed open beside them. The source can
 /// still be taken off at the stop (two writes, about 2 s at this interval).
 const SLOW_INTERVAL: u16 = 240;
-/// ... and its supervision timeout (10 ms units: 5 s)
-const SLOW_TIMEOUT: u16 = 500;
+/// ... and its supervision timeout (10 ms units: 20 s): 5 s lost a link 14 s
+/// after the BIGs were set up again in place (auracast.set_quality), the
+/// source then could not be taken off at the stop
+const SLOW_TIMEOUT: u16 = 2000;
 /// How long after the slow link was asked its interval is logged
 const SLOW_CHECK_AFTER: Duration = Duration::from_secs(5);
 
