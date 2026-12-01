@@ -181,7 +181,7 @@ Removing a device also deletes its settings and pairing. The device must be pair
 #### While the microphone is open {#microphone-open}
 
 - A classic device plays over its call connection: mono at call quality (CVSD, mSBC or LC3). When the microphone closes, the device returns to its codec without reconnecting.
-- An LE Audio device keeps playing LC3. Playback then runs at the microphone's sample rate, usually 32 kHz.
+- An LE Audio device keeps playing LC3. Playback then runs at the microphone's sample rate, usually 32 kHz. Playback cuts out briefly when the microphone opens or closes.
 - Some headphones may refuse the microphone, or show a call in progress when there is none.
 
 In the sidebar, on Home and in the flyout, a **Mic:** line below the codec shows the microphone's codec and rate (*Mic: mSBC 16 kHz*). A red dot marks an open microphone.

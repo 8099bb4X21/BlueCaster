@@ -121,10 +121,12 @@ Developer mode is no longer required (it was until
   mode) / `mic_output = Some(mic_device_id)`.
 - For an LE Audio entry, it sets the same in `LeRequest::headset_mic` /
   `mic_output` (`set_headset_mic`; never for a broadcast).
-- LE Audio treats Auto as On. Its sinks then take the microphone's preset
-  (32_2_2 by default) for as long as the stream runs, also while no app is
-  recording. An explicit preset and GMAP low latency keep theirs (issue
-  #641).
+- LE Audio on On asks for the conversational configuration at every
+  connect. Its sinks then take the microphone's preset (32_2_2 by default)
+  for as long as the stream runs. An explicit preset and GMAP low latency
+  keep theirs (issue #641).
+- LE Audio on Auto starts in the media configuration and adds the
+  microphone only while an app records ([Auto mode](#auto-mode)).
 - The stack offers voice (`voice_wanted`) for On and Auto alike.
 
 ### Saving a change
@@ -264,9 +266,9 @@ Profile fields, both `#[serde(default)]` and written only when set:
 
 ## Auto mode
 
-`"auto"` opens the voice link on classic devices only while an application
-is recording from the microphone. Otherwise the stream uses full-quality
-A2DP.
+`"auto"` opens the microphone only while an application is recording from
+the microphone output. Otherwise the stream plays at full quality: A2DP on
+classic devices, the media configuration on LE Audio devices.
 
 - **What pairs**: `win_sys::audio_policy::capture_sessions_active(render_id)
   -> windows::core::Result<Option<bool>>`, through
@@ -329,6 +331,28 @@ A2DP.
 - **Hanging up**: if the headphones hang up in Auto, the link stays closed
   until recording stops. The next recording then reopens it. In On, hanging
   up ends headset mode for the request, as before.
+- **LE Audio** (`le_stream.rs`, issue #86): the same `AutoWatch` (the
+  watcher thread or the poll) runs on the LE session's tick.
+  - `stream_request` asks for the conversational configuration only for
+    On. Auto connects without the microphone (`mic_live` false).
+  - A recording seen: the stream is set up again with the microphone on
+    the same links (`stream_to`, the path of a stalled CIS). The ASEs are
+    released and configured again; the sound pauses for that time.
+  - No recording for `LE_AUTO_IDLE` (3 s, on top of `AUTO_IDLE`): set up
+    again without it. Longer than classic because every switch is a gap
+    in the sound.
+  - No switch while a set member is looked for, rejoins, or the stream is
+    lost or being rebuilt. A reconnect uses the current state (with the
+    microphone while an app records).
+  - The earbuds refuse the stream with the microphone: the existing
+    fallback plays on without it (`mic_refused`, "status.headset_mic_failed"),
+    and Auto stops asking for the rest of the session. No set-up loop.
+  - The `mic_conflict` check runs once at the start, as for On: an output
+    that feeds the stream leaves the microphone off.
+  - A profile on Auto that gets a cable keeps Auto (`give_mic`); before,
+    an LE Audio profile went Off so the microphone would not open by itself.
+  - Unit-tested: `auto_adds_the_microphone_at_once_and_removes_it_after_a_pause`.
+    Not tested on LE Audio hardware.
 - **The emulator** cannot test the detection: there are no Windows capture
   sessions there.
   - `run_test.py --voice cvsd-auto` runs `--headset-mic auto` with a WAV
@@ -1189,7 +1213,8 @@ Still open, in this order:
 - The saved value stays, so turning developer mode on brings On back.
 - Turning developer mode on or off switches a classic stream of such a
   profile in place (`SettingsSet`).
-- LE Audio takes Auto as On anyway.
+- LE Audio on Auto opens its microphone only while an app records, as
+  classic devices do.
 - The CLI's `--headset-mic on` is not gated.
 
 ### Input Source (Audio Devices)

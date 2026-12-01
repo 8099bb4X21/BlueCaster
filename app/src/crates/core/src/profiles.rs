@@ -1015,13 +1015,9 @@ impl Cables {
     }
 }
 
-/// The microphone plays into `cable`. An LE Audio profile on Auto that had
-/// no output goes Off with it: LE Audio takes Auto as On, so the
-/// microphone would open by itself (issue #86).
+/// The microphone plays into `cable`. Auto stays Auto for LE Audio too: its
+/// microphone opens only while an app records (issue #86).
 fn give_mic(p: &mut Profile, cable: &Cable) {
-    if p.le_audio && p.mic_device_id.is_empty() && HeadsetMic::parse(&p.headset_mic) == HeadsetMic::Auto {
-        p.headset_mic = headset_off();
-    }
     p.mic_device_id = cable.id.clone();
     p.mic_device_name = cable.name.clone();
 }
@@ -1720,14 +1716,14 @@ mod tests {
     }
 
     #[test]
-    fn an_le_audio_microphone_gets_a_cable_but_stays_closed() {
-        // LE Audio takes Auto as On: the cable is chosen and the microphone
-        // Off until it is turned on; On stays On
+    fn an_le_audio_microphone_gets_a_cable_and_keeps_its_mode() {
+        // As for classic devices: Auto opens the microphone only while an
+        // app records, so it stays Auto; On stays On
         let le = |mode: &str| Profile { le_audio: true, headset_mic: mode.into(), ..cabled("{hifi}", "") };
         let mut list = vec![le("auto"), le("on")];
         assert_eq!(fill_mic_outputs(&mut list, &cables(true, true), ""), 2);
         assert_eq!(setup(&list), [("{hifi}", "{vb}"), ("{hifi}", "{vb}")]);
-        assert_eq!((list[0].headset_mic.as_str(), list[1].headset_mic.as_str()), ("off", "on"));
+        assert_eq!((list[0].headset_mic.as_str(), list[1].headset_mic.as_str()), ("auto", "on"));
     }
 
     #[test]
