@@ -1119,7 +1119,17 @@ address, name, the channels each plays) make BlueCaster an Auracast assistant
 3. It tells each the broadcast and its BIS (Add Source, BIS_Sync per
    subgroup).
 4. It sends the Broadcast_Code when asked.
-5. At the stop, it takes the source off again (Modify, Remove).
+5. Once a receiver plays (3 s, or 10 s when it reports other BIS than
+   asked), its link is slowed to a 300 ms connection interval with a 5 s
+   supervision timeout (`le_set_link_interval`), and the log says the
+   interval it got 5 s later. An ASUS BT600 sent its BIGs at half the rate
+   for minutes while assistant links stayed open at 30-50 ms. The link stays
+   for step 6. `BLUECASTER_AURACAST_ASSIST_FAST=1` keeps the interval.
+6. At the stop, it takes the source off again (Modify, Remove: about 2 s at
+   the slow interval).
+
+"Disconnect once playing" (`leave_receivers`) closes the link instead of
+slowing it: the receiver plays on, but is not told when the broadcast ends.
 
 - `auracast.receivers` lists the devices to choose. BASS comes from the GATT
   cache: yes, no or not yet known.

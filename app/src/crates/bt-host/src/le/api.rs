@@ -668,6 +668,43 @@ impl BtHost {
         self.le_run(RUN_TIMEOUT, |ctx| ctx.broadcast_groups()).unwrap_or_default()
     }
 
+    /// Asks the LE link of `device` for a connection interval of `interval`
+    /// (1.25 ms units, 6..=3200), no peripheral latency and a supervision
+    /// timeout of `timeout` (10 ms units): a link kept beside a broadcast
+    /// with few events. Sent again a little later while BTstack is busy with
+    /// another command. Err: the HCI status (0x02: not connected).
+    pub fn le_set_link_interval(&self, device: LeDeviceId, interval: u16, timeout: u16) -> Result<(), u8> {
+        use super::core::CON_HANDLE_INVALID;
+        use btstack_sys::consts::BTSTACK_ACL_BUFFERS_FULL;
+        let mut status = BTSTACK_ACL_BUFFERS_FULL;
+        for _ in 0..20 {
+            status = self
+                .le_run(RUN_TIMEOUT, move |ctx| {
+                    let Some(con) = ctx.device(device).map(|d| d.acl).filter(|&c| c != CON_HANDLE_INVALID) else {
+                        return 0x02;
+                    };
+                    ctx.stack().le_update_connection(con, interval, 0, timeout, 0)
+                })
+                .unwrap_or(0x0C);
+            match status {
+                0 => return Ok(()),
+                BTSTACK_ACL_BUFFERS_FULL => std::thread::sleep(Duration::from_millis(50)),
+                _ => break,
+            }
+        }
+        tracing::debug!("LE Audio: device {}: connection update not sent (0x{status:02X})", device.0);
+        Err(status)
+    }
+
+    /// The connection interval of the LE link of `device` (1.25 ms units)
+    pub fn le_link_interval(&self, device: LeDeviceId) -> Option<u16> {
+        self.le_run(RUN_TIMEOUT, move |ctx| {
+            let con = ctx.device(device)?.acl;
+            ctx.stack().le_connection_interval(con)
+        })
+        .flatten()
+    }
+
     /// Writes a characteristic value of a connected device (Write Request).
     /// Err: the ATT error, or [`LE_NO_ANSWER`].
     pub fn le_write(&self, device: LeDeviceId, value_handle: u16, value: Vec<u8>) -> Result<(), u8> {

@@ -9,7 +9,9 @@
 //! they start at about the same time. Then their Broadcast Receive States
 //! are followed (and a Broadcast_Code given when one asks) until the stop.
 //! A source left on a receiver from before (another assistant, an earlier
-//! run) is taken off first, so that it plays only this broadcast.
+//! run) is taken off first, so that it plays only this broadcast. Once a
+//! receiver plays, its link is slowed ([`SLOW_INTERVAL`]) so that it takes
+//! little air beside the BIGs, or closed with [`Job::leave`].
 //!
 //! [`receivers`] is what each receiver does now, for the app; `out` (given
 //! to [`Assistants::start`]) gets a line for each step, for the command
@@ -62,6 +64,24 @@ const LEAVE_AFTER: Duration = Duration::from_secs(3);
 /// those asked (some report BIS 1, 2 whatever is asked) plays before its
 /// link closes
 const LEAVE_AFTER_OTHER_BIS: Duration = Duration::from_secs(10);
+
+/// Without [`Job::leave`]: once a receiver plays (after [`LEAVE_AFTER`] /
+/// [`LEAVE_AFTER_OTHER_BIS`], as a leave would), its link is slowed to this
+/// connection interval (1.25 ms units: 300 ms) instead of the 30-50 ms it
+/// was set up with: an ASUS BT600 sent its BIGs at half the rate for
+/// minutes while assistant links stayed open beside them. The source can
+/// still be taken off at the stop (two writes, about 2 s at this interval).
+const SLOW_INTERVAL: u16 = 240;
+/// ... and its supervision timeout (10 ms units: 5 s)
+const SLOW_TIMEOUT: u16 = 500;
+/// How long after the slow link was asked its interval is logged
+const SLOW_CHECK_AFTER: Duration = Duration::from_secs(5);
+
+/// `BLUECASTER_AURACAST_ASSIST_FAST=1` (a test knob): the links keep the
+/// interval they were set up with
+fn slow_link_off() -> bool {
+    std::env::var("BLUECASTER_AURACAST_ASSIST_FAST").is_ok_and(|v| v.trim() == "1")
+}
 
 /// A receiver that played and lost its BIS (the BIG set up again after slow
 /// sending: some sync to the new one by themselves, some never do) while it
@@ -642,6 +662,10 @@ fn assist(
     let mut all_asked = false;
     // [`Job::leave`]: the link is closed, the receiver plays on
     let mut left = false;
+    // The link slowed once it plays ([`SLOW_INTERVAL`]); when to log the
+    // interval it got
+    let mut slowed = false;
+    let mut slow_check: Option<Instant> = None;
     // It played: losing the BIS later (PA kept) is told again ([`Resync`])
     let mut played = false;
     let mut lost_since: Option<Instant> = None;
@@ -710,6 +734,28 @@ fn assist(
             set_phase(i, Phase::Playing, "link closed");
             host.le_disconnect(id);
             left = true;
+        }
+        if !job.leave && !slowed && playing_since.is_some_and(|t| t.elapsed() >= wait) {
+            slowed = true;
+            if !slow_link_off() {
+                let before = host.le_link_interval(id);
+                match host.le_set_link_interval(id, SLOW_INTERVAL, SLOW_TIMEOUT) {
+                    Ok(()) => {
+                        out(&format!(
+                            "Assistant {who}: it plays; connection interval {} -> {} ms",
+                            before.map_or("?".into(), |i| format!("{}", f32::from(i) * 1.25)),
+                            f32::from(SLOW_INTERVAL) * 1.25
+                        ));
+                        slow_check = Some(Instant::now() + SLOW_CHECK_AFTER);
+                    }
+                    Err(e) => out(&format!("Assistant {who}: slower connection interval not sent (0x{e:02X})")),
+                }
+            }
+        }
+        if slow_check.is_some_and(|t| Instant::now() >= t) {
+            slow_check = None;
+            let now = host.le_link_interval(id).map_or("?".into(), |i| format!("{}", f32::from(i) * 1.25));
+            out(&format!("Assistant {who}: connection interval now {now} ms"));
         }
         if !left
             && let (Some(lost), Some(sid)) = (lost_since, source_id)
@@ -802,6 +848,14 @@ mod tests {
         assert!(job_for(BroadcastLayout::Stereo, "A", "", &ch(&["RL"]), None).is_err());
         assert!(job_for(BroadcastLayout::Stereo, "A", "", &ch(&["X"]), None).is_err());
         assert_eq!(job_for(BroadcastLayout::Mono, "A", "", &ch(&["M"]), None).unwrap().bis, [1]);
+    }
+
+    #[test]
+    fn the_slow_link_is_one_the_controller_takes() {
+        // 7.5 ms to 4 s, and a supervision timeout above twice the interval
+        assert!((6..=3200).contains(&SLOW_INTERVAL));
+        assert!((10..=3200).contains(&SLOW_TIMEOUT));
+        assert!(u32::from(SLOW_TIMEOUT) * 10 > u32::from(SLOW_INTERVAL) * 125 / 100 * 2);
     }
 
     #[test]
