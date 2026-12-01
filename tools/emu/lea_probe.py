@@ -27,7 +27,20 @@ Changed), sdus-<hhmmss>-<cis handle>-<direction>.bin (length-prefixed SDUs:
 u16 length, u32 timestamp, payload).
 
 --play DEVICE decodes LC3 streams (liblc3, --lc3-dll) and plays them on an
-output device (--list-audio); vendor codecs are only recorded.
+output device (--list-audio); vendor codecs are only recorded. --play and
+--list-audio need sounddevice, which requirements.txt leaves out:
+
+    .venv\\Scripts\\pip install sounddevice
+
+Build lc3.dll from the repository root in a VS developer prompt:
+
+    mkdir tools\\emu\\out\\lc3
+    cl /LD /O2 /Iextern\\btstack\\3rd-party\\lc3-google\\include ^
+       extern\\btstack\\3rd-party\\lc3-google\\src\\*.c ^
+       /Fo:tools\\emu\\out\\lc3\\ /Fe:tools\\emu\\out\\lc3\\lc3.dll
+
+The ASEs report the probe's preferred QoS (--preferred-*), not the
+headset's. A source may choose its QoS from these values.
 
 The microphone (source PAC and ASE, --no-mic drops them) sends nothing by
 default (the probe has no vendor encoder); a source that needs microphone
@@ -42,11 +55,7 @@ import logging
 import os
 import struct
 import time
-import warnings
-
-with warnings.catch_warnings():
-    warnings.simplefilter('ignore', DeprecationWarning)
-    import audioop             # --play gain (Python 3.12 still has it)
+from array import array
 
 import bumble.logging
 from bumble import att, gatt, hci, utils
@@ -61,7 +70,7 @@ from bumble.transport import open_transport
 from le_audio.controller import PacketLoggerSnooper
 
 log = logging.getLogger('lea_probe')
-
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def pac(text):
@@ -284,7 +293,7 @@ class SduRecorder:
         self.count = self.empty = self.lost = self.saved = 0
         self.sizes = {}
         self.started = time.monotonic()
-        self.pending = None        # (time stamp, fragments) of an SDU in pieces
+        self.pending = None        # (time stamp, status, fragments) of an SDU in pieces
         self.on_sdu = None         # (data, packet status) per SDU: --play
 
     def __call__(self, packet):
@@ -296,26 +305,28 @@ class SduRecorder:
         if packet.pb_flag == 0b00 and packet.iso_sdu_length is not None \
                 and len(fragment) >= packet.iso_sdu_length:
             self.pending = None
-            self.sdu(fragment[:packet.iso_sdu_length], packet.time_stamp, packet)
+            self.sdu(fragment[:packet.iso_sdu_length], packet.time_stamp, packet.packet_status_flag)
             return
         if packet.pb_flag == 0b00:
-            self.pending = (packet.time_stamp, [fragment])
+            # Only the first fragment carries the packet status
+            self.pending = (packet.time_stamp, packet.packet_status_flag, [fragment])
             return
         if packet.pb_flag in (0b01, 0b11):
             if self.pending is None:
                 return             # the start was missed
-            self.pending[1].append(fragment)
+            self.pending[2].append(fragment)
             if packet.pb_flag == 0b01:
                 return
-            stamp, pieces = self.pending
+            stamp, status, pieces = self.pending
             self.pending = None
-            self.sdu(b''.join(pieces), stamp, packet)
+            self.sdu(b''.join(pieces), stamp, status)
             return
-        self.sdu(fragment, packet.time_stamp, packet)
+        self.sdu(fragment, packet.time_stamp, packet.packet_status_flag)
 
-    def sdu(self, data, stamp, packet):
+    def sdu(self, data, stamp, status):
+        status = status or 0
         self.count += 1
-        if packet.packet_status_flag:
+        if status:
             self.lost += 1       # the controller marks it lost / bad
         elif not data:
             self.empty += 1
@@ -324,20 +335,33 @@ class SduRecorder:
             self.file.write(struct.pack('<HI', len(data), stamp or 0) + data)
             self.saved += 1
             if self.saved == self.keep:
-                self.file.close()
-                log.info('%s: first %d SDUs saved to %s', self.name, self.keep, self.path)
+                self.close()
         if self.count == 1:
-            log.info('%s: first SDU, %d bytes, status %s: %s', self.name, len(data),
-                     packet.packet_status_flag, data[:64].hex(' '))
+            log.info('%s: first SDU, %d bytes, status %s: %s', self.name, len(data), status, data[:64].hex(' '))
 
         if self.on_sdu is not None:
-            self.on_sdu(data, packet.packet_status_flag)
+            self.on_sdu(data, status)
+
+    def close(self):
+        """Closes the SDU file (after --save-sdus SDUs, or when the CIS goes down)."""
+        if self.file:
+            self.file.close()
+            self.file = None
+            log.info('%s: first %d SDUs saved to %s', self.name, self.saved, self.path)
 
     def summary(self):
         seconds = max(time.monotonic() - self.started, 1e-6)
         sizes = ', '.join(f'{size} B x{n}' for size, n in sorted(self.sizes.items(), key=lambda kv: -kv[1])[:6])
         return f'{self.name}: {self.count} SDUs in {seconds:.1f} s ({self.count / seconds:.1f}/s), ' \
                f'{self.empty} empty, {self.lost} lost; sizes {sizes or "-"}'
+
+
+def scale(pcm, gain):
+    """int16 PCM bytes times gain, clipped."""
+    samples = array('h', pcm)
+    for i, sample in enumerate(samples):
+        samples[i] = max(-32768, min(32767, int(sample * gain)))
+    return samples.tobytes()
 
 
 class Lc3:
@@ -425,7 +449,6 @@ class Player:
         return matches[0][0]
 
     def callback(self, outdata, frames, _time, _status):
-        from array import array
         need = frames * 2
         channels = []
         with self.lock:
@@ -475,7 +498,7 @@ class Player:
                     # empty SDU: the source has nothing (silence); lost or bad: PLC
                     pcm = bytes(decode.samples * 2) if status == 0 and not data else decode(frame)
                     if self.gain != 1.0:
-                        pcm = audioop.mul(pcm, 2, self.gain)
+                        pcm = scale(pcm, self.gain)
                     pieces.append((pcm, targets))
             with self.lock:
                 for pcm, targets in pieces:
@@ -499,6 +522,7 @@ async def main(args):
                        available_contexts=(profile['available_contexts'][0], 0),
                        supported_contexts=(profile['supported_contexts'][0], 0))
     os.makedirs(args.out, exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(args.keys)), exist_ok=True)
     handler = logging.FileHandler(os.path.join(args.out, 'probe.log'), encoding='utf-8')
     handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
     log.addHandler(handler)
@@ -541,6 +565,9 @@ async def main(args):
             ase.on('state_change', lambda ase=ase: log.info('ASE %d (%s) -> %s', ase.ase_id, ase.role.name,
                                                             ase.state.name))
             ase.on_release = ordered_release(device, ase)
+        # Logged with the results: a source's QoS may follow these values
+        log.info('preferred QoS (the probe\'s, not the headset\'s): framing %d, PHY 0x02, RTN %d, max latency %d ms, '
+                 'presentation delay 10-40 ms', args.preferred_framing, args.preferred_rtn, args.preferred_latency)
 
         original_write = ascs.on_write_ase_control_point
 
@@ -639,6 +666,7 @@ async def main(args):
 
             def on_cis_down(reason):
                 log.info('CIS 0x%04X disconnected, reason 0x%02X; %s', cis_link.handle, reason, recorder.summary())
+                recorder.close()
                 recorders.pop(cis_link.handle, None)
             cis_link.on('disconnection', on_cis_down)
 
@@ -692,8 +720,10 @@ if __name__ == '__main__':
     parser.add_argument('--transport', help='Bumble transport, e.g. usb:0B05:1D70 (WinUSB adapter)')
     parser.add_argument('--profile', choices=sorted(PROFILES), default='earfun-air-pro-4')
     parser.add_argument('--name', help='advertised name (default: the profile\'s, "LEA Probe")')
-    parser.add_argument('--out', default=os.path.join('out', 'lea_probe'), help='output directory')
-    parser.add_argument('--keys', default=os.path.join('out', 'lea_probe_keys.json'),
+    # Defaults under tools/emu/out (ignored by git), wherever the probe runs from:
+    # the keys and the capture hold Bluetooth addresses
+    parser.add_argument('--out', default=os.path.join(HERE, 'out', 'lea_probe'), help='output directory')
+    parser.add_argument('--keys', default=os.path.join(HERE, 'out', 'lea_probe_keys.json'),
                         help='bonding keys (shared by every --out, so a bonded source can reconnect)')
     parser.add_argument('--rtk-firmware-dir', help='Realtek firmware directory (BUMBLE_RTK_FIRMWARE_DIR)')
     parser.add_argument('--save-sdus', type=int, default=2000, metavar='N',
@@ -717,8 +747,7 @@ if __name__ == '__main__':
     parser.add_argument('--play-volume', type=float, default=50.0, metavar='PERCENT',
                         help='--play gain, percent (default 50)')
     parser.add_argument('--play-buffer', type=int, default=40, metavar='MS', help='--play jitter buffer, ms')
-    parser.add_argument('--lc3-dll', default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                          'out', 'lc3', 'lc3.dll'),
+    parser.add_argument('--lc3-dll', default=os.path.join(HERE, 'out', 'lc3', 'lc3.dll'),
                         help='liblc3 DLL (built from extern/btstack/3rd-party/lc3-google)')
     parser.add_argument('--log-level', default='WARNING', help='Bumble log level')
     args = parser.parse_args()
