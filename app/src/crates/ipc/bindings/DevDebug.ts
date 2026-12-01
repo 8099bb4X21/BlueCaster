@@ -26,6 +26,10 @@ mtk_iso_queue: number,
  */
 mtk_command_before_reset: boolean, 
 /**
+ * MediaTek's ISO setup command when no command is typed in
+ */
+mtk_iso_setup: boolean, 
+/**
  * Register write after the firmware download, in hex ("40 02
  * 12345678 9ABCDEF0": request type, request, register, value); empty:
  * none

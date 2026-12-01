@@ -26,7 +26,8 @@
 //!   48_3_gr, contexts 0x0008", "has no Game context available (0x0006):
 //!   Media context instead"); plan_stream still takes only what the sink
 //!   PAC records allow and falls back to the media presets behind them.
-//!   Otherwise the request stays as it is (media presets, Media context).
+//!   Otherwise (a device without GMAP) the BAP low-latency presets ("_1",
+//!   [`low_latency_first`]) go ahead of the media presets, Media context.
 //!   A conversational request (the headset microphone) of a low-latency
 //!   group whose UGTs all have the Source feature puts the "_gs" presets
 //!   first for the microphone ([`GMAP_SOURCE_PRESET_ORDER`]), with the Game
@@ -44,6 +45,7 @@ use le_audio::defs::{
     UGT_FEATURE_SINK, UGT_FEATURE_SOURCE, UUID_CHR_GMAP_ROLE, UUID_CHR_TMAP_ROLE, UUID_CHR_UGG_FEATURES,
     UUID_CHR_UGT_FEATURES, UUID_SERVICE_GMAS, UUID_SERVICE_TMAS,
 };
+use le_audio::presets::low_latency_first;
 
 use super::super::core::{LeCtx, LeDone};
 use super::super::gatt_server::{ATT_PROPERTY_READ, ATT_SECURITY_NONE, AttRead, AttUuid, GattServerBuilder};
@@ -469,7 +471,13 @@ impl LeGroupHooks for TmapGmapHooks {
         let infos: Vec<_> = devices.iter().map(|&id| (id, info_of(&self.shared, id))).collect();
         tracing::debug!("LE Audio: GMAP: device roles {infos:?}");
         if let Some(why) = low_latency_refusal(&infos) {
-            tracing::info!("LE Audio: GMAP: low latency not used: {why}; media configuration");
+            // Still low latency, the BAP way: every BAP sink takes the "_1"
+            // presets (issue #86: EarFun earbuds have no GMAP role)
+            request.preset_order = low_latency_first(&request.preset_order);
+            tracing::info!(
+                "LE Audio: GMAP: not used: {why}; BAP low latency first ({})",
+                request.preset_order.iter().take_while(|n| n.ends_with("_1")).cloned().collect::<Vec<_>>().join(", ")
+            );
             return;
         }
         request.preset_order = gmap_preset_order(&request.preset_order);

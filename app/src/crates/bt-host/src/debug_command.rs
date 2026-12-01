@@ -13,6 +13,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::bringup::{ControlData, ControlKind, ControlRecipient, ControlRequest};
 
+/// MediaTek vendor command 0xFD98 with the parameters 56 01, as a packet.
+/// Measured on an MT7922 (0489:E0D8, #674, 3.0.5-beta.9): without it the
+/// controller completed no ISO packet on the interrupt interface; with it,
+/// LE Audio played. The MT7925 of #86 played without it. Sent only when
+/// Developer > Debug asks for it, in the typed command's place.
+pub const ISO_SETUP: [u8; 5] = [0x98, 0xFD, 0x02, 0x56, 0x01];
+
 static COMMAND: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 static BEFORE_RESET: AtomicBool = AtomicBool::new(false);
 static REGISTER: Mutex<Option<ControlRequest>> = Mutex::new(None);
@@ -128,6 +135,11 @@ pub fn parse(text: &str) -> Result<Option<Vec<u8>>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iso_setup_is_the_command_as_typed() {
+        assert_eq!(parse("FD98 56 01"), Ok(Some(ISO_SETUP.to_vec())));
+    }
 
     #[test]
     fn parses_opcode_and_parameters() {

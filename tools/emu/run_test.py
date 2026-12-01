@@ -1466,6 +1466,14 @@ LINK_CASES = {
                            r'.*SDP channel to .*authenticate first.*state Streaming', True),
         ('sink.log', r'ignored: link not encrypted', False),
     ]),
+    # The device accepts the first channel and never configures it (a Sony
+    # ULT WEAR now and then, #602): BlueCaster starts over on a new link
+    # after a few seconds instead of waiting for the 30 s connect timeout
+    'config-stall': (['--leave-channel-unconfigured'], ['--duration', '4'], [
+        ('sink.log', r'accepted and left unconfigured', True),
+        ('bluecaster.log', r'has not configured it after \d+ ms.*trying again.*state Streaming', True),
+        ('bluecaster.log', r'connection timed out', False),
+    ]),
     'device-link': (['--turn-off-after', '4'], ['--duration', '16', '--wait-off'], [
         ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),

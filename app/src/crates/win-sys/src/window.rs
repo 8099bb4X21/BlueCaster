@@ -8,12 +8,14 @@ use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, IsIconic, MINMAXINFO, SPI_GETWORKAREA, SW_HIDE, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCDESTROY, WS_EX_NOACTIVATE,
+    BringWindowToTop, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, MINMAXINFO, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCDESTROY, WS_EX_NOACTIVATE,
 };
 
 /// A rectangle on the desktop (physical pixels, for a DPI-aware process)
@@ -152,6 +154,35 @@ pub fn show_active(hwnd: isize) {
     unsafe {
         let _ = ShowWindow(handle(hwnd), SW_SHOW);
         let _ = SetForegroundWindow(handle(hwnd));
+    }
+}
+
+/// Restores the window and brings it to the front while another process
+/// holds the foreground -> false when Windows still refused it
+///
+/// Issue #671: the flyout beside Quick Settings never takes the focus, so
+/// after a click there Quick Settings keep the foreground, and Windows turns
+/// a plain SetForegroundWindow into a flashing taskbar button. Joining the
+/// foreground window's input queue for the call lets it through.
+pub fn bring_to_front(hwnd: isize) -> bool {
+    let h = handle(hwnd);
+    // SAFETY: changes which window shows in front; an invalid handle fails.
+    // The input queues are joined only for the calls in between and detached
+    // again before returning.
+    unsafe {
+        let _ = ShowWindow(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW });
+        if SetForegroundWindow(h).as_bool() && GetForegroundWindow() == h {
+            return true;
+        }
+        let fg_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let own = GetCurrentThreadId();
+        let joined = fg_thread != 0 && fg_thread != own && AttachThreadInput(own, fg_thread, true).as_bool();
+        let _ = BringWindowToTop(h);
+        let _ = SetForegroundWindow(h);
+        if joined {
+            let _ = AttachThreadInput(own, fg_thread, false);
+        }
+        GetForegroundWindow() == h
     }
 }
 

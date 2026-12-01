@@ -329,6 +329,9 @@ pub(crate) struct LeShared {
     pub low_latency: AtomicBool,
     /// Set once when a device or CIS of the running stream was lost
     pub stream_lost: AtomicBool,
+    /// Set when every CIS stalled on a MediaTek controller (taken by
+    /// `le_take_mediatek_stall`: the session's reconnects go low latency)
+    pub mediatek_stall: AtomicBool,
     /// Members of the stream's coordinated sets that were not found or
     /// went down: the stream plays on the others (CSIP prepare_group)
     pub set_members_missing: AtomicU32,
@@ -1435,10 +1438,13 @@ impl<'a> LeCtx<'a> {
         d.ready = false;
         d.services.clear();
         let shown = d.shown();
+        // A device whose identity is known has a bond: encryption with the
+        // stored keys; otherwise pairing
+        let keys = if d.identity_known { "with the stored keys" } else { "by pairing" };
         let interval =
             self.stack.le_connection_interval(handle).map(|i| format!(", interval {} ms", f32::from(i) * 1.25));
         tracing::info!(
-            "LE Audio: LE link to {shown} up (handle 0x{handle:04x}{}), securing it",
+            "LE Audio: LE link to {shown} up (handle 0x{handle:04x}{}), securing it {keys}",
             interval.unwrap_or_default()
         );
         self.core.gatt.attach(handle);
@@ -2144,6 +2150,9 @@ impl<'a> LeCtx<'a> {
                         }
                     }
                 };
+                let bonds = (0..self.stack.le_device_db_max_count())
+                    .filter(|&i| self.stack.le_device_db_info(i).is_some())
+                    .count();
                 let Some(d) = self.device_mut(id) else { return };
                 tracing::debug!(
                     "LE Audio: {addr}: pairing complete status 0x{:02X} reason 0x{:02X} (attempts {})",
@@ -2153,7 +2162,10 @@ impl<'a> LeCtx<'a> {
                 );
                 d.pairing = false;
                 if c.status == ERROR_CODE_SUCCESS {
-                    tracing::info!("LE Audio: {addr} paired and bonded");
+                    // Without an identity key, a device with private
+                    // addresses is not recognized by its bond later
+                    let identity = if d.identity_known { "identity key received" } else { "no identity key" };
+                    tracing::info!("LE Audio: {addr} paired and bonded ({identity}, {bonds} bond(s) stored)");
                     end_adding(self);
                     self.maybe_secured(id);
                 } else {
@@ -3074,6 +3086,9 @@ impl LeCore {
         // No SDU completed on any CIS for a while: as a link lost (the
         // stream is set up again)
         if let Some(why) = self.iso.take_stall() {
+            if super::iso_send::is_mediatek() {
+                self.shared.mediatek_stall.store(true, Ordering::Release);
+            }
             self.run(stack, |ctx| ctx.stream_lost(&why));
         }
     }

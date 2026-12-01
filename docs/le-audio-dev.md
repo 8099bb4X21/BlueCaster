@@ -865,7 +865,17 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   `--le-low-latency` in the CLI). With it and a group of UGTs with the Sink
   feature, `adjust_stream_request` puts `48_3_gr, 48_4_gr, 48_1_gr, 48_2_gr,
   32_1_gr, 32_2_gr` first, with the Game context (Media when Game is not
-  available).
+  available). When a device has no GMAP role (or is not a UGT with the Sink
+  feature), the BAP low-latency presets go first instead (`48_6_1, 48_4_1,
+  48_2_1, 32_2_1, 24_2_1, 16_2_1`, at most 20 ms on the radio), with the
+  Media context.
+- **After a stall on a MediaTek adapter**: when no SDU completes on any CIS
+  for 2 s on a MediaTek controller, the reconnects of that session put the
+  same BAP low-latency presets first, whatever the setting ("LE Audio:
+  stalled on a MediaTek adapter: low latency first"). On an MT7925 with
+  EarFun earbuds, 48_6_2 (100 ms) became a 30 ms ISO interval with three
+  SDUs per burst; most of those streams stalled (issue #86). A 10 ms
+  interval with one SDU per burst played.
 
 ### BAS (Battery Service client, `bas.rs`)
 
