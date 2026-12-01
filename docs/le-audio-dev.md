@@ -1085,6 +1085,20 @@ Many transmitters send 48_2 (160 kbps for stereo). Shorter BIS PDUs leave
 more air for retransmissions and for a receiver that syncs two broadcasts
 at once.
 
+The tab's **Latency** (`latency` of `stream.start_broadcast`,
+`--auracast-latency`; `le_audio::broadcast::BroadcastLatency`) changes the
+configuration of every BIG of the broadcast:
+
+| Latency | `latency` | Presentation delay | Max_Transport_Latency | RTN |
+|---------|-----------|--------------------|-----------------------|-----|
+| Normal, the default | `normal` (or absent) | 40 ms | the setting's (60-65 ms) | 4 (2 with more than two BIS) |
+| Low | `low` | 20 ms | 20 ms | at most 2 |
+| Lowest | `lowest` | 10 ms | 10 ms | 1 |
+
+The presentation delay goes in the BASE: receivers play that long after the
+SDU's reference point. Fewer retransmissions lose more SDUs on a weak link.
+A receiver that keeps a buffer of its own may not play sooner.
+
 ### Receivers
 
 The Auracast tab's **Receivers** (`stream.start_broadcast`'s `receivers`:

@@ -146,7 +146,7 @@ pub struct LeRequest {
     pub mic_rate: Option<u32>,
 }
 
-pub use le_audio::broadcast::{BroadcastLayout, SingleMode};
+pub use le_audio::broadcast::{BroadcastLatency, BroadcastLayout, SingleMode};
 
 /// What a broadcast was asked for (`stream.start_broadcast`, `--auracast`)
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -162,6 +162,8 @@ pub struct LeBroadcast {
     /// A matrix layout's rear at another preset (same frame duration);
     /// None: the request's
     pub rear_preset: Option<String>,
+    /// Presentation delay, transport latency and retransmissions
+    pub latency: BroadcastLatency,
 }
 
 /// What a hearing aid says in its advertising (the ASHA service data)

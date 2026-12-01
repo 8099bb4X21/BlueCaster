@@ -236,6 +236,44 @@ impl Quality {
     }
 }
 
+/// How long the broadcast's audio may take (presentation delay,
+/// transport latency, retransmissions; le_audio::broadcast::BroadcastLatency)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Latency {
+    /// 40 ms
+    #[default]
+    Normal,
+    /// 20 ms
+    Low,
+    /// 10 ms
+    Lowest,
+}
+
+impl Latency {
+    pub const ALL: [Latency; 3] = [Latency::Normal, Latency::Low, Latency::Lowest];
+
+    pub fn parse(s: &str) -> Option<Latency> {
+        Latency::ALL.into_iter().find(|l| l.as_str() == s)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Latency::Normal => "normal",
+            Latency::Low => "low",
+            Latency::Lowest => "lowest",
+        }
+    }
+
+    /// The presentation delay
+    pub fn delay_ms(self) -> u32 {
+        match self {
+            Latency::Normal => 40,
+            Latency::Low => 20,
+            Latency::Lowest => 10,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channels {
     Stereo,
@@ -462,6 +500,7 @@ pub struct Choices {
     pub name: String,
     pub code: String,
     pub quality: Quality,
+    pub latency: Latency,
     pub channels: Channels,
     /// Matrix: the front (FL FR) and the rear (RL RR), each with its rate
     pub front: PairMode,
@@ -487,6 +526,7 @@ impl Default for Choices {
             name: "BlueCaster".to_owned(),
             code: String::new(),
             quality: Quality::Hq,
+            latency: Latency::Normal,
             channels: Channels::Stereo,
             front: PairMode::Stereo,
             rear: PairMode::Stereo,
@@ -682,12 +722,14 @@ impl Choices {
             follow_volume,
             receivers,
             leave_receivers,
+            latency,
             ..
         } = m
         else {
             return None;
         };
         let mut c = Choices { name: name.clone(), code: code.clone().unwrap_or_default(), ..Choices::default() };
+        c.latency = latency.as_deref().and_then(Latency::parse).unwrap_or_default();
         let quality = Quality::parse(quality).unwrap_or(Quality::Hq);
         c.quality = quality;
         let layout = layout.as_deref().unwrap_or(if *split == Some(true) { "split" } else { "stereo" });
@@ -743,6 +785,7 @@ impl Choices {
             code: (!self.code.is_empty()).then(|| self.code.clone()),
             quality: if matrix { self.front_quality } else { self.quality }.as_str().to_owned(),
             rear_quality: matrix.then(|| self.rear_quality.as_str().to_owned()),
+            latency: (self.latency != Latency::Normal).then(|| self.latency.as_str().to_owned()),
             mono: Some(self.channels == Channels::Mono),
             split: None,
             layout: self.layout(),
@@ -1016,6 +1059,13 @@ mod tests {
             assert_eq!(quality, q.as_str());
             assert_eq!(Choices::from_start(&m).map(|c| c.quality), Some(q));
         }
+        for l in Latency::ALL {
+            let c = Choices { name: "Room".into(), latency: l, ..Choices::default() };
+            let m = c.start_request(source_params(&c.source, &[], &[], &DeviceNames::new()));
+            let Method::StreamStartBroadcast { latency, .. } = &m else { panic!("{m:?}") };
+            assert_eq!(latency.as_deref(), (l != Latency::Normal).then_some(l.as_str()));
+            assert_eq!(Choices::from_start(&m).map(|c| c.latency), Some(l));
+        }
         // the stored values of before stay
         assert_eq!(["hq", "mq", "sq"].map(Quality::parse), [Some(Quality::Hq), Some(Quality::Mq), Some(Quality::Sq)]);
         assert_eq!(Quality::ALL.map(Quality::kbps), [124, 96, 80, 64, 48, 32]);
@@ -1193,6 +1243,7 @@ mod tests {
                 code: Some("secret".into()),
                 quality: "sq".into(),
                 rear_quality: None,
+                latency: None,
                 mono: Some(true),
                 split: None,
                 layout: None,

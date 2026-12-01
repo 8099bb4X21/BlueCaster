@@ -1419,13 +1419,15 @@ pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
         None => None,
     };
     let preset_name = le.preset.as_deref().unwrap_or(broadcast::DEFAULT_PRESET);
-    let preset = broadcast::find_preset(preset_name).ok_or_else(|| {
+    let mut preset = broadcast::find_preset(preset_name).ok_or_else(|| {
         let names: Vec<String> = broadcast::presets().into_iter().map(|p| p.name).collect();
         format!("no broadcast configuration \"{preset_name}\" (one of {})", names.join(", "))
     })?;
+    b.latency.apply(&mut preset);
     let rear_preset = match b.rear_preset.as_deref() {
         Some(n) => {
-            let r = broadcast::find_preset(n).ok_or_else(|| format!("no broadcast configuration \"{n}\""))?;
+            let mut r = broadcast::find_preset(n).ok_or_else(|| format!("no broadcast configuration \"{n}\""))?;
+            b.latency.apply(&mut r);
             if r.frame_us != preset.frame_us {
                 return Err(format!("the rear's {n} has another frame duration than {}", preset.name));
             }
@@ -2125,6 +2127,31 @@ fn connect_devices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broadcast_latency_reaches_both_presets_of_the_big() {
+        let le = |latency| LeRequest {
+            preset: Some("48_2_2".into()),
+            broadcast: Some(bt_host::LeBroadcast {
+                name: "Speakers".into(),
+                rear_preset: Some("24_2_2".into()),
+                latency,
+                ..Default::default()
+            }),
+            ..LeRequest::default()
+        };
+        let values = |p: &le_audio::presets::StreamPreset| (p.presentation_delay_us, p.max_transport_latency_ms, p.rtn);
+        let normal = broadcast_config(&le(bt_host::BroadcastLatency::Normal)).unwrap();
+        assert_eq!(values(&normal.preset), (40_000, 65, 4));
+        let low = broadcast_config(&le(bt_host::BroadcastLatency::Low)).unwrap();
+        assert_eq!(
+            (values(&low.preset), values(low.rear_preset.as_ref().unwrap())),
+            ((20_000, 20, 2), (20_000, 20, 2))
+        );
+        let lowest = broadcast_config(&le(bt_host::BroadcastLatency::Lowest)).unwrap();
+        assert_eq!(values(&lowest.preset), (10_000, 10, 1));
+        assert_eq!(lowest.preset.octets, 100);
+    }
 
     #[test]
     fn a_member_that_leaves_again_soon_is_waited_for_longer() {

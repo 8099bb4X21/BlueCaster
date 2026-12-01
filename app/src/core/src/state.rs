@@ -1425,6 +1425,8 @@ pub struct BroadcastStream {
     pub quality: String,
     /// A matrix layout's rear, as `quality`; None: `quality`
     pub rear_quality: Option<String>,
+    /// "normal", "low" or "lowest"; None: normal
+    pub latency: Option<String>,
     pub mono: Option<bool>,
     /// Left and right as two broadcasts of their own (layout "split"
     /// when no `layout` is given)
@@ -1498,6 +1500,16 @@ pub fn broadcast_request(b: &BroadcastStream, legacy_max_media_payload: u16) -> 
     };
     let preset = preset_of(&b.quality)?;
     let rear_preset = b.rear_quality.as_deref().map(preset_of).transpose()?;
+    let latency = match b.latency.as_deref() {
+        None => bt_host::BroadcastLatency::Normal,
+        Some(l) => bt_host::BroadcastLatency::parse(l).ok_or_else(|| {
+            bad_request(
+                "stream.bad_latency",
+                METHOD,
+                format!("unknown latency \"{l}\" (one of {})", bt_host::BroadcastLatency::NAMES),
+            )
+        })?,
+    };
     let layout = match b.layout.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         None if b.split == Some(true) => bt_host::BroadcastLayout::Split,
         None => bt_host::BroadcastLayout::Stereo,
@@ -1539,6 +1551,7 @@ pub fn broadcast_request(b: &BroadcastStream, legacy_max_media_payload: u16) -> 
             mono: b.mono.unwrap_or(false),
             layout,
             rear_preset: rear_preset.map(Into::into),
+            latency,
         }),
         ..bt_host::LeRequest::default()
     });
@@ -4378,6 +4391,7 @@ impl CoreState {
                 code,
                 quality,
                 rear_quality,
+                latency,
                 mono,
                 split,
                 layout,
@@ -4394,6 +4408,7 @@ impl CoreState {
                     code,
                     quality,
                     rear_quality,
+                    latency,
                     mono,
                     split,
                     layout,
@@ -4410,6 +4425,7 @@ impl CoreState {
                     code: b.code.clone(),
                     quality: b.quality.clone(),
                     rear_quality: b.rear_quality.clone(),
+                    latency: b.latency.clone(),
                     mono: b.mono,
                     split: b.split,
                     layout: b.layout.clone(),
@@ -5680,6 +5696,26 @@ mod tests {
             assert!(le_audio::broadcast::find_preset(name).is_some(), "{name}");
         }
         assert_eq!(preset("48_3"), Err("stream.bad_quality".to_string()));
+    }
+
+    #[test]
+    fn a_broadcast_takes_a_latency() {
+        let b = |latency: Option<&str>| BroadcastStream {
+            name: "Speakers".into(),
+            quality: "48_2".into(),
+            latency: latency.map(Into::into),
+            source: "tone".into(),
+            ..BroadcastStream::default()
+        };
+        let latency = |l| {
+            broadcast_request(&b(l), 0)
+                .map(|r| r.le.and_then(|l| l.broadcast).map(|b| b.latency).unwrap_or_default())
+                .map_err(|e| e.code)
+        };
+        assert_eq!(latency(None), Ok(bt_host::BroadcastLatency::Normal));
+        assert_eq!(latency(Some("low")), Ok(bt_host::BroadcastLatency::Low));
+        assert_eq!(latency(Some("lowest")), Ok(bt_host::BroadcastLatency::Lowest));
+        assert_eq!(latency(Some("fast")), Err("stream.bad_latency".to_string()));
     }
 
     #[test]

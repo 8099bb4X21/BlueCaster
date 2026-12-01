@@ -104,6 +104,56 @@ pub fn find_preset(name: &str) -> Option<StreamPreset> {
     presets().into_iter().find(|p| p.name == name)
 }
 
+/// How long the audio of a broadcast may take: the presentation delay the
+/// receivers wait for (in the BASE), and how long (Max_Transport_Latency)
+/// and how often (RTN) the controller may send each SDU. Less delay, fewer
+/// retransmissions: more lost SDUs on a weak link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BroadcastLatency {
+    /// The preset's: 40 ms presentation delay, 60-65 ms, RTN 4
+    #[default]
+    Normal,
+    /// 20 ms presentation delay, 20 ms, RTN 2
+    Low,
+    /// 10 ms presentation delay, 10 ms, RTN 1
+    Lowest,
+}
+
+impl BroadcastLatency {
+    pub const ALL: [BroadcastLatency; 3] = [BroadcastLatency::Normal, BroadcastLatency::Low, BroadcastLatency::Lowest];
+    /// For error messages
+    pub const NAMES: &'static str = "normal, low, lowest";
+
+    /// From [`BroadcastLatency::as_str`] ("" or absent: normal)
+    pub fn parse(s: &str) -> Option<BroadcastLatency> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" => Some(BroadcastLatency::Normal),
+            other => BroadcastLatency::ALL.into_iter().find(|l| l.as_str() == other),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BroadcastLatency::Normal => "normal",
+            BroadcastLatency::Low => "low",
+            BroadcastLatency::Lowest => "lowest",
+        }
+    }
+
+    /// The preset with this latency: its presentation delay and
+    /// Max_Transport_Latency, its RTN at most this one's
+    pub fn apply(self, preset: &mut StreamPreset) {
+        let (delay_us, latency_ms, rtn) = match self {
+            BroadcastLatency::Normal => return,
+            BroadcastLatency::Low => (20_000, 20, 2),
+            BroadcastLatency::Lowest => (10_000, 10, 1),
+        };
+        preset.presentation_delay_us = delay_us;
+        preset.max_transport_latency_ms = latency_ms;
+        preset.rtn = preset.rtn.min(rtn);
+    }
+}
+
 /// What the user chose for a broadcast
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BroadcastConfig {
@@ -892,6 +942,24 @@ pub fn base_ad(plan: &StreamPlan) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_latency_changes_the_delay_the_latency_and_the_retransmissions() {
+        let base = find_preset("48_2_2").unwrap();
+        let with = |l: BroadcastLatency| {
+            let mut p = base.clone();
+            l.apply(&mut p);
+            (p.presentation_delay_us, p.max_transport_latency_ms, p.rtn, p.octets)
+        };
+        assert_eq!(with(BroadcastLatency::Normal), (40_000, 65, 4, 100));
+        assert_eq!(with(BroadcastLatency::Low), (20_000, 20, 2, 100));
+        assert_eq!(with(BroadcastLatency::Lowest), (10_000, 10, 1, 100));
+        for l in BroadcastLatency::ALL {
+            assert_eq!(BroadcastLatency::parse(l.as_str()), Some(l));
+        }
+        assert_eq!(BroadcastLatency::parse(""), Some(BroadcastLatency::Normal));
+        assert_eq!(BroadcastLatency::parse("fast"), None);
+    }
 
     fn config(stereo: bool, preset: &str, code: Option<&str>) -> BroadcastConfig {
         BroadcastConfig {

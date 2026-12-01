@@ -19,8 +19,8 @@ use ipc::{AudioDevice, AuracastReceiverCandidate, AuracastReceiverStatus, Auraca
 use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::auracast::{
-    Arrangement, Channels, Choices, DeviceNames, MAX_BIGS, PairMode, Quality, ReceiverPick, SOURCE_SETTLE_MS, Session,
-    SingleLayout, Source, SourceParams, arrangements, auracast_adapter_choices, followable, receiver_options,
+    Arrangement, Channels, Choices, DeviceNames, Latency, MAX_BIGS, PairMode, Quality, ReceiverPick, SOURCE_SETTLE_MS,
+    Session, SingleLayout, Source, SourceParams, arrangements, auracast_adapter_choices, followable, receiver_options,
     receiver_status_text, settled_source, show_adapter, source_of_info, source_options, source_params,
 };
 
@@ -466,6 +466,21 @@ fn pair_row(
     )
 }
 
+/// The latencies, each with its presentation delay
+fn latency_choices() -> Vec<Choice<Latency>> {
+    Latency::ALL
+        .into_iter()
+        .map(|l| {
+            let name = match l {
+                Latency::Normal => t("ui.dev.auracast_latency_normal"),
+                Latency::Low => t("ui.dev.auracast_latency_low"),
+                Latency::Lowest => t("ui.dev.auracast_latency_lowest"),
+            };
+            Choice::new(l, format!("{name} ({})", t!("ui.dev.auracast_ms", l.delay_ms())))
+        })
+        .collect()
+}
+
 /// The broadcast configurations, each with its rate and bitrate per channel
 fn quality_choices() -> Vec<Choice<Quality>> {
     Quality::ALL
@@ -552,6 +567,7 @@ impl Render for Auracast {
         });
 
         let set_q = set.clone();
+        let set_l = set.clone();
         let set_ch = set.clone();
         let sources = {
             let names = &self.session.read(cx).names;
@@ -595,6 +611,23 @@ impl Render for Auracast {
                     set_q(Box::new(move |c| c.quality = v), cx);
                 },
             )))
+            .child(ui::field(
+                t("ui.dev.auracast_latency"),
+                Some(t("ui.dev.auracast_latency_hint").into()),
+                None,
+                ui::select_labelled(
+                    "auracast-latency",
+                    t("ui.dev.auracast_latency"),
+                    &c.latency,
+                    latency_choices(),
+                    locked,
+                    move |v: &Latency, _, cx| {
+                        let v = *v;
+                        set_l(Box::new(move |c| c.latency = v), cx);
+                    },
+                ),
+                cx,
+            ))
             .child(choice(
                 "auracast-channels",
                 t("ui.dev.auracast_channels"),

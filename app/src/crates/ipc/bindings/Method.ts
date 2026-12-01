@@ -25,9 +25,16 @@ lhdcv5_low_latency?: boolean | null,
  */
 aptxad_source_timed?: boolean | null, codec_fallback?: boolean | null, } } | { "method": "stream.start_broadcast", "params": { name: string, code?: string | null, quality: string, 
 /**
- * A matrix layout's rear (RL RR): "hq" or "sq"; None: `quality`
+ * A matrix layout's rear (RL RR): as `quality`; None: `quality`
  */
-rear_quality?: string | null, mono?: boolean | null, split?: boolean | null, layout?: string | null, source: string, source_id?: string | null, source_name?: string | null, volume?: number | null, follow_volume?: boolean | null, 
+rear_quality?: string | null, 
+/**
+ * "normal" (presentation delay 40 ms, the configuration's
+ * transport latency and RTN), "low" (20 ms, 20 ms, RTN 2) or
+ * "lowest" (10 ms, 10 ms, RTN 1); absent: normal. Another:
+ * stream.bad_latency
+ */
+latency?: string | null, mono?: boolean | null, split?: boolean | null, layout?: string | null, source: string, source_id?: string | null, source_name?: string | null, volume?: number | null, follow_volume?: boolean | null, 
 /**
  * Receivers with BASS an Auracast assistant tells to play it, each
  * its channels (all in one broadcast of the layout), found and

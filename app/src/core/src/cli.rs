@@ -155,6 +155,10 @@ LE Audio (experimental, LC3 over LE isochronous channels):
   --auracast-rear-preset <name>
                         use this BAP configuration for a matrix layout's rear
                         (e.g. 24_2_2 with a 48 kHz front; same frame duration)
+  --auracast-latency <normal|low|lowest>
+                        presentation delay 40 / 20 / 10 ms, transport latency
+                        the configuration's / 20 / 10 ms, retransmissions
+                        4 / 2 / 1 (default normal)
 
 Headset microphone:
   --headset-mic [on|auto]
@@ -417,6 +421,8 @@ struct LeArgs {
     broadcast_layout: Option<String>,
     /// --auracast-rear-preset
     broadcast_rear_preset: Option<String>,
+    /// --auracast-latency
+    broadcast_latency: Option<String>,
     /// --auracast-volume, percent
     broadcast_volume: Option<u8>,
     /// --assist <address>[@n][=bis] (repeated): the receivers told to play
@@ -771,6 +777,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--auracast-rear-preset" => {
                 a.le.broadcast_rear_preset = Some(value(&mut it, "--auracast-rear-preset")?);
+            }
+            "--auracast-latency" => {
+                let v = value(&mut it, "--auracast-latency")?.to_ascii_lowercase();
+                if bt_host::BroadcastLatency::parse(&v).is_none() {
+                    return Err("--auracast-latency takes normal, low or lowest".into());
+                }
+                a.le.broadcast_latency = Some(v);
             }
             "-h" | "--help" => return Err(String::new()),
             other => return Err(format!("unknown option {other}")),
@@ -2081,6 +2094,9 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
     }
     if let (Some(p), Some(b)) = (&le.broadcast_rear_preset, request.le.as_mut().and_then(|l| l.broadcast.as_mut())) {
         b.rear_preset = Some(p.clone());
+    }
+    if let (Some(l), Some(b)) = (&le.broadcast_latency, request.le.as_mut().and_then(|l| l.broadcast.as_mut())) {
+        b.latency = bt_host::BroadcastLatency::parse(l).unwrap_or_default();
     }
     if let Some(pct) = le.broadcast_volume {
         let level = (u32::from(pct) * u32::from(bluecaster_core::broadcast_volume::MAX_LEVEL)).div_ceil(100);
