@@ -645,6 +645,8 @@
   "ui.dev.auracast_stereo": "스테레오",
   "ui.dev.auracast_mono": "모노",
   "ui.dev.auracast_split": "왼쪽 / 오른쪽 따로",
+  "ui.dev.auracast_split_located": "왼쪽과 오른쪽 표시",
+  "ui.dev.auracast_split_located_hint": "각 브로드캐스트가 앞 왼쪽 또는 앞 오른쪽을 알려 수신기와 휴대폰이 방향을 알 수 있습니다. 반대쪽으로 설정된 스피커는 받지 않을 수 있습니다.",
   "ui.dev.auracast_matrix": "매트릭스",
   "ui.dev.auracast_outputs": "출력 장치",
   "ui.dev.auracast_inputs": "녹음 장치",

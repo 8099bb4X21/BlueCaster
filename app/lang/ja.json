@@ -645,6 +645,8 @@
   "ui.dev.auracast_stereo": "ステレオ",
   "ui.dev.auracast_mono": "モノラル",
   "ui.dev.auracast_split": "左右を別々に",
+  "ui.dev.auracast_split_located": "左右を示す",
+  "ui.dev.auracast_split_located_hint": "各ブロードキャストが前方左または前方右を示すので、受信機やスマートフォンが左右を判別できます。反対側に設定されたスピーカーは受け付けない場合があります。",
   "ui.dev.auracast_matrix": "マトリクス",
   "ui.dev.auracast_outputs": "出力デバイス",
   "ui.dev.auracast_inputs": "録音デバイス",

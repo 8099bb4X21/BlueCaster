@@ -645,6 +645,8 @@
   "ui.dev.auracast_stereo": "Stéréo",
   "ui.dev.auracast_mono": "Mono",
   "ui.dev.auracast_split": "Gauche / droite séparés",
+  "ui.dev.auracast_split_located": "Marquer gauche et droite",
+  "ui.dev.auracast_split_located_hint": "Chaque diffusion indique avant gauche ou avant droit, pour que récepteurs et téléphones connaissent le côté. Une enceinte réglée sur l’autre côté peut la refuser.",
   "ui.dev.auracast_matrix": "Matrice",
   "ui.dev.auracast_outputs": "Périphériques de sortie",
   "ui.dev.auracast_inputs": "Périphériques d'enregistrement",

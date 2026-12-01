@@ -645,6 +645,8 @@
   "ui.dev.auracast_stereo": "Стерео",
   "ui.dev.auracast_mono": "Моно",
   "ui.dev.auracast_split": "Левый / правый отдельно",
+  "ui.dev.auracast_split_located": "Помечать левый и правый",
+  "ui.dev.auracast_split_located_hint": "Каждая трансляция сообщает «передний левый» или «передний правый», и приёмник или телефон знает сторону. Колонка, настроенная на другую сторону, может её не принять.",
   "ui.dev.auracast_matrix": "Матрица",
   "ui.dev.auracast_outputs": "Устройства вывода",
   "ui.dev.auracast_inputs": "Устройства записи",

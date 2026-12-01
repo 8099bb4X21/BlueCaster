@@ -645,6 +645,8 @@
   "ui.dev.auracast_stereo": "Stereo",
   "ui.dev.auracast_mono": "Mono",
   "ui.dev.auracast_split": "Links / rechts getrennt",
+  "ui.dev.auracast_split_located": "Links und rechts kennzeichnen",
+  "ui.dev.auracast_split_located_hint": "Jede Übertragung meldet vorne links oder vorne rechts, damit Empfänger und Telefone die Seite kennen. Ein Lautsprecher für die andere Seite lehnt sie eventuell ab.",
   "ui.dev.auracast_matrix": "Matrix",
   "ui.dev.auracast_outputs": "Ausgabegeräte",
   "ui.dev.auracast_inputs": "Aufnahmegeräte",

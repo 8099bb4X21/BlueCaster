@@ -793,7 +793,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     let layout = a.le.broadcast_layout.as_deref().and_then(bt_host::BroadcastLayout::parse);
     if a.le.broadcast_mono {
         match layout {
-            Some(bt_host::BroadcastLayout::Split) => {
+            Some(bt_host::BroadcastLayout::Split | bt_host::BroadcastLayout::SplitLocated) => {
                 return Err("--auracast-mono and --auracast-split cannot be used together".into());
             }
             Some(l) if l.is_matrix() => {

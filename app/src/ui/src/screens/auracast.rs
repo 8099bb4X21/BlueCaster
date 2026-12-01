@@ -645,6 +645,21 @@ impl Render for Auracast {
                     set_ch(Box::new(move |c| c.set_channels(v)), cx);
                 },
             ))
+            .when(c.channels == Channels::Split, |d| {
+                let set_located = set.clone();
+                d.child(ui::toggle(
+                    "auracast-split-located",
+                    t("ui.dev.auracast_split_located"),
+                    Some(t("ui.dev.auracast_split_located_hint").into()),
+                    c.split_located,
+                    locked,
+                    move |v: &bool, _, cx| {
+                        let v = *v;
+                        set_located(Box::new(move |c| c.split_located = v), cx);
+                    },
+                    cx,
+                ))
+            })
             .when(c.channels == Channels::Single, |d| {
                 let set_single = set.clone();
                 d.child(ui::field(

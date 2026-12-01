@@ -377,6 +377,11 @@ pub enum BroadcastLayout {
     /// R", one mono BIS each, a BIG each), for a pair of speakers that each
     /// tune to one broadcast
     Split,
+    /// [`BroadcastLayout::Split`] with each BIS located Front Left / Front
+    /// Right: a receiver (or a phone listing them) knows which side it is.
+    /// Without a location a speaker of any location plays it; with one, a
+    /// speaker located elsewhere may refuse it.
+    SplitLocated,
     /// The matrix mixer's four outputs: the front (FL FR) and the rear (RL
     /// RR) each sent as its [`PairMode`] says (not both off). The BT600
     /// runs two BIGs at most ([`BroadcastLayout::bigs`]).
@@ -420,7 +425,7 @@ impl BroadcastLayout {
     ];
 
     /// The forms [`BroadcastLayout::parse`] takes, for an error message
-    pub const NAMES: &'static str = "stereo, mono, split, single, single_located, single_pairs, single_per_bis, single_2_1, single_2_1_mono, single_3_1, \
+    pub const NAMES: &'static str = "stereo, mono, split, split_located, single, single_located, single_pairs, single_per_bis, single_2_1, single_2_1_mono, single_3_1, \
                                       matrix_<front>_<rear> (each stereo, separate, subgroups or off), quad, \
                                       front_rear, pairs, rear_subgroups, subgroups";
 
@@ -430,6 +435,7 @@ impl BroadcastLayout {
             BroadcastLayout::Stereo => "stereo".into(),
             BroadcastLayout::Mono => "mono".into(),
             BroadcastLayout::Split => "split".into(),
+            BroadcastLayout::SplitLocated => "split_located".into(),
             BroadcastLayout::Single(m) => format!("single{}", m.suffix()),
             BroadcastLayout::Matrix { front, rear } => format!("matrix_{}_{}", front.as_str(), rear.as_str()),
         }
@@ -443,6 +449,7 @@ impl BroadcastLayout {
             "stereo" => return Some(BroadcastLayout::Stereo),
             "mono" => return Some(BroadcastLayout::Mono),
             "split" => return Some(BroadcastLayout::Split),
+            "split_located" => return Some(BroadcastLayout::SplitLocated),
             _ => {}
         }
         if let Some(m) = SingleMode::ALL.iter().find(|m| s == format!("single{}", m.suffix())) {
@@ -478,6 +485,10 @@ impl BroadcastLayout {
             BroadcastLayout::Mono => (vec![(MONO, Mono)], vec![broadcast(None, 1, false)]),
             BroadcastLayout::Split => (
                 vec![(MONO, Left), (MONO, Right)],
+                vec![broadcast(Some("L"), 1, false), broadcast(Some("R"), 1, false)],
+            ),
+            BroadcastLayout::SplitLocated => (
+                vec![(FL, Left), (FR, Right)],
                 vec![broadcast(Some("L"), 1, false), broadcast(Some("R"), 1, false)],
             ),
             BroadcastLayout::Single(SingleMode::Sub) => (
@@ -986,7 +997,8 @@ mod tests {
 
     #[test]
     fn layouts_by_name() {
-        let mut all = vec![BroadcastLayout::Stereo, BroadcastLayout::Mono, BroadcastLayout::Split];
+        let mut all =
+            vec![BroadcastLayout::Stereo, BroadcastLayout::Mono, BroadcastLayout::Split, BroadcastLayout::SplitLocated];
         all.extend(SingleMode::ALL.map(BroadcastLayout::Single));
         for front in PairMode::ALL {
             for rear in PairMode::ALL {
@@ -1331,6 +1343,18 @@ mod tests {
         let base = base(&group_plan(&p, &g[1]));
         assert_eq!(base[3..5], [1, 1]); // one subgroup of one BIS
         assert_eq!(base[base.len() - 2..], [1, 0]); // BIS 1, no allocation
+        // Located: the same broadcasts, each BIS Front Left / Right
+        c.layout = BroadcastLayout::SplitLocated;
+        let p = plan(&c);
+        let sources: Vec<_> = p.cis.iter().map(|b| (b.allocation(), b.channels[0].source)).collect();
+        assert_eq!(
+            sources,
+            [(LOCATION_FRONT_LEFT, ChannelSource::Left), (LOCATION_FRONT_RIGHT, ChannelSource::Right)]
+        );
+        assert_eq!(groups(&c).iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["BlueCaster test L", "BlueCaster test R"]);
+        let located = super::base(&group_plan(&p, &groups(&c)[1]));
+        assert_eq!(located[located.len() - 8..], [1, 6, 5, 3, 2, 0, 0, 0]); // BIS 1, Front Right
+        c.layout = BroadcastLayout::Split;
         // A long name keeps room for the suffix
         c.name = "x".repeat(NAME_MAX);
         assert!(groups(&c).iter().all(|g| g.name.len() == NAME_MAX && g.name.ends_with(['L', 'R'])));

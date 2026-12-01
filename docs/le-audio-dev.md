@@ -953,6 +953,7 @@ layouts built on it.
 | Layout | Broadcasts | BIGs |
 |--------|------------|------|
 | `split` | "<name> L", "<name> R" (one mono BIS each) | 2 |
+| `split_located` | As `split`, each BIS located Front Left / Front Right | 2 |
 | `quad` | "<name> FL" / "FR" / "RL" / "RR" (one mono BIS each) | 4 |
 | `front_rear` | "<name> Front" (stereo) + two mono rear broadcasts | 3 |
 | `pairs` | "<name> Front", "<name> Rear" (stereo each) | 2 |
@@ -966,6 +967,12 @@ Split (`--auracast-split`, the Auracast tab's "Left / right separately",
 layout `split`) sends left and right as two broadcasts of their own: "<name>
 L" and "<name> R". It is for a pair of speakers that each tune to one
 broadcast (as FlooGoo's "true wireless stereo" firmware does).
+
+`split_located` (the tab's "Mark left and right" under "Left / right
+separately") is the same with BIS 1 of "<name> L" located Front Left and that
+of "<name> R" Front Right. A receiver that hears both (lea-receiver, a phone)
+then knows the side; a speaker whose sink locations do not include it may
+refuse the BIS, which is why it is not the default.
 
 - **Broadcasts**: Broadcast_ID + 1 for R. Each has an advertising set (SID 1 /
   2) and a BIG (handle 0 / 1) of one mono BIS without a location.

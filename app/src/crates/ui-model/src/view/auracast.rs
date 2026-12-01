@@ -518,6 +518,8 @@ pub struct Choices {
     pub follow: bool,
     /// The assistant closes its link to each receiver once it plays
     pub leave_receivers: bool,
+    /// Left / right separately with each BIS located (layout split_located)
+    pub split_located: bool,
 }
 
 impl Default for Choices {
@@ -538,6 +540,7 @@ impl Default for Choices {
             source: Source::Tone,
             follow: false,
             leave_receivers: false,
+            split_located: false,
         }
     }
 }
@@ -586,6 +589,7 @@ impl Choices {
     pub fn layout(&self) -> Option<String> {
         match self.channels {
             Channels::Single => Some(self.single.layout().to_owned()),
+            Channels::Split if self.split_located => Some("split_located".to_owned()),
             _ => layout_of(self.channels, self.front, self.rear),
         }
     }
@@ -735,8 +739,9 @@ impl Choices {
         let layout = layout.as_deref().unwrap_or(if *split == Some(true) { "split" } else { "stereo" });
         if *mono == Some(true) {
             c.channels = Channels::Mono;
-        } else if layout == "split" {
+        } else if layout == "split" || layout == "split_located" {
             c.channels = Channels::Split;
+            c.split_located = layout == "split_located";
         } else if let Some(pairs) = layout.strip_prefix("matrix_") {
             let mut it = pairs.splitn(2, '_');
             c.channels = Channels::Matrix;
@@ -1088,6 +1093,9 @@ mod tests {
         c.arrangement = Arrangement::LeftRight;
         c.set_receiver("FL", Some(pick("A")));
         cases.push(c.clone());
+        let located = Choices { split_located: true, ..c.clone() };
+        assert_eq!(located.layout().as_deref(), Some("split_located"));
+        cases.push(located);
         let mut m = Choices { channels: Channels::Matrix, front: PairMode::Subgroups, rear: PairMode::Separate, ..c };
         m.receivers.clear();
         m.front_quality = Quality::Hq;
@@ -1113,6 +1121,7 @@ mod tests {
             // The request each makes is the same
             assert_eq!(back.start_request(sent.clone()), c.start_request(sent), "{c:?}");
             assert_eq!((back.channels, back.single, back.source.clone()), (c.channels, c.single, c.source.clone()));
+            assert_eq!(back.split_located, c.split_located);
             assert_eq!(back.slots(), c.slots(), "{c:?}");
         }
         assert!(Choices::from_start(&Method::StreamStop).is_none());

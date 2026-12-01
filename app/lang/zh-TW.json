@@ -645,6 +645,8 @@
   "ui.dev.auracast_stereo": "立體聲",
   "ui.dev.auracast_mono": "單聲道",
   "ui.dev.auracast_split": "左 / 右分開",
+  "ui.dev.auracast_split_located": "標明左右",
+  "ui.dev.auracast_split_located_hint": "每路廣播標明前左或前右，接收器和手機可辨識聲道。設為另一側的喇叭可能拒絕接收。",
   "ui.dev.auracast_matrix": "矩陣",
   "ui.dev.auracast_outputs": "輸出裝置",
   "ui.dev.auracast_inputs": "錄音裝置",

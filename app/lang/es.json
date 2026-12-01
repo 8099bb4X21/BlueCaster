@@ -645,6 +645,8 @@
   "ui.dev.auracast_stereo": "Estéreo",
   "ui.dev.auracast_mono": "Mono",
   "ui.dev.auracast_split": "Izquierdo / derecho por separado",
+  "ui.dev.auracast_split_located": "Marcar izquierda y derecha",
+  "ui.dev.auracast_split_located_hint": "Cada transmisión indica delantero izquierdo o delantero derecho, para que receptores y teléfonos sepan el lado. Un altavoz configurado para el otro lado puede rechazarla.",
   "ui.dev.auracast_matrix": "Matriz",
   "ui.dev.auracast_outputs": "Dispositivos de salida",
   "ui.dev.auracast_inputs": "Dispositivos de grabación",
