@@ -1067,6 +1067,24 @@ location:
 On the BT600, four BIS at 48_2_2 dropped about 60 %. At 32_2_2 (the tab's
 "Medium (32 kHz)", `quality` "mq") and 24_2_2, none.
 
+The tab's **Quality** list holds the six broadcast settings of BAP Table
+6.4 (10 ms frames, high reliability), each with its bitrate per channel.
+`quality` (and `rear_quality`) of `stream.start_broadcast` takes the
+value in the table.
+
+| Quality | `quality` | Setting | Per channel |
+|---------|-----------|---------|-------------|
+| Highest (48 kHz) | `48_6` | 48_6_2, 155 octets | 124 kbps |
+| High (48 kHz), the default | `hq` | 48_4_2, 120 octets | 96 kbps |
+| Lighter (48 kHz) | `48_2` | 48_2_2, 100 octets | 80 kbps |
+| Medium (32 kHz) | `mq` | 32_2_2, 80 octets | 64 kbps |
+| Standard (24 kHz) | `sq` | 24_2_2, 60 octets | 48 kbps |
+| Low (16 kHz) | `16_2` | 16_2_2, 40 octets | 32 kbps |
+
+Many transmitters send 48_2 (160 kbps for stereo). Shorter BIS PDUs leave
+more air for retransmissions and for a receiver that syncs two broadcasts
+at once.
+
 ### Receivers
 
 The Auracast tab's **Receivers** (`stream.start_broadcast`'s `receivers`:

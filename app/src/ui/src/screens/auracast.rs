@@ -443,8 +443,6 @@ fn pair_row(
         (PairMode::Subgroups, "ui.dev.auracast_pair_subgroups"),
         (PairMode::Off, "ui.dev.auracast_pair_off"),
     ];
-    let rates =
-        [(Quality::Hq, "ui.dev.auracast_48"), (Quality::Mq, "ui.dev.auracast_32"), (Quality::Sq, "ui.dev.auracast_24")];
     ui::row().child(div().child(label)).child(
         div()
             .flex()
@@ -457,16 +455,33 @@ fn pair_row(
                 modes.into_iter().map(|(v, k)| Choice::new(v, t(k)).disabled(disabled)).collect(),
                 on_mode,
             ))
-            .child(ui::segmented(
+            .child(ui::select_labelled(
                 SharedString::from(format!("{id}-rate")),
+                t("ui.dev.auracast_quality"),
                 &rate,
-                rates
-                    .into_iter()
-                    .map(|(v, k)| Choice::new(v, t(k)).disabled(disabled || mode == PairMode::Off))
-                    .collect(),
+                quality_choices(),
+                disabled || mode == PairMode::Off,
                 on_rate,
             )),
     )
+}
+
+/// The broadcast configurations, each with its rate and bitrate per channel
+fn quality_choices() -> Vec<Choice<Quality>> {
+    Quality::ALL
+        .into_iter()
+        .map(|q| {
+            let name = match q {
+                Quality::Hq124 => t("ui.dev.auracast_hq124"),
+                Quality::Hq => t("ui.dev.auracast_hq"),
+                Quality::Hq80 => t("ui.dev.auracast_hq80"),
+                Quality::Mq => t("ui.dev.auracast_mq"),
+                Quality::Sq => t("ui.dev.auracast_sq"),
+                Quality::Lq => t("ui.dev.auracast_lq"),
+            };
+            Choice::new(q, format!("{name} · {}", t!("ui.dev.auracast_kbps", q.kbps())))
+        })
+        .collect()
 }
 
 impl Render for Auracast {
@@ -569,21 +584,17 @@ impl Render for Auracast {
                 Input::new(&self.code).aria_label(t("ui.dev.auracast_code")).disabled(locked).w(px(260.)),
                 cx,
             ))
-            .child(choice(
+            .child(ui::row().child(div().child(t("ui.dev.auracast_quality"))).child(ui::select_labelled(
                 "auracast-quality",
                 t("ui.dev.auracast_quality"),
                 &c.quality,
+                quality_choices(),
                 locked || c.matrix(),
-                vec![
-                    (Quality::Hq, t("ui.dev.auracast_hq")),
-                    (Quality::Mq, t("ui.dev.auracast_mq")),
-                    (Quality::Sq, t("ui.dev.auracast_sq")),
-                ],
                 move |v: &Quality, _, cx| {
                     let v = *v;
                     set_q(Box::new(move |c| c.quality = v), cx);
                 },
-            ))
+            )))
             .child(choice(
                 "auracast-channels",
                 t("ui.dev.auracast_channels"),

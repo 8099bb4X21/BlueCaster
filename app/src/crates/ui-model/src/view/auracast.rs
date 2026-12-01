@@ -173,25 +173,65 @@ pub fn followable(s: &Source) -> bool {
     !matches!(s, Source::Tone | Source::Input(_))
 }
 
-/// The broadcast's rate: 48 kHz (high), 32 kHz, 24 kHz (standard)
+/// The broadcast's configuration (BAP broadcast settings, 10 ms frames):
+/// 48 kHz at 124, 96 (high, the default) or 80 kbps per channel, 32 kHz,
+/// 24 kHz (standard), 16 kHz. Less per channel leaves more air for the
+/// retransmissions and for a receiver that syncs two broadcasts at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
+    /// 48_6: 155 octets
+    Hq124,
+    /// 48_4: 120 octets
     Hq,
+    /// 48_2: 100 octets
+    Hq80,
+    /// 32_2: 80 octets
     Mq,
+    /// 24_2: 60 octets
     Sq,
+    /// 16_2: 40 octets
+    Lq,
 }
 
 impl Quality {
+    /// In the order the list shows them
+    pub const ALL: [Quality; 6] = [Quality::Hq124, Quality::Hq, Quality::Hq80, Quality::Mq, Quality::Sq, Quality::Lq];
+
     /// From [`Quality::as_str`]; None for another
     pub fn parse(s: &str) -> Option<Quality> {
-        [Quality::Hq, Quality::Mq, Quality::Sq].into_iter().find(|q| q.as_str() == s)
+        Quality::ALL.into_iter().find(|q| q.as_str() == s)
     }
 
+    /// The value stream.start_broadcast takes ("hq", "mq", "sq" as before)
     pub fn as_str(self) -> &'static str {
         match self {
+            Quality::Hq124 => "48_6",
             Quality::Hq => "hq",
+            Quality::Hq80 => "48_2",
             Quality::Mq => "mq",
             Quality::Sq => "sq",
+            Quality::Lq => "16_2",
+        }
+    }
+
+    pub fn sampling_khz(self) -> u32 {
+        match self {
+            Quality::Hq124 | Quality::Hq | Quality::Hq80 => 48,
+            Quality::Mq => 32,
+            Quality::Sq => 24,
+            Quality::Lq => 16,
+        }
+    }
+
+    /// LC3 bitrate of one channel
+    pub fn kbps(self) -> u32 {
+        match self {
+            Quality::Hq124 => 124,
+            Quality::Hq => 96,
+            Quality::Hq80 => 80,
+            Quality::Mq => 64,
+            Quality::Sq => 48,
+            Quality::Lq => 32,
         }
     }
 }
@@ -491,7 +531,7 @@ impl Choices {
     /// medium: at 48 kHz its four BIS lost most of their audio on the
     /// adapter tried (an ASUS BT600), at 32 kHz none. High stays choosable.
     pub fn set_channels(&mut self, channels: Channels) {
-        if channels == Channels::Single && self.channels != Channels::Single && self.quality == Quality::Hq {
+        if channels == Channels::Single && self.channels != Channels::Single && self.quality.sampling_khz() == 48 {
             self.quality = Quality::Mq;
         }
         self.channels = channels;
@@ -965,6 +1005,23 @@ pub fn heard(solo: &[bool], mute: &[bool], i: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_quality_goes_out_and_comes_back() {
+        use super::*;
+        for q in Quality::ALL {
+            assert_eq!(Quality::parse(q.as_str()), Some(q));
+            let c = Choices { name: "Room".into(), quality: q, ..Choices::default() };
+            let m = c.start_request(source_params(&c.source, &[], &[], &DeviceNames::new()));
+            let Method::StreamStartBroadcast { quality, .. } = &m else { panic!("{m:?}") };
+            assert_eq!(quality, q.as_str());
+            assert_eq!(Choices::from_start(&m).map(|c| c.quality), Some(q));
+        }
+        // the stored values of before stay
+        assert_eq!(["hq", "mq", "sq"].map(Quality::parse), [Some(Quality::Hq), Some(Quality::Mq), Some(Quality::Sq)]);
+        assert_eq!(Quality::ALL.map(Quality::kbps), [124, 96, 80, 64, 48, 32]);
+        assert_eq!(Quality::ALL.map(Quality::sampling_khz), [48, 48, 48, 32, 24, 16]);
+    }
+
     #[test]
     fn the_choices_come_back_from_their_start_request() {
         use super::*;

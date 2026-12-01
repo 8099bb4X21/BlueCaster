@@ -1423,7 +1423,7 @@ pub struct BroadcastStream {
     pub code: Option<String>,
     /// "hq" or "sq"
     pub quality: String,
-    /// A matrix layout's rear: "hq" or "sq"; None: `quality`
+    /// A matrix layout's rear, as `quality`; None: `quality`
     pub rear_quality: Option<String>,
     pub mono: Option<bool>,
     /// Left and right as two broadcasts of their own (layout "split"
@@ -1489,6 +1489,11 @@ pub fn broadcast_request(b: &BroadcastStream, legacy_max_media_payload: u16) -> 
         "" | "hq" => Ok(bluecaster_core::BROADCAST_PRESET_HQ),
         "mq" => Ok(bluecaster_core::BROADCAST_PRESET_MQ),
         "sq" => Ok(bluecaster_core::BROADCAST_PRESET_SQ),
+        // the other broadcast settings by name (48 kHz at 124 or 80 kbps
+        // per channel, 16 kHz)
+        "48_6" => Ok("48_6_2"),
+        "48_2" => Ok("48_2_2"),
+        "16_2" => Ok("16_2_2"),
         other => Err(bad_request("stream.bad_quality", METHOD, format!("unknown quality \"{other}\""))),
     };
     let preset = preset_of(&b.quality)?;
@@ -5649,6 +5654,32 @@ mod tests {
             bt_version: None,
             windows_name: None,
         }
+    }
+
+    #[test]
+    fn a_broadcast_takes_each_quality() {
+        let b = |quality: &str| BroadcastStream {
+            name: "Speakers".into(),
+            quality: quality.into(),
+            source: "tone".into(),
+            ..BroadcastStream::default()
+        };
+        let preset = |q| {
+            broadcast_request(&b(q), 0).map(|r| r.le.and_then(|l| l.preset).unwrap_or_default()).map_err(|e| e.code)
+        };
+        for (quality, name) in [
+            ("48_6", "48_6_2"),
+            ("hq", "48_4_2"),
+            ("", "48_4_2"),
+            ("48_2", "48_2_2"),
+            ("mq", "32_2_2"),
+            ("sq", "24_2_2"),
+            ("16_2", "16_2_2"),
+        ] {
+            assert_eq!(preset(quality).as_deref(), Ok(name), "{quality}");
+            assert!(le_audio::broadcast::find_preset(name).is_some(), "{name}");
+        }
+        assert_eq!(preset("48_3"), Err("stream.bad_quality".to_string()));
     }
 
     #[test]
