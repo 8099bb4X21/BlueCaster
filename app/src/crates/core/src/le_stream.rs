@@ -1409,8 +1409,8 @@ fn stop_mic(inner: &Inner, mic: &mut Option<LeMicPath>) {
 }
 
 /// The broadcast configuration of a request: name and code checked, the
-/// preset (`--le-preset`, else [`le_audio::broadcast::DEFAULT_PRESET`]), a
-/// fresh random Broadcast_ID. Err: why, for the user.
+/// preset (`--le-preset`, else [`le_audio::broadcast::DEFAULT_PRESET`]), the
+/// Broadcast_ID of [`broadcast_id_of`]. Err: why, for the user.
 pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
     let b = le.broadcast.clone().unwrap_or_default();
     let name = broadcast::check_name(&b.name)?;
@@ -1435,16 +1435,18 @@ pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
         }
         None => None,
     };
-    let random = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
-        ^ u64::from(std::process::id()).rotate_left(32);
-    Ok(BroadcastConfig {
-        name,
-        code,
-        preset,
-        rear_preset,
-        layout: if b.mono { broadcast::BroadcastLayout::Mono } else { b.layout },
-        broadcast_id: broadcast::broadcast_id(random),
-    })
+    let layout = if b.mono { broadcast::BroadcastLayout::Mono } else { b.layout };
+    let computer = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let broadcast_id = broadcast_id_of(&computer, &name, b.code.as_deref().unwrap_or_default(), layout);
+    Ok(BroadcastConfig { name, code, preset, rear_preset, layout, broadcast_id })
+}
+
+/// The Broadcast_ID of a broadcast: the same as long as the PC, the name,
+/// the code and the layout are (quality and latency may change), so that
+/// receivers and phone assistants that know it find it again after a
+/// restart; another PC broadcasting the same name gets another
+pub fn broadcast_id_of(computer: &str, name: &str, code: &str, layout: broadcast::BroadcastLayout) -> u32 {
+    broadcast::stable_broadcast_id(&format!("BlueCaster\0{computer}\0{name}\0{code}\0{}", layout.as_str()))
 }
 
 /// Set-ups of a broadcast after its adapter stopped working: a reset or
@@ -2151,6 +2153,30 @@ mod tests {
         let lowest = broadcast_config(&le(bt_host::BroadcastLatency::Lowest)).unwrap();
         assert_eq!(values(&lowest.preset), (10_000, 10, 1));
         assert_eq!(lowest.preset.octets, 100);
+    }
+
+    #[test]
+    fn a_broadcast_keeps_its_id_until_its_name_code_or_layout_change() {
+        use le_audio::broadcast::BroadcastLayout::{Split, Stereo};
+        let id = broadcast_id_of("PC", "Speakers", "", Stereo);
+        assert_eq!(id, broadcast_id_of("PC", "Speakers", "", Stereo));
+        for other in [
+            broadcast_id_of("PC2", "Speakers", "", Stereo),
+            broadcast_id_of("PC", "Speaker", "", Stereo),
+            broadcast_id_of("PC", "Speakers", "12345678", Stereo),
+            broadcast_id_of("PC", "Speakers", "", Split),
+        ] {
+            assert_ne!(id, other);
+        }
+        // Another quality or latency: the same broadcast
+        let le = |preset: &str, latency| LeRequest {
+            preset: Some(preset.into()),
+            broadcast: Some(bt_host::LeBroadcast { name: "Speakers".into(), latency, ..Default::default() }),
+            ..LeRequest::default()
+        };
+        let a = broadcast_config(&le("48_2_2", bt_host::BroadcastLatency::Normal)).unwrap();
+        let b = broadcast_config(&le("24_2_2", bt_host::BroadcastLatency::Lowest)).unwrap();
+        assert_eq!(a.broadcast_id, b.broadcast_id);
     }
 
     #[test]

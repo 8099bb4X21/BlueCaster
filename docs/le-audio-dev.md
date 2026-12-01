@@ -913,7 +913,9 @@ as an assistant.
     RTN 4; 60 ms for 16 / 24 / 32 kHz, 65 ms for 48 kHz; 10 ms frames; 40 ms
     presentation delay. "high" = 48_4_2, "standard" = 24_2_2.
   - The extended advertising data: Broadcast Audio Announcement 0x1852 with a
-    random 24-bit Broadcast_ID; Public Broadcast Announcement 0x1856 with the
+    24-bit Broadcast_ID that stays the same for the same PC, name, code and
+    layout (a hash of them: receivers and phone assistants find the broadcast
+    again after a restart or a change of quality); Public Broadcast Announcement 0x1856 with the
     encrypted / standard / high quality bits; Broadcast Name 0x30.
   - The BASE (0x1851, periodic advertising): one subgroup, LC3, Media. BIS 1
     Front Left and BIS 2 Front Right, or one mono BIS without a location.

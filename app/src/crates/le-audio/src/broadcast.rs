@@ -166,8 +166,8 @@ pub struct BroadcastConfig {
     /// frame duration); None: `preset`
     pub rear_preset: Option<StreamPreset>,
     pub layout: BroadcastLayout,
-    /// 24 bits, random per broadcast (the first broadcast's; the others
-    /// count up from it)
+    /// 24 bits, the same for the same name, code and layout on this PC
+    /// (the first broadcast's; the others count up from it)
     pub broadcast_id: u32,
 }
 
@@ -687,6 +687,18 @@ pub fn broadcast_id(random: u64) -> u32 {
         0x00FF_FFFF => 0x00FF_FFFE,
         id => id,
     }
+}
+
+/// A Broadcast_ID that stays the same for the same `seed` (FNV-1a over it,
+/// then as [`broadcast_id`]): receivers and assistants that know the
+/// broadcast find it again after a restart
+pub fn stable_broadcast_id(seed: &str) -> u32 {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for b in seed.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    broadcast_id(h)
 }
 
 /// PBP features of the configuration (of its first broadcast)
@@ -1354,6 +1366,11 @@ mod tests {
         assert_eq!(broadcast_id(0), 1);
         assert!(broadcast_id(u64::MAX) <= 0xFFFFFE);
         assert_eq!(broadcast_id(0x42), 0x42);
+
+        let id = stable_broadcast_id("PC\0Speakers\0stereo\0");
+        assert_eq!(id, stable_broadcast_id("PC\0Speakers\0stereo\0"));
+        assert_ne!(id, stable_broadcast_id("PC\0Speakers 2\0stereo\0"));
+        assert!((1..0xFF_FFFF).contains(&id));
     }
 
     #[test]
