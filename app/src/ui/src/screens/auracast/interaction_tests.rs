@@ -103,6 +103,24 @@ fn a_quality_or_latency_chosen_while_live_goes_out_in_place(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn a_matrix_rate_chosen_while_live_goes_out_with_both_pairs(cx: &mut TestAppContext) {
+    let (mut h, w, view) = open(cx, false);
+    h.on(cx, w, |_, cx| {
+        view.update(cx, |a, cx| {
+            a.set(cx, |c| {
+                c.set_channels(Channels::Matrix);
+                (c.front_quality, c.rear_quality) = (Quality::Hq, Quality::Hq);
+            })
+        })
+    });
+    h.edit(cx, |s| {
+        s["stream"] = json!({"state": "streaming", "message": {"key": "status.broadcasting", "args": []}});
+    });
+    h.on(cx, w, |_, cx| view.update(cx, |a, cx| a.change_quality(Box::new(|c| c.rear_quality = Quality::Sq), cx)));
+    assert_eq!(h.calls("auracast.set_quality"), [json!({"quality": "hq", "rear_quality": "sq", "latency": null})]);
+}
+
+#[gpui_kit::test]
 fn the_follow_switch_shows_what_the_core_keeps(cx: &mut TestAppContext) {
     let (h, _, view) = open(cx, true);
     assert!(choices(&view, cx).follow);

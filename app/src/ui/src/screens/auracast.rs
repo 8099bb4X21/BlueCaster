@@ -460,6 +460,7 @@ fn pair_row(
     mode: PairMode,
     rate: Quality,
     disabled: bool,
+    rate_disabled: bool,
     on_mode: impl Fn(&PairMode, &mut Window, &mut App) + 'static,
     on_rate: impl Fn(&Quality, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
@@ -486,7 +487,7 @@ fn pair_row(
                 t("ui.dev.auracast_quality"),
                 &rate,
                 quality_choices(),
-                disabled || mode == PairMode::Off,
+                rate_disabled || mode == PairMode::Off,
                 on_rate,
             )),
     )
@@ -739,7 +740,11 @@ impl Render for Auracast {
 
         let mixer = c.mixed().then(|| {
             let bigs = c.bigs();
-            let (set_fm, set_fr, set_rm, set_rr) = (set.clone(), set.clone(), set.clone(), set.clone());
+            let (set_fm, set_rm) = (set.clone(), set.clone());
+            let (this_fr, this_rr) = (cx.entity().downgrade(), cx.entity().downgrade());
+            // The rates change while it streams (auracast.set_quality), the
+            // pairs' modes need a new broadcast
+            let rate_locked = s.quality_locked(&st);
             let pairs: Vec<AnyElement> = vec![
                 pair_row(
                     "auracast-front",
@@ -747,13 +752,15 @@ impl Render for Auracast {
                     c.front,
                     c.front_quality,
                     locked,
+                    rate_locked,
                     move |v, _, cx| {
                         let v = *v;
                         set_fm(Box::new(move |c| c.front = v), cx);
                     },
                     move |v, _, cx| {
                         let v = *v;
-                        set_fr(Box::new(move |c| c.front_quality = v), cx);
+                        let _ = this_fr
+                            .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.front_quality = v), cx));
                     },
                 )
                 .into_any_element(),
@@ -763,13 +770,15 @@ impl Render for Auracast {
                     c.rear,
                     c.rear_quality,
                     locked,
+                    rate_locked,
                     move |v, _, cx| {
                         let v = *v;
                         set_rm(Box::new(move |c| c.rear = v), cx);
                     },
                     move |v, _, cx| {
                         let v = *v;
-                        set_rr(Box::new(move |c| c.rear_quality = v), cx);
+                        let _ = this_rr
+                            .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.rear_quality = v), cx));
                     },
                 )
                 .into_any_element(),
