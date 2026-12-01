@@ -313,6 +313,7 @@ unsafe extern "C" {
         out_handle: *mut u8,
     ) -> u8;
     pub fn bluecaster_broadcast_advertise_stop(slot: u8) -> u8;
+    pub fn bluecaster_broadcast_set_pa_data(slot: u8, pa: *const u8, pa_len: u16) -> u8;
     #[allow(clippy::too_many_arguments)]
     pub fn bluecaster_big_create(
         big_handle: u8,

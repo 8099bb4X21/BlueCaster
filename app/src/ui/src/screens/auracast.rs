@@ -339,6 +339,32 @@ impl Auracast {
         .detach();
     }
 
+    /// The quality or the latency (`patch`): the running broadcast takes it
+    /// in place (auracast.set_quality); not taken (a start or stop under
+    /// way), the choice goes back
+    fn change_quality(&mut self, patch: Box<dyn FnOnce(&mut Choices)>, cx: &mut Context<Self>) {
+        let before = self.session.read(cx).choices.clone();
+        self.set(cx, patch);
+        let st = self.stream(cx);
+        let s = self.session.read(cx);
+        if !s.s.live(&st) || s.choices.quality_request() == before.quality_request() {
+            return;
+        }
+        let task = app::run(app::request::<bool>(s.choices.quality_request(), cx), cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if task.await.unwrap_or(false) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.set(cx, |c| {
+                    (c.quality, c.latency) = (before.quality, before.latency);
+                    (c.front_quality, c.rear_quality) = (before.front_quality, before.rear_quality);
+                });
+            });
+        })
+        .detach();
+    }
+
     /// The source: the running broadcast switches to it in place
     fn change_source(&mut self, source: Source, cx: &mut Context<Self>) {
         let before = self.session.read(cx).choices.source.clone();
@@ -566,8 +592,8 @@ impl Render for Auracast {
                 .when_some(summary.filter(|x| !x.is_empty()), |d, sum| d.child(ui::muted(sum, cx)))
         });
 
-        let set_q = set.clone();
-        let set_l = set.clone();
+        let (this_q, this_l) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let quality_locked = s.quality_locked(&st);
         let set_ch = set.clone();
         let sources = {
             let names = &self.session.read(cx).names;
@@ -605,10 +631,10 @@ impl Render for Auracast {
                 t("ui.dev.auracast_quality"),
                 &c.quality,
                 quality_choices(),
-                locked || c.matrix(),
+                quality_locked || c.matrix(),
                 move |v: &Quality, _, cx| {
                     let v = *v;
-                    set_q(Box::new(move |c| c.quality = v), cx);
+                    let _ = this_q.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.quality = v), cx));
                 },
             )))
             .child(ui::field(
@@ -620,10 +646,11 @@ impl Render for Auracast {
                     t("ui.dev.auracast_latency"),
                     &c.latency,
                     latency_choices(),
-                    locked,
+                    quality_locked,
                     move |v: &Latency, _, cx| {
                         let v = *v;
-                        set_l(Box::new(move |c| c.latency = v), cx);
+                        let _ =
+                            this_l.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.latency = v), cx));
                     },
                 ),
                 cx,

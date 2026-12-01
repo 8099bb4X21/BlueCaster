@@ -2696,6 +2696,22 @@ pub enum Method {
         #[serde(default)]
         source_name: Option<String>,
     },
+    /// -> bool: the running broadcast takes another quality and latency in
+    /// place (`quality`, `rear_quality`, `latency` as for
+    /// stream.start_broadcast): its advertising stays, its BIGs are set up
+    /// again with the new configuration (receivers synchronized to it pick
+    /// the new BIG up); false: none streams. Errors stream.bad_quality,
+    /// stream.bad_latency.
+    #[serde(rename = "auracast.set_quality")]
+    AuracastSetQuality {
+        quality: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        rear_quality: Option<String>,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        latency: Option<String>,
+    },
     /// -> bool: the broadcast's level follows the Windows volume of the
     /// device its audio comes from, and moves it (`follow`), or no longer
     /// does; kept for the next broadcast. True: a broadcast runs and can

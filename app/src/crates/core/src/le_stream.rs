@@ -1490,7 +1490,7 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
         tracing::debug!("broadcast: refused ({key})");
         return inner.notify(StreamState::Error, Msg::new(key));
     }
-    let config = match broadcast_config(&le) {
+    let mut config = match broadcast_config(&le) {
         Ok(c) => c,
         Err(e) => {
             tracing::warn!("Auracast: {e}");
@@ -1511,8 +1511,9 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
     // A source switched in place (stream.start_broadcast's choice changed
     // while it runs) was asked for before this one started: not again
     inner.take_source_change();
+    inner.take_broadcast_change();
     let mut source = req.source.clone();
-    let mut end = broadcast_once(inner, &req, &config, &mut source);
+    let mut end = broadcast_once(inner, &req, &mut config, &mut source);
     loop {
         match end {
             BroadcastEnd::Stopped => return ready(),
@@ -1561,7 +1562,7 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
             if let Some(next) = inner.take_source_change() {
                 source = next;
             }
-            match broadcast_once(inner, &req, &config, &mut source) {
+            match broadcast_once(inner, &req, &mut config, &mut source) {
                 BroadcastEnd::NotStarted(m) => {
                     tracing::warn!("Auracast: attempt {attempt}/{BROADCAST_ATTEMPTS} failed: {}", m.english());
                     if attempt == BROADCAST_ATTEMPTS {
@@ -1576,11 +1577,13 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
 }
 
 /// One broadcast on the running stack, or a new one when that stopped
-/// working, until it ends
+/// working, until it ends. Another quality or latency asked for meanwhile
+/// ([`Inner::take_broadcast_change`]) is taken in place and left in
+/// `config` for a start after the adapter came back.
 fn broadcast_once(
     inner: &Arc<Inner>,
     req: &StreamRequest,
-    config: &BroadcastConfig,
+    config: &mut BroadcastConfig,
     source: &mut SourceRequest,
 ) -> BroadcastEnd {
     let stopped = || inner.stop_requested();
@@ -1600,7 +1603,7 @@ fn broadcast_once(
         return BroadcastEnd::NotStarted(Msg::new("error.le_audio_unavailable"));
     }
 
-    let started = match host.le_start_broadcast(config.clone(), &le_silence_set) {
+    let mut started = match host.le_start_broadcast(config.clone(), &le_silence_set) {
         Ok(s) => s,
         Err(e) => {
             return if stopped() {
@@ -1627,19 +1630,20 @@ fn broadcast_once(
     };
 
     inner.notify(StreamState::Streaming, Msg::new("status.broadcasting"));
-    let plan = &started.status.plan;
-    let channels = plan.channel_count() as u32;
-    let rate = plan.top_sampling_hz();
-    let rear = plan.cis.iter().flat_map(|c| &c.channels).any(|c| c.source.is_third_lane_on());
-    let sub = crate::matrix_mix::sub_of(pipeline::mix::outputs_for(
-        plan.cis.iter().flat_map(|c| &c.channels).map(|c| c.source),
-        rear,
-    ));
     inner.set_le_stream(Some(LeStreamDetails::of(&started)));
+    let layout = config.layout;
     // What the stream info and the mixer show of the capture
-    let show = |audio: &LeAudioPath, source: &SourceRequest| {
+    let show = |audio: &LeAudioPath, source: &SourceRequest, started: &LeStreamStarted| {
+        let plan = &started.status.plan;
+        let channels = plan.channel_count() as u32;
+        let rate = plan.top_sampling_hz();
+        let rear = plan.cis.iter().flat_map(|c| &c.channels).any(|c| c.source.is_third_lane_on());
+        let sub = crate::matrix_mix::sub_of(pipeline::mix::outputs_for(
+            plan.cis.iter().flat_map(|c| &c.channels).map(|c| c.source),
+            rear,
+        ));
         let format = audio.format();
-        if config.layout.is_matrix() {
+        if layout.is_matrix() {
             crate::matrix_mix::set_live(
                 crate::matrix_mix::Target::Auracast,
                 Some(crate::matrix_mix::Live {
@@ -1669,7 +1673,7 @@ fn broadcast_once(
             details: None,
         });
     };
-    show(&audio, source);
+    show(&audio, source, &started);
 
     let mut mutes_output = req.mutes_output(source);
     let mut output_mute = OutputMute::new();
@@ -1681,8 +1685,47 @@ fn broadcast_once(
     let mut lost = false;
     let mut adapter_lost = false;
     let mut capture_failed = false;
+    // Why another configuration did not come up (the broadcast ends)
+    let mut reconfig_failed: Option<String> = None;
     while !stopped() {
         inner.wait_tick(Duration::from_millis(200));
+        if let Some(le) = inner.take_broadcast_change() {
+            match broadcast_config(&le) {
+                Ok(next) if next.layout == config.layout && next.code == config.code && next.name == config.name => {
+                    tracing::info!(
+                        "Auracast: configuration {} -> {}, latency {:?}",
+                        config.preset.name,
+                        next.preset.name,
+                        le.broadcast.as_ref().map(|b| b.latency).unwrap_or_default()
+                    );
+                    audio.stop_now();
+                    match host.le_reconfigure_broadcast(next.clone(), &le_silence_set) {
+                        Ok(s) => {
+                            started = s;
+                            *config = next;
+                            inner.set_le_stream(Some(LeStreamDetails::of(&started)));
+                        }
+                        Err(e) => {
+                            reconfig_failed = Some(e);
+                            capture_failed = true;
+                            break;
+                        }
+                    }
+                    match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+                        Ok(a) => audio = a,
+                        Err(e) => {
+                            tracing::error!("Auracast: audio capture after the new configuration: {e}");
+                            capture_failed = true;
+                            break;
+                        }
+                    }
+                    discontinuities = DiscontinuityLog::default();
+                    show(&audio, source, &started);
+                }
+                Ok(_) => tracing::warn!("Auracast: another name, code or layout needs a new broadcast: not taken"),
+                Err(e) => tracing::warn!("Auracast: the new configuration: {e}"),
+            }
+        }
         if let Some(next) = inner.take_source_change().filter(|n| n != source || *n == SourceRequest::TestTone) {
             // The BIGs stay: the old capture stops, the new one encodes into
             // the same queue (silence goes out in between)
@@ -1711,7 +1754,7 @@ fn broadcast_once(
                 }
             }
             mutes_output = req.mutes_output(source);
-            show(&audio, source);
+            show(&audio, source, &started);
         }
         output_mute.tick(mutes_output);
         if let Some(level) = volume.tick(source, mutes_output) {
@@ -1749,7 +1792,9 @@ fn broadcast_once(
     }
     drop(output_mute);
     inner.set_le_stream(None);
-    if capture_failed {
+    if let Some(why) = reconfig_failed {
+        BroadcastEnd::Failed(Msg::with("error.auracast", &[&why]))
+    } else if capture_failed {
         BroadcastEnd::Failed(Msg::new("error.wasapi_init"))
     } else if stopped() {
         BroadcastEnd::Stopped

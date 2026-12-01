@@ -584,6 +584,52 @@ impl BtHost {
         Ok(LeStreamStarted { status, sink: LeSduSink::new(queue), rx: None })
     }
 
+    /// The running broadcast at another configuration of the same
+    /// broadcasts and BIS (another quality or latency): the advertising and
+    /// its periodic train stay, the BASE and the BIGs are replaced (a gap
+    /// of about the time the BIGs take to come up). Push the SDU sets into
+    /// the returned sink from then on. Err: why (no broadcast, another
+    /// layout, the SDUs do not fit, a BIG that did not come back: the
+    /// broadcast is then ending, le_stop_broadcast finishes it).
+    pub fn le_reconfigure_broadcast(
+        &self,
+        config: le_audio::broadcast::BroadcastConfig,
+        silence: &dyn Fn(&StreamPlan) -> SduSet,
+    ) -> Result<LeStreamStarted, String> {
+        if !self.le_ready() {
+            return Err("LE Audio is not running".into());
+        }
+        self.le_fresh_operation();
+        let (iso_len, iso_count) = self.le_iso_buffers();
+        let plan = le_audio::broadcast::plan(&config);
+        if usize::from(plan.max_octets()) + 4 > usize::from(iso_len) {
+            return Err(format!("SDUs of {} octets do not fit the adapter's ISO packets", plan.max_octets()));
+        }
+        let summary = le_audio::broadcast::describe(&plan);
+        let depth = queue_depth(iso_count, plan.cis.len()).max(1);
+        let queue = Arc::new(Mutex::new(SduQueue::new()));
+        {
+            let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+            q.set_prefill_extra(super::bap::buffer_margin());
+            q.configure(depth, silence(&plan));
+        }
+        let status =
+            LeStreamStatus { active: false, plan: plan.clone(), devices: Vec::new(), summary: summary.clone() };
+        let why = Arc::new(Mutex::new(String::new()));
+        let (q, st, w, pl) = (queue.clone(), status, why.clone(), plan.clone());
+        let ok = self.le_wait(START_TIMEOUT, true, move |ctx, done| ctx.reconfigure_broadcast(config, pl, q, st, w, done));
+        if !ok {
+            let why = why.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let reason = if why.is_empty() { "timeout".to_string() } else { why };
+            tracing::warn!("Auracast: new configuration failed: {reason}");
+            return Err(reason);
+        }
+        let plan = self.le_run(RUN_TIMEOUT, |ctx| ctx.broadcast_plan()).flatten().unwrap_or(plan);
+        tracing::info!("Auracast: broadcasting at the new configuration: {summary}");
+        let status = LeStreamStatus { active: true, plan, devices: Vec::new(), summary };
+        Ok(LeStreamStarted { status, sink: LeSduSink::new(queue), rx: None })
+    }
+
     /// Ends the broadcast: LE Terminate BIG, advertising off (waits up to
     /// 8 s)
     pub fn le_stop_broadcast(&self) {

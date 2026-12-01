@@ -1483,10 +1483,16 @@ pub fn broadcast_source(
     }))
 }
 
-/// What to broadcast for stream.start_broadcast: the source as for
-/// stream.start_custom, no device, LE Audio with the broadcast
-pub fn broadcast_request(b: &BroadcastStream, legacy_max_media_payload: u16) -> Result<StreamRequest, ErrorInfo> {
-    const METHOD: &str = "stream.start_broadcast";
+/// A broadcast's preset, its rear's (None: the same) and its latency from
+/// `quality`, `rear_quality` and `latency` as stream.start_broadcast and
+/// auracast.set_quality take them; errors stream.bad_quality,
+/// stream.bad_latency
+pub fn broadcast_quality(
+    quality: &str,
+    rear_quality: Option<&str>,
+    latency: Option<&str>,
+    method: &str,
+) -> Result<(&'static str, Option<&'static str>, bt_host::BroadcastLatency), ErrorInfo> {
     let preset_of = |q: &str| match q.trim().to_ascii_lowercase().as_str() {
         "" | "hq" => Ok(bluecaster_core::BROADCAST_PRESET_HQ),
         "mq" => Ok(bluecaster_core::BROADCAST_PRESET_MQ),
@@ -1496,20 +1502,29 @@ pub fn broadcast_request(b: &BroadcastStream, legacy_max_media_payload: u16) -> 
         "48_6" => Ok("48_6_2"),
         "48_2" => Ok("48_2_2"),
         "16_2" => Ok("16_2_2"),
-        other => Err(bad_request("stream.bad_quality", METHOD, format!("unknown quality \"{other}\""))),
+        other => Err(bad_request("stream.bad_quality", method, format!("unknown quality \"{other}\""))),
     };
-    let preset = preset_of(&b.quality)?;
-    let rear_preset = b.rear_quality.as_deref().map(preset_of).transpose()?;
-    let latency = match b.latency.as_deref() {
+    let preset = preset_of(quality)?;
+    let rear_preset = rear_quality.map(preset_of).transpose()?;
+    let latency = match latency {
         None => bt_host::BroadcastLatency::Normal,
         Some(l) => bt_host::BroadcastLatency::parse(l).ok_or_else(|| {
             bad_request(
                 "stream.bad_latency",
-                METHOD,
+                method,
                 format!("unknown latency \"{l}\" (one of {})", bt_host::BroadcastLatency::NAMES),
             )
         })?,
     };
+    Ok((preset, rear_preset, latency))
+}
+
+/// What to broadcast for stream.start_broadcast: the source as for
+/// stream.start_custom, no device, LE Audio with the broadcast
+pub fn broadcast_request(b: &BroadcastStream, legacy_max_media_payload: u16) -> Result<StreamRequest, ErrorInfo> {
+    const METHOD: &str = "stream.start_broadcast";
+    let (preset, rear_preset, latency) =
+        broadcast_quality(&b.quality, b.rear_quality.as_deref(), b.latency.as_deref(), METHOD)?;
     let layout = match b.layout.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         None if b.split == Some(true) => bt_host::BroadcastLayout::Split,
         None => bt_host::BroadcastLayout::Stereo,
@@ -4626,6 +4641,31 @@ impl CoreState {
                 }
                 Ok(Value::Bool(taken))
             }
+            Method::AuracastSetQuality { quality, rear_quality, latency } => {
+                self.developer_only()?;
+                let (preset, rear_preset, level) =
+                    broadcast_quality(&quality, rear_quality.as_deref(), latency.as_deref(), "auracast.set_quality")?;
+                let taken = self.service.change_broadcast(|le| {
+                    le.preset = Some(preset.into());
+                    if let Some(b) = le.broadcast.as_mut() {
+                        b.rear_preset = rear_preset.map(Into::into);
+                        b.latency = level;
+                    }
+                });
+                tracing::info!(
+                    "IPC: auracast.set_quality {quality}{}, latency {level:?}: {}",
+                    rear_quality.as_deref().map(|r| format!(" (rear {r})")).unwrap_or_default(),
+                    if taken { "taken" } else { "no broadcast streams" }
+                );
+                if taken {
+                    self.remember_broadcast(|last| {
+                        if let Some(Method::StreamStartBroadcast { quality: q, rear_quality: r, latency: l, .. }) = last {
+                            (*q, *r, *l) = (quality, rear_quality, latency);
+                        }
+                    });
+                }
+                Ok(Value::Bool(taken))
+            }
             Method::AuracastSetFollowVolume { follow } => {
                 self.developer_only()?;
                 bluecaster_core::broadcast_volume::set_follow(follow);
@@ -5716,6 +5756,18 @@ mod tests {
         assert_eq!(latency(Some("low")), Ok(bt_host::BroadcastLatency::Low));
         assert_eq!(latency(Some("lowest")), Ok(bt_host::BroadcastLatency::Lowest));
         assert_eq!(latency(Some("fast")), Err("stream.bad_latency".to_string()));
+    }
+
+    #[test]
+    fn auracast_set_quality_reads_the_quality_as_a_start_does() {
+        let q = broadcast_quality("48_6", Some("sq"), Some("low"), "auracast.set_quality").unwrap();
+        assert_eq!(q, ("48_6_2", Some(bluecaster_core::BROADCAST_PRESET_SQ), bt_host::BroadcastLatency::Low));
+        let q = broadcast_quality("hq", None, None, "auracast.set_quality").unwrap();
+        assert_eq!(q, (bluecaster_core::BROADCAST_PRESET_HQ, None, bt_host::BroadcastLatency::Normal));
+        let code = |q, r, l| broadcast_quality(q, r, l, "auracast.set_quality").map_err(|e| e.code).err();
+        assert_eq!(code("best", None, None).as_deref(), Some("stream.bad_quality"));
+        assert_eq!(code("hq", Some("best"), None).as_deref(), Some("stream.bad_quality"));
+        assert_eq!(code("hq", None, Some("fast")).as_deref(), Some("stream.bad_latency"));
     }
 
     #[test]

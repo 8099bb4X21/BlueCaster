@@ -805,6 +805,19 @@ impl Choices {
     }
 }
 
+impl Choices {
+    /// auracast.set_quality for the running broadcast: the quality and
+    /// latency as start_request sends them
+    pub fn quality_request(&self) -> Method {
+        let matrix = self.matrix();
+        Method::AuracastSetQuality {
+            quality: if matrix { self.front_quality } else { self.quality }.as_str().to_owned(),
+            rear_quality: matrix.then(|| self.rear_quality.as_str().to_owned()),
+            latency: (self.latency != Latency::Normal).then(|| self.latency.as_str().to_owned()),
+        }
+    }
+}
+
 /// A broadcast asked for here, as the stream goes
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Session {
@@ -868,6 +881,12 @@ impl Session {
     /// While its broadcasts come up the source cannot change yet
     pub fn source_locked(&self, st: &StreamStatus) -> bool {
         self.asking || (self.live(st) && st.state != StreamState::Streaming)
+    }
+
+    /// The quality and latency change while it streams, as the source does
+    /// (auracast.set_quality)
+    pub fn quality_locked(&self, st: &StreamStatus) -> bool {
+        self.source_locked(st)
     }
 }
 
@@ -1075,6 +1094,30 @@ mod tests {
         assert_eq!(["hq", "mq", "sq"].map(Quality::parse), [Some(Quality::Hq), Some(Quality::Mq), Some(Quality::Sq)]);
         assert_eq!(Quality::ALL.map(Quality::kbps), [124, 96, 80, 64, 48, 32]);
         assert_eq!(Quality::ALL.map(Quality::sampling_khz), [48, 48, 48, 32, 24, 16]);
+    }
+
+    #[test]
+    fn the_quality_request_sends_what_a_start_sends() {
+        use super::*;
+        let mut c = Choices { quality: Quality::Hq80, latency: Latency::Low, ..Choices::default() };
+        let sent = source_params(&Source::Tone, &[], &[], &DeviceNames::new());
+        let check = |c: &Choices| {
+            let Method::StreamStartBroadcast { quality, rear_quality, latency, .. } = c.start_request(sent.clone())
+            else {
+                unreachable!()
+            };
+            assert_eq!(c.quality_request(), Method::AuracastSetQuality { quality, rear_quality, latency });
+        };
+        check(&c);
+        assert_eq!(
+            c.quality_request(),
+            Method::AuracastSetQuality { quality: "48_2".into(), rear_quality: None, latency: Some("low".into()) }
+        );
+        c.latency = Latency::Normal;
+        c.set_channels(Channels::Matrix);
+        c.front_quality = Quality::Hq;
+        c.rear_quality = Quality::Sq;
+        check(&c);
     }
 
     #[test]

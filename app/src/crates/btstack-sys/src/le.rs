@@ -1032,6 +1032,20 @@ impl Stack {
         status
     }
 
+    /// Replaces the periodic advertising data (the BASE) of
+    /// [`Stack::broadcast_advertise`] in `slot` while it runs
+    pub fn broadcast_set_pa_data(&self, slot: u8, pa: &[u8]) -> u8 {
+        if !self.le_initialized() {
+            return ERROR_CODE_COMMAND_DISALLOWED;
+        }
+        let Some(len) = len16(pa) else { return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS };
+        // SAFETY: on the BTstack thread after le_init; the shim copies the
+        // data into its static buffer.
+        let status = unsafe { ffi::bluecaster_broadcast_set_pa_data(slot, pa.as_ptr(), len) };
+        tracing::debug!(target: "le", "broadcast periodic data (slot {slot}, {pa:02X?}): 0x{status:02X}");
+        status
+    }
+
     /// LE Create BIG on the broadcast's advertising set
     /// (GAP_SUBEVENT_BIG_CREATED follows); `code`: the Broadcast_Code of an
     /// encrypted BIG

@@ -1108,6 +1108,29 @@ The presentation delay goes in the BASE: receivers play that long after the
 SDU's reference point. Fewer retransmissions lose more SDUs on a weak link.
 A receiver that keeps a buffer of its own may not play sooner.
 
+#### Changing the quality or latency while broadcasting
+
+Quality and latency stay open while a broadcast streams; a change goes out
+as `auracast.set_quality` (`quality`, `rear_quality`, `latency` as for
+`stream.start_broadcast`; false when none streams, and the tab puts the
+choice back). Name, code and layout still need a new broadcast.
+
+- `Service::change_broadcast` sets them in the running LE request and hands
+  it to the broadcast loop.
+- The loop stops the capture and calls `BtHost::le_reconfigure_broadcast`:
+  each BASE is replaced in the periodic advertising
+  (`Stack::broadcast_set_pa_data`), the BIGs are terminated and created
+  again with the new parameters (as after slow sending), the advertising
+  and the periodic train stay. Then the capture starts again into the new
+  queue.
+- The Broadcast_ID does not change. Receivers synchronized to the periodic
+  advertising find the new BIGInfo there instead of looking for the
+  broadcast again (a restart left the old PA for about 6 s without BIGInfo,
+  then the receiver searched anew: about 10 s of silence).
+- The assistant's receivers that lose their BIS are told again
+  (`auracast_assist::Resync`).
+- A BIG that does not come back ends the broadcast (error.auracast).
+
 ### Receivers
 
 The Auracast tab's **Receivers** (`stream.start_broadcast`'s `receivers`:
