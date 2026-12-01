@@ -409,11 +409,10 @@ pub fn start_mic(
 }
 
 /// Where the microphone of an LE request goes, checked before the stream is
-/// set up (`headset_mic`: the request's mode is not off; Auto is On for LE
-/// Audio): Ok(None)
-/// when none is asked for; Err the status message when it
-/// cannot be (no output device, or one that feeds the capture: the stream
-/// then plays without the microphone)
+/// set up (`headset_mic`: the request's mode is not off; for Auto, where the
+/// microphone goes once an app records): Ok(None) when none is asked for;
+/// Err the status message when it cannot be (no output device, or one that
+/// feeds the capture: the stream then plays without the microphone)
 pub fn le_mic_target(
     headset_mic: bool,
     mic_output: Option<&str>,
@@ -435,8 +434,9 @@ pub fn le_mic_target(
 
 /// The stream request of an [`LeRequest`]: an explicit preset is the only
 /// one tried. GMAP low latency: the request's flag or (from a profile) the
-/// setting, not with an explicit preset. The headset microphone asks for
-/// the conversational configuration.
+/// setting, not with an explicit preset. The headset microphone on On asks
+/// for the conversational configuration; Auto starts without it and adds it
+/// while an app records ([`LeAutoMic`]).
 /// Developer > Debug for LE Audio streams (service.rs apply_dev_overrides)
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct LeDebug {
@@ -472,11 +472,46 @@ pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
         // An explicit preset is the sinks' one, microphone or not
         request.sinks_follow_microphone = false;
     }
-    request.conversational = le.headset_mic.is_on();
+    request.conversational = le.headset_mic == bt_host::HeadsetMic::On;
     request.source_rate = le.mic_rate;
     // The profile's choice (or --le-low-latency); an explicit preset wins
     let low_latency = le.low_latency && le.preset.is_none();
     (request, low_latency)
+}
+
+/// How long nobody must record (after [`crate::voice::AutoWatch`]'s own
+/// hold-off) before an LE stream on Auto drops its microphone. Setting the
+/// stream up again is a gap in the sound, so an app that opens the
+/// microphone again soon does not cost two (issue #86).
+const LE_AUTO_IDLE: Duration = Duration::from_secs(3);
+
+/// Auto for an LE stream: the stream starts without the microphone and is
+/// set up again with it while an app records from the microphone's output,
+/// as the voice link of a classic stream opens (issue #86: Auto as On kept
+/// the microphone open and the sinks at its preset all the time)
+#[derive(Debug, Default)]
+struct LeAutoMic {
+    /// Since when nobody records while the stream has the microphone
+    idle_since: Option<Instant>,
+}
+
+impl LeAutoMic {
+    /// Some(true): add the microphone now (`live`: the stream has it;
+    /// `recording`: an app records); Some(false): remove it, nobody has
+    /// recorded for [`LE_AUTO_IDLE`]
+    fn switch(&mut self, live: bool, recording: bool, now: Instant) -> Option<bool> {
+        if recording || !live {
+            self.idle_since = None;
+            return (recording && !live).then_some(true);
+        }
+        let since = *self.idle_since.get_or_insert(now);
+        if now.duration_since(since) >= LE_AUTO_IDLE {
+            self.idle_since = None;
+            Some(false)
+        } else {
+            None
+        }
+    }
 }
 
 /// Why a session refuses an LE request before BTstack is touched
@@ -565,6 +600,18 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
     let mut mic_note = mic_note;
     let (mut request, low_latency) = stream_request(&le);
+    // Auto: the microphone only while an app records from its output (the
+    // classic stream's watcher), the stream set up again on the same links
+    let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);
+    let mut auto_mic = LeAutoMic::default();
+    let waker = {
+        let inner = Arc::downgrade(inner);
+        crate::voice::Waker::new(move || {
+            if let Some(i) = inner.upgrade() {
+                i.wake_tick();
+            }
+        })
+    };
     let le_debug = debug();
     apply_debug(&mut request, &le_debug);
     if le_debug != LeDebug::default() {
@@ -581,6 +628,26 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // (issue #86: the microphone kept LE Audio from connecting at all), and
     // so do the reconnects after it.
     let mic_refused = std::cell::Cell::new(false);
+    // The stream has (or asks for) the microphone now: On always, Auto while
+    // an app records
+    let mic_live = std::cell::Cell::new(request.conversational);
+    // Every CIS stalled on a MediaTek controller: the reconnects of this
+    // session put the BAP low-latency presets first (issue #86: an MT7925
+    // took 48_6_2's 100 ms as a 30 ms interval with three SDUs per burst,
+    // and most of those streams stalled). An explicit preset stays as is.
+    let _ = host.le_take_mediatek_stall();
+    let mediatek_stalled = std::cell::Cell::new(false);
+    let after_stall = |asked: &mut LeStreamRequest| {
+        if le.preset.is_some() {
+            return;
+        }
+        if host.le_take_mediatek_stall() && !mediatek_stalled.replace(true) {
+            tracing::info!("LE Audio: stalled on a MediaTek adapter: low latency first");
+        }
+        if mediatek_stalled.get() {
+            asked.preset_order = le_audio::presets::low_latency_first(&asked.preset_order);
+        }
+    };
     // `skip`: members of the set on their way off, left out (they join later)
     let connect_and_stream = |how: SetUp, skip: &[[u8; 6]]| -> Result<LeStreamStarted, Msg> {
         // (a rejoin keeps the status "earbud back" its caller shows)
@@ -597,7 +664,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         tracing::debug!("le stream: connected {ids:?} in {} ms, starting the stream", t.elapsed().as_millis());
         let t = Instant::now();
         let mut asked = request.clone();
-        asked.conversational &= !mic_refused.get();
+        asked.conversational = mic_live.get() && !mic_refused.get();
+        after_stall(&mut asked);
         let mut r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
         if let Err(e) = &r
             && asked.conversational
@@ -642,12 +710,16 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let stream_to = |ids: Vec<LeDeviceId>| -> Result<LeStreamStarted, Msg> {
         host.le_set_member_wait(Some(Duration::ZERO));
         let mut asked = request.clone();
-        asked.conversational &= !mic_refused.get();
+        asked.conversational = mic_live.get() && !mic_refused.get();
+        after_stall(&mut asked);
         host.le_start_stream(ids, asked, &le_silence_set).map_err(|e| {
             host.le_stop_stream();
             Msg::with("error.le_audio_stream", &[&e])
         })
     };
+    // Where the microphone of a stream set up goes: none while the stream
+    // has none
+    let mic_now = || mic_target.as_ref().filter(|_| mic_live.get() && !mic_refused.get());
     let mut started = match connect_and_stream(SetUp::First, &[]) {
         Ok(s) => s,
         Err(m) => {
@@ -692,7 +764,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     };
     // The headset microphone (a conversational stream)
     let mut mic_streams = 1;
-    let mut mic = open_mic(inner, &mut started, mic_target.as_ref(), mic_streams, &mut mic_note);
+    let mut mic = open_mic(inner, &mut started, mic_now(), mic_streams, &mut mic_note);
 
     let report =
         |started: &LeStreamStarted, audio: Option<&LeAudioPath>, note: Option<&Msg>, source: &SourceRequest| {
@@ -970,18 +1042,42 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         if stopped() {
             break;
         }
-        if !lost && !member_back && !rebuild {
+        // Auto: an app started or stopped recording from the microphone's
+        // output (not while anything else sets the stream up)
+        let mut switch_mic = None;
+        if mic_refused.get() {
+            auto_watch = None;
+        } else if !lost
+            && !member_back
+            && !rebuild
+            && joining.is_none()
+            && let Some(w) = auto_watch.as_mut()
+        {
+            let now = Instant::now();
+            let recording = w.poll(le.mic_output.as_deref(), now, Some(&waker));
+            switch_mic = auto_mic.switch(mic_live.get(), recording, now);
+        }
+        if !lost && !member_back && !rebuild && switch_mic.is_none() {
             continue;
         }
 
-        // Set up again with a member back, or as it was (a CIS that got no
-        // audio through from the start)
-        if member_back || (rebuild && !lost) {
+        // Set up again with a member back, as it was (a CIS that got no audio
+        // through from the start), or with the microphone added or removed
+        // (Auto, on the same links)
+        if member_back || switch_mic.is_some() || (rebuild && !lost) {
             rebuild = false;
-            inner.notify(
-                StreamState::Connecting,
-                Msg::new(if member_back { "status.le_set_member_back" } else { "status.connecting_device" }),
-            );
+            if let Some(on) = switch_mic {
+                tracing::info!(
+                    "LE Audio: auto: setting the stream up again {} the microphone",
+                    if on { "with" } else { "without" }
+                );
+                mic_live.set(on);
+            } else {
+                inner.notify(
+                    StreamState::Connecting,
+                    Msg::new(if member_back { "status.le_set_member_back" } else { "status.connecting_device" }),
+                );
+            }
             if let Some(a) = audio.take() {
                 a.stop();
             }
@@ -991,7 +1087,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 started.status.devices.iter().copied().filter(|d| !gone.contains(d)).collect();
             host.le_stop_stream();
             stop_mic(inner, &mut mic);
-            rebuilt = !member_back;
+            // A stall right after a microphone switch may set it up again once
+            rebuilt = !member_back && switch_mic.is_none();
             let again = match (member_back, lost) {
                 (true, false) => connect_and_stream(SetUp::Rejoin, &[]),
                 // Nothing plays meanwhile
@@ -1006,6 +1103,14 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 Err(_) if stopped() => break,
                 Err(m) => {
                     tracing::warn!("LE Audio: setting the stream up again failed: {}", m.english());
+                    // Auto's microphone refused: the stream goes on without
+                    // it, and Auto stops asking for this session (no loop of
+                    // set-ups)
+                    if switch_mic == Some(true) {
+                        tracing::warn!("LE Audio: auto: the stream with the microphone failed, going on without it");
+                        mic_refused.set(true);
+                        mic_note = Some(Msg::new("status.headset_mic_failed"));
+                    }
                     // Back to the one that played; the member that failed is
                     // let go (it comes back advertising). Where the one that
                     // played went (the earbuds were swapped), the member back
@@ -1045,7 +1150,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                     stream_at = Instant::now();
                     rejoin.restored(Instant::now(), host.le_set_members_missing() == 0);
                     mic_streams += 1;
-                    mic = open_mic(inner, &mut started, mic_target.as_ref(), mic_streams, &mut mic_note);
+                    mic = open_mic(inner, &mut started, mic_now(), mic_streams, &mut mic_note);
                     audio = match LeAudioPath::start(
                         &source,
                         &started,
@@ -1205,7 +1310,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         (rebuild, rebuilt) = (false, false);
         tracing::info!("LE Audio stream restored: {}", started.status.summary);
         mic_streams += 1;
-        mic = open_mic(inner, &mut started, mic_target.as_ref(), mic_streams, &mut mic_note);
+        mic = open_mic(inner, &mut started, mic_now(), mic_streams, &mut mic_note);
         audio = match LeAudioPath::start(
             &source,
             &started,
@@ -2191,13 +2296,40 @@ mod tests {
         // The headset microphone: the conversational configuration
         let (r, _) = stream_request(&LeRequest { headset_mic: bt_host::HeadsetMic::On, ..LeRequest::default() });
         assert!(r.conversational);
-        // Auto: the same
+        // Auto: the media configuration first, the microphone added while an
+        // app records (issue #86)
         let (r, _) = stream_request(&LeRequest { headset_mic: bt_host::HeadsetMic::Auto, ..LeRequest::default() });
-        assert!(r.conversational);
+        assert!(!r.conversational);
+        assert!(r.sinks_follow_microphone);
         assert_eq!(r.source_rate, None);
         // The microphone's rate chosen
         let le = LeRequest { headset_mic: bt_host::HeadsetMic::On, mic_rate: Some(16000), ..LeRequest::default() };
         assert_eq!(stream_request(&le).0.source_rate, Some(16000));
+    }
+
+    #[test]
+    fn auto_adds_the_microphone_at_once_and_removes_it_after_a_pause() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut a = LeAutoMic::default();
+        // Nobody records, no microphone: nothing to do
+        assert_eq!(a.switch(false, false, at(0)), None);
+        // An app records: added at once
+        assert_eq!(a.switch(false, true, at(100)), Some(true));
+        assert_eq!(a.switch(true, true, at(200)), None);
+        // It stops: removed only after LE_AUTO_IDLE
+        assert_eq!(a.switch(true, false, at(1000)), None);
+        assert_eq!(a.switch(true, false, at(2000)), None);
+        // It records again meanwhile: the pause starts over
+        assert_eq!(a.switch(true, true, at(2500)), None);
+        let quiet = 3000;
+        assert_eq!(a.switch(true, false, at(quiet)), None);
+        let idle = LE_AUTO_IDLE.as_millis() as u64;
+        assert_eq!(a.switch(true, false, at(quiet + idle - 1)), None);
+        assert_eq!(a.switch(true, false, at(quiet + idle)), Some(false));
+        // Removed: nothing more until an app records again
+        assert_eq!(a.switch(false, false, at(quiet + idle + 5000)), None);
+        assert_eq!(a.switch(false, true, at(quiet + idle + 6000)), Some(true));
     }
 
     #[test]

@@ -182,7 +182,7 @@ Supprimer un appareil efface aussi ses réglages et son association. Il faudra a
 #### Pendant que le micro est ouvert {#microphone-open}
 
 - Un appareil classique joue par sa connexion d'appel : en mono, en qualité d'appel (CVSD, mSBC ou LC3). Quand le micro se ferme, l'appareil revient à son codec sans se reconnecter.
-- Un appareil LE Audio continue de jouer en LC3. La lecture passe alors à la fréquence d'échantillonnage du micro, 32 kHz en général.
+- Un appareil LE Audio continue de jouer en LC3. La lecture passe alors à la fréquence d'échantillonnage du micro, 32 kHz en général. Le son se coupe un instant quand le micro s'ouvre ou se ferme.
 - Certains casques peuvent refuser le micro, ou afficher un appel en cours alors qu'il n'y en a pas.
 
 Dans la barre latérale, sur l'Accueil et dans le volet, une ligne **Micro :** sous le codec indique le codec et la fréquence du micro (*Micro : mSBC 16 kHz*). Un point rouge signale un micro ouvert.

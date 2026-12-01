@@ -225,6 +225,11 @@ pub(crate) fn depth_for_controller(mediatek: bool) {
     }
 }
 
+/// Whether the open controller is MediaTek's
+pub(crate) fn is_mediatek() -> bool {
+    MEDIATEK.load(Ordering::Relaxed)
+}
+
 fn depth_limit() -> u8 {
     depth_limit_for(MEDIATEK.load(Ordering::Relaxed), DEBUG_DEPTH.load(Ordering::Relaxed))
 }

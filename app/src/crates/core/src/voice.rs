@@ -19,7 +19,9 @@
 //! [`HeadsetMic::Auto`] opens the voice link only while an application
 //! records from the microphone output's capture side (the cable's "CABLE
 //! Output"; [`session_host::activity::mic_capture_active`], polled once a second) and
-//! goes back to A2DP once nobody has recorded for [`AUTO_IDLE`].
+//! goes back to A2DP once nobody has recorded for [`AUTO_IDLE`]. The LE
+//! Audio session ([`crate::le_stream`]) uses the same [`AutoWatch`] to add
+//! and remove its microphone.
 //!
 //! Where the microphone goes is decided here for both kinds of device:
 //! [`resolve_mic_output`] (a render endpoint by id or name, a WAV file, the
@@ -165,7 +167,7 @@ impl Drop for Watcher {
 /// every [`AUTO_POLL`] on the session tick. Recording seen once turns it
 /// on, not recording for [`AUTO_IDLE`] off again.
 #[derive(Debug, Default)]
-struct AutoWatch {
+pub(crate) struct AutoWatch {
     /// The microphone output, resolved at the first poll (a device
     /// enumeration, not on every poll); None inside: no output device
     target: Option<Option<MicTarget>>,
@@ -237,7 +239,7 @@ impl AutoWatch {
 
     /// Polls when due (or reads the watcher); returns whether someone
     /// records now
-    fn poll(&mut self, mic_output: Option<&str>, now: Instant, wake: Option<&Waker>) -> bool {
+    pub(crate) fn poll(&mut self, mic_output: Option<&str>, now: Instant, wake: Option<&Waker>) -> bool {
         let target = self.target.get_or_insert_with(|| resolve_mic_output(mic_output)).clone();
         let before = self.recording;
         let after = match &target {

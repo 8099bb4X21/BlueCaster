@@ -53,6 +53,7 @@ The emulator's checks parse the log lines, so do not reword them.
 | `app/src/ui/src/`, `app/src/crates/ui-model/src/` | The LE parts of the window: see [below](#ui) |
 | `tools/a2dp_decode/le_audio_decode.cpp` | `bluecaster_decode --le-audio` |
 | `tools/emu/emu_le_audio_sink.py`, `tools/emu/le_audio/` | Bumble LE Audio sink(s). `le_audio/<profile>.py` = the sink side of each profile; `le_audio/mic.py` + `mic_frames.py` = the headset microphone (`--mic`) |
+| `tools/emu/lea_probe.py` | Research probe on a real WinUSB adapter (not the emulator): poses as a real headset (its PACS records, Qualcomm vendor PACs included) and logs what a source configures (ASE Control Point writes decoded, CIS parameters, SDU sizes; the first SDUs of each CIS saved). For vendor codecs over LE (aptX Lite / Adaptive) |
 | `tools/emu/le_audio_tests/` | `run_test.py --le-audio` cases and checks, one file per profile (`core.py`, `privacy.py`, `csip.py`, `vcp.py`, `mcp.py`, `ccp.py`, `tmap_gmap.py`, `bas.py`, `mic.py`, `gatt_cache.py`) |
 
 ### The `le-audio` crate
@@ -865,7 +866,17 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   `--le-low-latency` in the CLI). With it and a group of UGTs with the Sink
   feature, `adjust_stream_request` puts `48_3_gr, 48_4_gr, 48_1_gr, 48_2_gr,
   32_1_gr, 32_2_gr` first, with the Game context (Media when Game is not
-  available).
+  available). When a device has no GMAP role (or is not a UGT with the Sink
+  feature), the BAP low-latency presets go first instead (`48_6_1, 48_4_1,
+  48_2_1, 32_2_1, 24_2_1, 16_2_1`, at most 20 ms on the radio), with the
+  Media context.
+- **After a stall on a MediaTek adapter**: when no SDU completes on any CIS
+  for 2 s on a MediaTek controller, the reconnects of that session put the
+  same BAP low-latency presets first, whatever the setting ("LE Audio:
+  stalled on a MediaTek adapter: low latency first"). On an MT7925 with
+  EarFun earbuds, 48_6_2 (100 ms) became a 30 ms ISO interval with three
+  SDUs per burst; most of those streams stalled (issue #86). A 10 ms
+  interval with one SDU per burst played.
 
 ### BAS (Battery Service client, `bas.rs`)
 

@@ -215,6 +215,7 @@ fn classic_appearance_only(results: &[LeScanResult], classic: &[String]) -> Vec<
 fn hearing_aid_entries(results: &[LeScanResult], saved_le: &[SavedDevice]) -> Vec<ScannedDevice> {
     struct Seen {
         entry: ScannedDevice,
+        advert: bt_host::HearingAidAdvert,
         pair: Option<[u8; 4]>,
         right: bool,
         saved: bool,
@@ -231,14 +232,23 @@ fn hearing_aid_entries(results: &[LeScanResult], saved_le: &[SavedDevice]) -> Ve
                 bt_host::parse_addr(&d.address).and_then(crate::asha::remembered).is_some_and(|(_, seen)| seen == aid)
             })
             .map_or(address, |d| d.address.clone());
-        if let Some(seen) = out.iter_mut().find(|s| s.entry.address == address) {
+        let saved = saved_le.iter().any(|d| d.address.eq_ignore_ascii_case(&address));
+        // One entry per hearing aid: it may change its private address
+        // during the scan. The saved address, else the newest.
+        if let Some(seen) = out.iter_mut().find(|s| s.entry.address == address || s.advert == aid) {
             if !r.name.is_empty() {
                 seen.entry.name = r.name.clone();
+            }
+            if !seen.saved {
+                seen.entry.address = address;
+                seen.entry.rssi = r.rssi;
+                seen.saved = saved;
             }
             continue;
         }
         out.push(Seen {
-            saved: saved_le.iter().any(|d| d.address.eq_ignore_ascii_case(&address)),
+            advert: aid,
+            saved,
             entry: ScannedDevice {
                 address,
                 name: r.name.clone(),
@@ -1762,6 +1772,8 @@ fn apply_dev_overrides(settings: &Settings) {
         tracing::warn!("Developer > Debug: command not sent: {e}");
         None
     });
+    // A typed command takes the ISO setup command's place
+    let command = command.or_else(|| debug.mtk_iso_setup.then(|| bt_host::debug_command::ISO_SETUP.to_vec()));
     bt_host::debug_command::set(command);
     bt_host::debug_command::set_iso_queue(debug.mtk_iso_queue);
     bt_host::debug_command::set_before_reset(debug.mtk_command_before_reset);
@@ -1797,6 +1809,7 @@ impl Service {
             opts.afh
         );
         crate::migrate::prepare(&opts.config_dir);
+        crate::asha::load_known(&crate::paths::pairing_dir(&opts.config_dir).join(crate::asha::KNOWN_FILE));
         let settings = Settings::load(&opts.config_dir);
         if settings.debug_mode {
             tracing::debug!("service: developer overrides {:?}", settings.dev_overrides);
@@ -3425,6 +3438,25 @@ mod tests {
         assert_eq!(hearing_aid_entries(&now, &saved)[0].address, "7E:5A:23:4A:8E:3E");
         // Not saved: listed as it advertises
         assert_eq!(hearing_aid_entries(&now, &[])[0].address, "67:78:77:2E:D5:6A");
+    }
+
+    #[test]
+    fn a_hearing_aid_with_a_new_address_during_a_scan_is_listed_once() {
+        let advert = bt_host::HearingAidAdvert { right: true, binaural: false, set: [0x11, 0x22, 0x33, 0x44] };
+        let at = |addr: &str| LeScanResult {
+            le_audio: false,
+            connectable: true,
+            hearing_aid: Some(advert),
+            ..le(addr, "Aid", None)
+        };
+        let results = [at("50:00:00:00:00:01"), at("50:00:00:00:00:02")];
+        // The newest address
+        let list = hearing_aid_entries(&results, &[]);
+        assert_eq!(list.iter().map(|d| d.address.as_str()).collect::<Vec<_>>(), ["50:00:00:00:00:02"]);
+        // The saved one, whichever came first
+        let saved = [SavedDevice { address: "50:00:00:00:00:01".into(), name: "Aid".into(), le_audio: true }];
+        let list = hearing_aid_entries(&results, &saved);
+        assert_eq!(list.iter().map(|d| d.address.as_str()).collect::<Vec<_>>(), ["50:00:00:00:00:01"]);
     }
 
     #[test]
