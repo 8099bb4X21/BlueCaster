@@ -917,6 +917,11 @@ fn assist(
                 }
                 std::thread::sleep(Duration::from_secs(2));
             }
+            if superseded(i.run) {
+                // A new broadcast's assistant has this receiver now, and a
+                // device keeps its id: its link is not this one's to close
+                return;
+            }
         }
     }
     set_bis(i, Vec::new());

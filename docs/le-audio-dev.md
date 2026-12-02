@@ -1135,6 +1135,10 @@ choice back). Name, code and layout still need a new broadcast.
   then the receiver searched anew: about 10 s of silence).
 - The assistant's receivers that lose their BIS are told again
   (`auracast_assist::Resync`).
+- A change asked for while the BIGs are set up again after slow sending
+  waits until they send.
+- A change refused before anything was replaced (the SDUs do not fit the
+  adapter's ISO packets) leaves the broadcast as it was; the log says why.
 - A BIG that does not come back ends the broadcast (error.auracast).
 
 ### Receivers
@@ -1163,7 +1167,8 @@ address, name, the channels each plays) make BlueCaster an Auracast assistant
 6. At the stop, it takes the source off again (Modify, Remove: about 2 s at
    the slow interval). A receiver whose link is down is connected again
    after the stop for up to 60 s (the stop does not wait), and the source
-   is taken off it then; otherwise it kept waiting for the broadcast.
+   is taken off it then; otherwise it kept waiting for the broadcast. A new
+   broadcast started meanwhile ends that: its assistant has the receiver.
 
 "Disconnect once playing" (`leave_receivers`) closes the link instead of
 slowing it: the receiver plays on, but is not told when the broadcast ends.
