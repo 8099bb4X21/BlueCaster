@@ -253,6 +253,14 @@ fn saved_devices_go_by_name_not_by_when_they_were_added() {
 }
 
 #[test]
+fn a_saved_device_without_a_name_goes_after_the_named_ones() {
+    let list = vec![saved("00:00:00:00:00:01", "", false), saved("00:00:00:00:00:02", "Avantree", false)];
+    let order: Vec<String> =
+        managed_saved(&list, false, false, false, true).iter().map(|d| d.address[15..].to_owned()).collect();
+    assert_eq!(order, ["02", "01"]);
+}
+
+#[test]
 fn saved_devices_keep_the_order_they_were_added_in_when_asked() {
     let list = vec![
         saved("00:00:00:00:00:01", "zebra", false),
