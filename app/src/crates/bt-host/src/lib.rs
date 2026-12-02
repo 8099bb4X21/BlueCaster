@@ -2045,6 +2045,24 @@ impl BtHost {
         done == Some(true)
     }
 
+    /// AVDTP Suspend, then AVDTP Start once the Suspend is answered
+    /// ([`CLOSING_SUSPEND`], as [`BtHost::disconnect`] waits for it): a Start
+    /// sent while the Suspend is pending never goes out, BTstack's initiator
+    /// has one command in flight. The headphones start their buffer from
+    /// scratch. False if either step failed.
+    pub fn restart_stream(&self) -> bool {
+        if !self.shared.lock().streaming {
+            tracing::debug!("restart stream: not streaming");
+            return false;
+        }
+        self.stop_stream();
+        if self.shared.wait(PROFILE_CLOSE_WAIT, false, |s| s.profiles_closing & CLOSING_SUSPEND == 0) != Wait::Done {
+            tracing::warn!("restart stream: the suspend was not answered");
+            return false;
+        }
+        self.start_stream()
+    }
+
     /// AVDTP Suspend
     pub fn stop_stream(&self) {
         if !self.shared.lock().streaming {

@@ -2729,7 +2729,7 @@ impl HostApp {
     }
 
     /// Adds the media packets the controller dropped since the last call to
-    /// stats.controller_flushes
+    /// stats.controller_flushes (core's loss resync reads it)
     fn count_flushes(&mut self, stack: &Stack) {
         let flushes = stack.flush_occurred_count();
         // The count starts again with a new stack (enable_media_flush)

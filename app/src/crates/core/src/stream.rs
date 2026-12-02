@@ -1126,6 +1126,22 @@ const LL_QUEUE_MAX_WAIT_MS: u32 = 100;
 /// controller's flush keeps it from doing
 const FLUSH_QUEUE_MAX_WAIT_MS: u32 = 100;
 
+/// Suspends the A2DP stream and starts it again (crate::loss_resync after
+/// heavy loss): the headphones start their buffer from scratch, without the
+/// delay they added. The pipeline goes on; its
+/// packets are dropped uncounted while the stream is suspended. A stream
+/// that does not start again drops the link, so the session connects again.
+fn resync_stream(host: &BtHost, why: &str) {
+    tracing::info!("stream: {why}; restarting the stream so the headphones drop the delay they added");
+    let t = Instant::now();
+    if host.restart_stream() {
+        tracing::info!("stream: restarted in {} ms", t.elapsed().as_millis());
+    } else {
+        tracing::warn!("stream: did not start again after the restart, dropping the link to connect again");
+        host.drop_acl_link(Duration::from_secs(2));
+    }
+}
+
 /// Sets how long a packet may wait in the send queue for an encoder set up
 /// with `peer`: developer mode's limit, else LL_QUEUE_MAX_WAIT_MS with LHDC
 /// V5 low latency, else FLUSH_QUEUE_MAX_WAIT_MS with media flush on, else the
@@ -2407,6 +2423,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut discontinuities = DiscontinuityLog::default();
     set_queue_max_wait(&host, &encoder_config.peer);
     let mut health = StreamHealth::start(host.stats().clone(), format.sample_rate, active.health());
+    let mut resync = crate::loss_resync::LossResync::from_env();
+    if resync.pct() > 0 {
+        tracing::info!("stream: restarts after losing {}% of the audio over 10 s, once the link is clean", resync.pct());
+    } else {
+        tracing::info!("stream: restart after heavy loss off (BLUECASTER_RESYNC_LOSS_PCT=0)");
+    }
     // Headset mode (developer mode): the voice link instead of A2DP
     let mut headset = crate::voice::HeadsetMode::new(req.headset_mic, req.mic_output.clone(), req.voice_codec)
         .with_waker({
@@ -2671,6 +2693,15 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 inner.notify(StreamState::Error, m);
                 lost_for_good = true;
                 break;
+            }
+            if !headset.active() {
+                let stats = host.stats();
+                let drops = stats.queue_drops.load(std::sync::atomic::Ordering::Relaxed);
+                let lost = drops + stats.controller_flushes.load(std::sync::atomic::Ordering::Relaxed);
+                let made = drops + stats.packets_sent.load(std::sync::atomic::Ordering::Relaxed);
+                if let Some(share) = resync.tick(Instant::now(), lost, made) {
+                    resync_stream(&host, &format!("the link is clean again after losing {share}% of the audio"));
+                }
             }
         } else if headset.link_lost(inner) {
             // A2DP's capture again, for the pipeline the reconnect starts
