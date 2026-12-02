@@ -6022,12 +6022,7 @@ mod tests {
         assert_eq!(names(false), ["Buds", "XM4"]);
         // By their devices' names when the devices go by name
         let list = [p("b", "AA:03", false), p("a", "AA:02", false), p("c", "AA:01", false)];
-        let named = |addr: &str, name: &str| Device {
-            address: addr.into(),
-            name: name.into(),
-            saved: true,
-            ..Device::default()
-        };
+        let named = |addr: &str, name: &str| Device { address: addr.into(), ..saved(name, false) };
         let devices = [named("AA:03", "zebra"), named("AA:02", "Buds"), named("AA:01", "avantree")];
         let mut shown = tray_profiles(&list, false);
         tray_by_name(&mut shown, &devices);
