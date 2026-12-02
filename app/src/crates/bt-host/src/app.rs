@@ -2403,6 +2403,16 @@ impl HostApp {
                 self.stats.queue_depth.store(0, Ordering::Relaxed);
                 self.stats.set_sink_delay(None);
                 self.shared.update(|s| {
+                    // Released before the capability discovery finished (the
+                    // device ended the link right after accepting the
+                    // channel, #671): the connect fails now instead of at its
+                    // timeout. BtHost::connect learns from the link's
+                    // disconnection reason whether the device ended it.
+                    if s.connect_done.is_none() && !s.connected {
+                        tracing::debug!("signaling released before the capability discovery finished");
+                        s.last_connect_failure.get_or_insert(ConnectFailure::LinkLost);
+                        s.connect_done = Some(false);
+                    }
                     s.connected = false;
                     s.streaming = false;
                     s.disconnect_occurred = true;
