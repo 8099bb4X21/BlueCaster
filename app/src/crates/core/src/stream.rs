@@ -1127,8 +1127,8 @@ const LL_QUEUE_MAX_WAIT_MS: u32 = 100;
 const FLUSH_QUEUE_MAX_WAIT_MS: u32 = 100;
 
 /// Suspends the A2DP stream and starts it again (crate::loss_resync after
-/// heavy loss): the headphones start their buffer from scratch, without the
-/// delay they added. The pipeline goes on; its
+/// heavy loss, or stream.resync by hand): the headphones start their buffer
+/// from scratch, without the delay they added. The pipeline goes on; its
 /// packets are dropped uncounted while the stream is suspended. A stream
 /// that does not start again drops the link, so the session connects again.
 fn resync_stream(host: &BtHost, why: &str) {
@@ -2699,7 +2699,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 let drops = stats.queue_drops.load(std::sync::atomic::Ordering::Relaxed);
                 let lost = drops + stats.controller_flushes.load(std::sync::atomic::Ordering::Relaxed);
                 let made = drops + stats.packets_sent.load(std::sync::atomic::Ordering::Relaxed);
-                if let Some(share) = resync.tick(Instant::now(), lost, made) {
+                if inner.take_resync_request() {
+                    resync_stream(&host, "asked for by hand");
+                } else if let Some(share) = resync.tick(Instant::now(), lost, made) {
                     resync_stream(&host, &format!("the link is clean again after losing {share}% of the audio"));
                 }
             }
