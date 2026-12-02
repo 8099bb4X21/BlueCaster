@@ -768,6 +768,8 @@ pub(crate) struct Inner {
     /// Other bitpools for the session to take in place
     /// ([`Service::change_bitpools`])
     bitpool_change: Mutex<Option<stream::Bitpools>>,
+    /// The user asked to restart the A2DP stream ([`Service::request_resync`])
+    resync_request: AtomicBool,
     /// The running A2DP stream would be set up the same with "Show only
     /// options it supports" off / on ([`Service::change_unlisted`]); None
     /// while none is set up
@@ -828,6 +830,11 @@ impl Inner {
 
     pub fn take_bitpool_change(&self) -> Option<stream::Bitpools> {
         self.bitpool_change.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// A restart of the A2DP stream asked for since the last call
+    pub fn take_resync_request(&self) -> bool {
+        self.resync_request.swap(false, Ordering::AcqRel)
     }
 
     pub fn take_voice_change(&self) -> Option<VoiceChange> {
@@ -1779,8 +1786,6 @@ fn apply_dev_overrides(settings: &Settings) {
         tracing::warn!("Developer > Debug: command not sent: {e}");
         None
     });
-    // A typed command takes the ISO setup command's place
-    let command = command.or_else(|| debug.mtk_iso_setup.then(|| bt_host::debug_command::ISO_SETUP.to_vec()));
     bt_host::debug_command::set(command);
     bt_host::debug_command::set_iso_queue(debug.mtk_iso_queue);
     bt_host::debug_command::set_before_reset(debug.mtk_command_before_reset);
@@ -1862,6 +1867,7 @@ impl Service {
             broadcast_change: Mutex::new(None),
             source_kept: Mutex::new(None),
             bitpool_change: Mutex::new(None),
+            resync_request: AtomicBool::new(false),
             unlisted_keeps: Mutex::new(None),
         });
         // Without a window, also while only the tray runs
@@ -2278,6 +2284,22 @@ impl Service {
             _ => return false,
         }
         *self.inner.bitpool_change.lock().unwrap_or_else(|e| e.into_inner()) = Some(bitpools);
+        self.inner.tick.1.notify_all();
+        true
+    }
+
+    /// Restarts the A2DP stream that streams (AVDTP Suspend and Start, the
+    /// session's next tick): headphones that grew their playout buffer on
+    /// their own start it from scratch. False when no A2DP stream streams.
+    pub fn request_resync(&self) -> bool {
+        if !self.is_running() || self.state() != StreamState::Streaming {
+            return false;
+        }
+        match self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(req) if req.le.is_none() => {}
+            _ => return false,
+        }
+        self.inner.resync_request.store(true, Ordering::Release);
         self.inner.tick.1.notify_all();
         true
     }

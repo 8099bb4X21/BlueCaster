@@ -220,6 +220,8 @@ pub(crate) struct HostApp {
     playback_prev_frames: u64,
     playback_idle_ticks: u32,
     playback_hold_until: Instant,
+    /// The controller's flush count last added to stats.controller_flushes
+    flushes_seen: u32,
 
     // ---- AFH ----
     afh_sent_map: Option<[u8; 10]>,
@@ -363,6 +365,7 @@ impl HostApp {
             playback_prev_frames: 0,
             playback_idle_ticks: 0,
             playback_hold_until: Instant::now(),
+            flushes_seen: 0,
             afh_sent_map: None,
             afh_policy_version_seen: None,
             afh_ticks: 0,
@@ -711,6 +714,14 @@ impl HostApp {
         // L2CAP before any profile: it registers with HCI for Connection
         // Complete events
         stack.l2cap_init();
+        // Before any link opens: the flush timeout is written when one does
+        let flush_ms = crate::stats::media_flush_ms();
+        stack.enable_media_flush(flush_ms);
+        if flush_ms > 0 {
+            tracing::info!("A2DP media: the controller drops audio it could not deliver within {flush_ms} ms");
+        } else {
+            tracing::info!("A2DP media: controller flush off (BLUECASTER_MEDIA_FLUSH_MS=0)");
+        }
         stack.sdp_init();
         stack.add_hci_event_handler();
         stack.a2dp_source_init();
@@ -1902,11 +1913,10 @@ impl HostApp {
             tracing::info!("shared radio: observing LE advertisements during classic audio");
         }
         self.completed_by_handle.clear();
-        // Developer > Debug: MediaTek controllers only
+        // MediaTek controllers: the ISO setup command, or Developer > Debug's
+        // (set to go before reset, the MediaTek loader sent that already)
         self.debug_command_sent = None;
-        // (set to go before reset, the MediaTek loader sent it already)
-        self.debug_command = crate::debug_command::get()
-            .filter(|_| self.controller_company == Some(0x0046) && !crate::debug_command::before_reset());
+        self.debug_command = crate::debug_command::after_init(self.controller_company == Some(0x0046));
         crate::le::iso_send::depth_for_controller(self.controller_company == Some(0x0046));
         self.send_debug_command(stack);
         let le_audio_capable = stack.controller_iso() == Some(true);
@@ -2717,7 +2727,20 @@ impl HostApp {
         stack.avrcp_target_set_playback_status(self.avrcp_cid, status);
     }
 
+    /// Adds the media packets the controller dropped since the last call to
+    /// stats.controller_flushes (core's loss resync reads it)
+    fn count_flushes(&mut self, stack: &Stack) {
+        let flushes = stack.flush_occurred_count();
+        // The count starts again with a new stack (enable_media_flush)
+        let new = if flushes >= self.flushes_seen { flushes - self.flushes_seen } else { flushes };
+        self.flushes_seen = flushes;
+        if new > 0 {
+            self.stats.controller_flushes.fetch_add(u64::from(new), Ordering::Relaxed);
+        }
+    }
+
     fn playback_tick(&mut self, stack: &Stack) {
+        self.count_flushes(stack);
         // Loopback capture gets no audio while nothing plays: audio arriving
         // means playing, none for a while means paused
         let frames = self.stats.capture_frames.load(Ordering::Relaxed);
@@ -2779,7 +2802,11 @@ impl HostApp {
         let Some(packet) = self.debug_command.take() else { return };
         let opcode = u16::from_le_bytes([packet[0], packet[1]]);
         let status = stack.cmd_raw(&packet);
-        tracing::info!("debug command {packet:02X?} sent (MediaTek controller): 0x{status:02X}");
+        if packet == crate::debug_command::ISO_SETUP {
+            tracing::info!("MediaTek controller: ISO setup command (FD98 56 01) sent: 0x{status:02X}");
+        } else {
+            tracing::info!("debug command {packet:02X?} sent (MediaTek controller): 0x{status:02X}");
+        }
         if status == ERROR_CODE_SUCCESS {
             self.debug_command_sent = Some(opcode);
         }

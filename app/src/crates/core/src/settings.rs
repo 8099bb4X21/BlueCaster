@@ -128,6 +128,10 @@ pub struct Settings {
     /// or 5), 0: never (issue #86)
     #[serde(default = "default_battery_low")]
     pub battery_low_percent: u8,
+    /// The system-wide key that restarts the A2DP stream (stream.resync),
+    /// as "ctrl+alt+r"; empty: none (the default)
+    #[serde(default)]
+    pub resync_hotkey: String,
     /// The first-run setup was finished or skipped (issue #86): the window
     /// opens it by itself only before that, not each time no device is
     /// saved. A file written before this key is a folder in use already:
@@ -324,9 +328,6 @@ pub struct DevDebug {
     /// The command goes once the firmware loader is done, before HCI init,
     /// instead of after it
     pub mtk_command_before_reset: bool,
-    /// MediaTek's ISO setup command (bt_host::debug_command::ISO_SETUP)
-    /// when no command is typed in (#674)
-    pub mtk_iso_setup: bool,
     /// "40 02 12345678 9ABCDEF0": request type, request, register, value in
     /// hex, written once the firmware is loaded (bt_host::debug_command::
     /// parse_register); empty: none
@@ -429,6 +430,7 @@ impl Default for Settings {
             flyout_with_quick_settings: false,
             notify_connected: true,
             battery_low_percent: default_battery_low(),
+            resync_hotkey: String::new(),
             setup_done: false,
             check_updates_on_startup: true,
             last_update_check: String::new(),
