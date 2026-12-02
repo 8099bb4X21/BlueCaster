@@ -672,8 +672,8 @@ fn latency_override() -> Option<u16> {
 /// (sequential): receivers of BIS 2 and 3 in a BIG of 4 did not sync to a
 /// BIG set up again, those of BIS 1 and 4 did
 fn packing() -> u8 {
-    let interleaved = std::env::var("BLUECASTER_AURACAST_BIG_PACKING")
-        .is_ok_and(|v| v.trim().eq_ignore_ascii_case("interleaved"));
+    let interleaved =
+        std::env::var("BLUECASTER_AURACAST_BIG_PACKING").is_ok_and(|v| v.trim().eq_ignore_ascii_case("interleaved"));
     if interleaved {
         tracing::info!("Auracast: interleaved BIS packing (BLUECASTER_AURACAST_BIG_PACKING)");
     }
