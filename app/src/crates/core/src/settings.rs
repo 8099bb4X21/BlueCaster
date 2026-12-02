@@ -210,6 +210,9 @@ pub struct Settings {
     /// the Output and Input Source lists offer every output, the 16-channel
     /// cable and the other side's cable too (only with debug_mode on)
     pub all_audio_devices: bool,
+    /// Developer > "Crossfeed" (off by default, issue #699): in force only
+    /// with debug_mode on ([`Settings::crossfeed`])
+    pub crossfeed: ipc::Crossfeed,
     /// Developer > "Keyboard and mouse through BlueCaster" (experimental,
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
@@ -450,6 +453,7 @@ impl Default for Settings {
             mute_output: false,
             volume_mixer: false,
             all_audio_devices: false,
+            crossfeed: ipc::Crossfeed::Off,
             hid_host: false,
             debug_mode: false,
             shared_radio_enabled: false,
@@ -584,6 +588,11 @@ impl Settings {
         let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
         (self.debug_mode && self.shared_radio_enabled && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
             .then(|| (self.shared_radio_adapter.clone(), peers))
+    }
+
+    /// The crossfeed in force: off outside developer mode
+    pub fn crossfeed(&self) -> ipc::Crossfeed {
+        if self.debug_mode { self.crossfeed } else { ipc::Crossfeed::Off }
     }
 
     /// Whether a stream mutes the default output device

@@ -42,6 +42,7 @@ La pantalla **Desarrollador** sirve para probar dispositivos y resolver problema
 | Ajuste | Qué hace | Predeterminado |
 |:-------|:---------|:---------------|
 | **Usar el mezclador de volumen** | Activa la pantalla **Mezclador de volumen**, la lista de aplicaciones del panel desplegable y el silencio de la salida (consulte [Mezclador de volumen y silencio de la salida](#volume-mixer)). No se recomienda: VB-CABLE es una forma mejor de mantener el PC en silencio | Desactivado |
+| **Crossfeed** | Los auriculares suenan más como altavoces: por debajo de la frecuencia del ajuste, cada oído oye también un poco del otro canal. Los ajustes son los de bs2b: Predeterminado (700 Hz, 4,5 dB), Chu Moy (700 Hz, 6 dB) y Jan Meier (650 Hz, 9,5 dB). Solo para transmisiones estéreo. Los cambios se aplican al instante | Desactivado |
 | **Mostrar todos los dispositivos de audio en las listas de fuentes** | **Origen de salida** y **Origen de entrada**, en **Dispositivos de audio**, ofrecen todos los dispositivos, incluso los que no son adecuados (consulte [Todos los dispositivos de audio en las listas de fuentes](#every-audio-device)) | Desactivado |
 | **Ocultar el aviso de dispositivos de audio virtuales** | Quita el aviso de que falta un cable de VB-Audio (consulte [Cables virtuales](usage#virtual-cables)) | Desactivado |
 | **Incluir versiones alfa al buscar actualizaciones** | Ofrece también versiones alfa: compilaciones entre dos betas, por ejemplo con compatibilidad con chips nuevos, que salen más a menudo y se prueban menos | Activado en las versiones alfa |

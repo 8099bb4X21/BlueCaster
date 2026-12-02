@@ -1680,6 +1680,7 @@ fn start_pipeline(
                 move || zero() || crate::mute_output::key_silenced()
             })),
             media_eq: Some(crate::media_eq::handle()),
+            crossfeed: Some(crate::crossfeed::handle()),
         },
         sink,
         host.stats().clone(),
