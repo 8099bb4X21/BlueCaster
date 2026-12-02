@@ -395,8 +395,8 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
         .filter(|(k, _)| k.as_str() != card)
         .map(|(k, v)| (k.clone(), from_ipc_codec_values(v)))
         .collect();
-    // The codecs' keys, each once (the cards' order: FastStream and Opus 05
-    // too, which Auto and the fallback never take); the UI sends none for
+    // The codecs' keys, each once (the cards' order: FastStream, Opus 05 and
+    // SSC too, which Auto and the fallback never take); the UI sends none for
     // the default order; aptX Adaptive LL's card has its own place
     c.media_eq = MediaEq::from_ipc(&p.media_eq);
     c.codec_order = Vec::new();
@@ -1906,6 +1906,7 @@ fn codec_label(lang: &str, key: &str) -> String {
         "lhdcv5" => "codec.lhdc_v5",
         "opus" => "codec.opus",
         "opus05" => "codec.opus05",
+        "ssc" => "codec.ssc",
         _ => return key.to_string(),
     };
     bluecaster_core::messages::translate(lang, label, key)

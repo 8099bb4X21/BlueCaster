@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [개발자](#developer) 화면
 - 코덱 설정의 SBC **프레임 구성**([코덱 옵션](#developer-codec-options) 참조)
-- **Opus (PipeWire)** 코덱
+- **Opus (PipeWire)** 코덱과 **SSC (Samsung)** 코덱
 - **오디오 장치**의 **서비스** 태그에 있는 페어링 키([서비스와 페어링 키](#shared-pairing) 참조)
 - **어댑터**의 **칩 정보 읽기**([칩](#developer-chip) 참조)
 - LE Audio([LE Audio](usage#le-audio) 참조)
@@ -162,6 +162,25 @@ Opus 05는 PipeWire 고유의 A2DP Opus 벤더 코덱입니다(벤더 ID 0x00000
 
 PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Opus(`opus_g`)를 디코딩합니다. 두 코덱 모두 BlueCaster로는 아직 시험하지 않았습니다.
 
+### SSC (Samsung) {#ssc}
+
+- **SSC (Samsung)** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
+- 이 카드는 개발자 모드에서만 표시됩니다.
+- SSC는 어느 위치에 있든 직접 골랐을 때만 사용됩니다. 개발자 모드가 꺼져 있으면 골라도 사용되지 않습니다.
+- SSC는 아직 Galaxy Buds로 시험하지 않았습니다. 가상 싱크를 상대로 한 엔드투엔드 테스트는 통과했으며, 디코딩한 스트림이 테스트 톤과 일치합니다.
+
+| 샘플링 속도 | 비트 심도 | 비트레이트 | ABR 사용 시 |
+|:--|:--|:--|:--|
+| 44.1 kHz | 16비트 | 192 kbps | 128 kbps, 그다음 88 kbps로 낮춤 |
+| 48 kHz | 16비트 또는 24비트 | 192 kbps | 128 kbps, 그다음 88 kbps로 낮춤 |
+| 96 kHz | 24비트 | 584 kbps | 291 kbps, 그다음 152 kbps로 낮춤 |
+
+- **자동**에서는 SSC가 48 kHz로 동작합니다. 이어폰이 24비트 모드를 알리면 24비트를 사용합니다.
+- 44.1 kHz와 48 kHz에서는 이어폰이 192 kbps를 알리지 않으면 SSC가 128 kbps로 동작합니다.
+- **ABR**은 연결이 혼잡하면 비트레이트를 낮추고, 연결이 회복되면 다시 높입니다. Galaxy 휴대폰도 같은 방식으로 동작합니다.
+- 명령줄에서는 `-c ssc`를 사용합니다. 96 kHz로 보내려면 `--rate 96000`을 추가하세요.
+- BlueCaster는 Samsung과 제휴 관계가 없으며, BlueCaster의 SSC 지원은 Samsung의 인증을 받지 않았습니다.
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 LHDC V5 설정의 **Hi-Res 다시 요청**을 누르면 장치가 알린 내용과 이미 요청한 기록을 잊습니다. 그러면 다음 연결 때 다시 요청합니다([OPPO Hi-Res](usage#oppo-hi-res) 참조).
@@ -259,7 +278,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 | 코덱 | 검사 내용 | 출력 |
 |:-----|:----------|:-----|
-| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05 | 참조 디코더로 전체 디코딩, 프레임 파라미터와 구성 비교, 미디어 페이로드 헤더의 프레임 수 | 들어 볼 수 있는 `<prefix>.<n>.<codec>.wav` |
+| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | 참조 디코더로 전체 디코딩, 프레임 파라미터와 구성 비교, 미디어 페이로드 헤더의 프레임 수 | 들어 볼 수 있는 `<prefix>.<n>.<codec>.wav` |
 | LDAC | 프레임 헤더만(동기 워드, 샘플링 속도, 채널 모드, 프레임 길이), 프레임 수, 비트레이트. 오픈 소스 LDAC 디코더는 존재하지 않음 | 보고서만 |
 | LHDC V5 | 프레임 헤더만(미디어 페이로드 헤더의 프레임 수, 시퀀스 번호), 비트레이트. 오픈 소스 디코더는 존재하지 않음 | 보고서만 |
 | aptX Adaptive | 자체 RTP 헤더(샘플 수 타임스탬프, 지연 모드)와 코덱 패킷 헤더만. 오픈 소스 디코더는 존재하지 않음 | 보고서만 |
@@ -465,7 +484,7 @@ LE 키를 얻는 방법:
 | `--noise-control <mode>` | AirPods: 이어폰이 지원하면 이 소음 제어 모드(`off`, `anc`, `transparency`, `adaptive`)로 전환 |
 | `-l` | Windows와 페어링된 Bluetooth 장치 목록을 표시하고 종료 |
 | `-u <adapter>` | 여러 어댑터에 WinUSB가 있을 때 사용할 USB 어댑터: 인스턴스 ID, 장치 경로 또는 `VID:PID` (예: `0bda:8771`) |
-| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `faststream`, `auto` (기본값: `auto`) |
+| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (기본값: `auto`) |
 | `-q <mode>` | 음질: `hq` (높음, 기본값). LDAC와 LHDC V5는 `sq` (중간)와 `mq` (낮음)도, LHDC V5는 `mhq` (중상)도, aptX Adaptive는 `ll` (저지연)도 가능. 다른 코덱은 모든 단계를 `hq`로 처리 |
 | `-a` | ABR (LDAC, LHDC V5, aptX Adaptive. SBC / SBC XQ: 적응형 비트풀) |
 | `--fallback` | 헤드폰이 `-c` 코덱을 제공하지 않으면 오류로 중지하는 대신, 앱처럼 헤드폰이 제공하는 가장 좋은 코덱으로 대체 |

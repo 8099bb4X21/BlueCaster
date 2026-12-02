@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [開発者](#developer)画面
 - コーデックの設定の SBC の **フレーム設定**（[コーデックのオプション](#developer-codec-options)を参照）
-- コーデック **Opus (PipeWire)**
+- コーデック **Opus (PipeWire)** と **SSC (Samsung)**
 - **オーディオデバイス** の **サービス** タグのペアリングキー（[サービスとペアリングキー](#shared-pairing)を参照）
 - **アダプター** の **チップ情報を読む**（[チップ](#developer-chip)を参照）
 - LE Audio（[LE Audio](usage#le-audio)を参照）
@@ -162,6 +162,25 @@ Opus 05 は、PipeWire 独自の A2DP Opus ベンダーコーデックです（�
 
 A2DP シンクとしての PipeWire は、Opus 05 を 0.3.57 から、Android の Opus（`opus_g`）を 1.2.0 からデコードできます。どちらのコーデックも、BlueCaster ではまだ確認していません。
 
+### SSC (Samsung) {#ssc}
+
+- **SSC (Samsung)** のカードは、Galaxy Buds 向けの Samsung のコーデックです。SSC は Samsung Scalable Codec の略です。Samsung は 24 ビットのモードを Samsung Seamless Codec と呼んでいます。
+- このカードは開発者モードでだけ表示されます。
+- SSC は、どこに置いても、選んだときにだけ使います。開発者モードがオフのときは、選んでいても SSC は使いません。
+- SSC は、Galaxy Buds ではまだ確認していません。仮想シンクとのエンドツーエンドテストには合格していて、デコードした音声はテストトーンと一致します。
+
+| サンプルレート | ビット深度 | ビットレート | ABR がオンのとき |
+|:--|:--|:--|:--|
+| 44.1 kHz | 16 ビット | 192 kbps | 128 kbps、88 kbps の順に下がります |
+| 48 kHz | 16 / 24 ビット | 192 kbps | 128 kbps、88 kbps の順に下がります |
+| 96 kHz | 24 ビット | 584 kbps | 291 kbps、152 kbps の順に下がります |
+
+- **自動** では、SSC は 48 kHz で動きます。イヤホンが 24 ビットのモードを提示していれば、24 ビットを使います。
+- 44.1 kHz と 48 kHz では、イヤホンが 192 kbps を提示していない場合、SSC は 128 kbps で動きます。
+- **ABR** は、接続が混雑するとビットレートを下げ、接続が回復するとビットレートを元に戻します。Galaxy のスマートフォンも同じように動作します。
+- コマンドラインでは `-c ssc` を使います。96 kHz にするには `--rate 96000` を付けます。
+- BlueCaster は Samsung と提携していません。BlueCaster の SSC 対応は、Samsung の認証を受けていません。
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 LHDC V5 の設定にある **Hi-Res をもう一度要求** は、デバイスが提示した内容と、要求済みであることを忘れさせます。次の接続で、もう一度要求します（[OPPO Hi-Res](usage#oppo-hi-res)を参照）。
@@ -259,7 +278,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 | コーデック | 検証内容 | 出力 |
 |:-----------|:---------|:-----|
-| SBC・SBC XQ・FastStream・AAC・aptX・aptX HD・aptX LL・Opus・Opus 05 | リファレンスデコーダーで全体をデコード。フレームのパラメーターと設定が一致するか、メディアペイロードヘッダーのフレーム数 | 試聴用の `<prefix>.<n>.<codec>.wav` |
+| SBC・SBC XQ・FastStream・AAC・aptX・aptX HD・aptX LL・Opus・Opus 05・SSC | リファレンスデコーダーで全体をデコード。フレームのパラメーターと設定が一致するか、メディアペイロードヘッダーのフレーム数 | 試聴用の `<prefix>.<n>.<codec>.wav` |
 | LDAC | フレームヘッダーのみ（同期ワード、サンプルレート、チャンネルモード、フレーム長）、フレーム数、ビットレート。オープンソースの LDAC デコーダーはありません | レポートのみ |
 | LHDC V5 | フレームヘッダーのみ（メディアペイロードヘッダーのフレーム数、シーケンス番号）、ビットレート。オープンソースのデコーダーはありません | レポートのみ |
 | aptX Adaptive | 独自の RTP ヘッダー（サンプル数によるタイムスタンプ、遅延モード）とコーデックのパケットヘッダーのみ。オープンソースのデコーダーはありません | レポートのみ |
@@ -465,7 +484,7 @@ LE のキーの入手元:
 | `--noise-control <mode>` | AirPods: イヤホンが対応していれば、指定したノイズコントロールモード（`off`、`anc`、`transparency`、`adaptive`）に切り替えます |
 | `-l` | Windows でペアリングした Bluetooth デバイスを表示して終了 |
 | `-u <adapter>` | WinUSB のアダプターが複数あるときに使う USB アダプター: インスタンス ID、デバイスパス、または `VID:PID`（例: `0bda:8771`） |
-| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`faststream`、`auto`（既定: `auto`） |
+| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`ssc`、`faststream`、`auto`（既定: `auto`） |
 | `-q <mode>` | 品質: `hq`（高音質、既定）。LDAC と LHDC V5 は `sq`（中音質）と `mq`（低音質）も可、LHDC V5 は `mhq`（中高音質）も可。aptX Adaptive は `ll`（低遅延）も可。ほかのコーデックはどの段階も `hq` として扱う |
 | `-a` | ABR（LDAC、LHDC V5、aptX Adaptive。SBC / SBC XQ はビットプールの適応） |
 | `--fallback` | `-c` のコーデックをヘッドホンが提示していなければ、エラーで止まらずに、アプリと同じく提示されている最良のコーデックを使う |

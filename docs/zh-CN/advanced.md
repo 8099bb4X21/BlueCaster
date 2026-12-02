@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [开发者](#developer)页面
 - 编解码器设置中的 SBC **帧结构**（请参阅[编解码器选项](#developer-codec-options)）
-- **Opus (PipeWire)** 编解码器
+- **Opus (PipeWire)** 和 **SSC (Samsung)** 编解码器
 - **音频设备**上**服务**标记中的配对密钥（请参阅[服务与配对密钥](#shared-pairing)）
 - **适配器**上的**读取芯片信息**（请参阅[芯片](#developer-chip)）
 - LE Audio（请参阅 [LE Audio](usage#le-audio)）
@@ -162,6 +162,25 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 
 作为 A2DP 接收端，PipeWire 自 0.3.57 起可以解码 Opus 05，自 1.2.0 起可以解码 Android 的 Opus（`opus_g`）。这两种编解码器都尚未与 BlueCaster 一起测试过。
 
+### SSC (Samsung) {#ssc}
+
+- **SSC (Samsung)** 卡片是三星用于 Galaxy Buds 的编解码器。SSC 是 Samsung Scalable Codec 的缩写。三星把 24 位模式称为 Samsung Seamless Codec。
+- 该卡片仅在开发者模式下显示。
+- SSC 无论排在哪里，都只在被选择时使用。关闭开发者模式后，即使已选择 SSC 也不会使用。
+- SSC 尚未在 Galaxy Buds 上测试过。SSC 通过了针对虚拟接收端的端到端测试：解码出的音频与测试音一致。
+
+| 采样率 | 位深度 | 比特率 | 开启 ABR 时 |
+|:--|:--|:--|:--|
+| 44.1 kHz | 16 位 | 192 kbps | 先降到 128 kbps，再降到 88 kbps |
+| 48 kHz | 16 位或 24 位 | 192 kbps | 先降到 128 kbps，再降到 88 kbps |
+| 96 kHz | 24 位 | 584 kbps | 先降到 291 kbps，再降到 152 kbps |
+
+- 设为**自动**时，SSC 以 48 kHz 运行。如果耳塞列出了 24 位模式，SSC 就使用 24 位。
+- 在 44.1 kHz 和 48 kHz 下，如果耳塞没有列出 192 kbps，SSC 以 128 kbps 运行。
+- **ABR** 会在连接拥塞时降低比特率，并在连接恢复后重新提高比特率。Galaxy 手机也是这样做的。
+- 在命令行中，使用 `-c ssc`。需要 96 kHz 时，再加上 `--rate 96000`。
+- BlueCaster 与三星没有关联，BlueCaster 的 SSC 支持也未经三星认证。
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已请求的记录，下次连接时会再次请求（请参阅 [OPPO Hi-Res](usage#oppo-hi-res)）。
@@ -259,7 +278,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 | 编解码器 | 检查内容 | 输出 |
 |:------|:----------------|:-------|
-| SBC、SBC XQ、FastStream、AAC、aptX、aptX HD、aptX LL、Opus、Opus 05 | 使用参考解码器完整解码；帧参数与配置是否一致；媒体负载标头中的帧数 | 可供试听的 `<prefix>.<n>.<codec>.wav` |
+| SBC、SBC XQ、FastStream、AAC、aptX、aptX HD、aptX LL、Opus、Opus 05、SSC | 使用参考解码器完整解码；帧参数与配置是否一致；媒体负载标头中的帧数 | 可供试听的 `<prefix>.<n>.<codec>.wav` |
 | LDAC | 仅检查帧头（同步字、采样率、声道模式、帧长度）、帧数和比特率。不存在开源的 LDAC 解码器 | 仅报告 |
 | LHDC V5 | 仅检查帧头（媒体负载标头中的帧数、序列号）和比特率。不存在开源解码器 | 仅报告 |
 | aptX Adaptive | 仅检查其自身的 RTP 标头（采样计数时间戳、延迟模式）和编解码器数据包标头。不存在开源解码器 | 仅报告 |
@@ -465,7 +484,7 @@ LE 密钥的来源：
 | `--noise-control <mode>` | AirPods：耳机支持此噪声控制模式（`off`、`anc`、`transparency`、`adaptive`）后即切换到该模式 |
 | `-l` | 列出与 Windows 配对的蓝牙设备并退出 |
 | `-u <adapter>` | 有多个使用 WinUSB 的适配器时要使用的 USB 适配器：实例 ID、设备路径或 `VID:PID`（例如 `0bda:8771`） |
-| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`faststream`、`auto`（默认：`auto`） |
+| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`ssc`、`faststream`、`auto`（默认：`auto`） |
 | `-q <mode>` | 音质：`hq`（高，默认）；LDAC 和 LHDC V5 另有 `sq`（中）和 `mq`（低），LHDC V5 另有 `mhq`（中高）；aptX Adaptive 另有 `ll`（低延迟）。其他编解码器的任何级别都以 `hq` 运行 |
 | `-a` | ABR（LDAC、LHDC V5 和 aptX Adaptive；SBC / SBC XQ：自适应 bitpool） |
 | `--fallback` | 耳机不提供 `-c` 指定的编解码器时，像应用那样回退到耳机提供的最佳编解码器，而不是报错停止 |

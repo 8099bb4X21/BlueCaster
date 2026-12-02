@@ -30,6 +30,7 @@
   "codec.lhdc_v5": "LHDC V5",
   "codec.opus": "Opus",
   "codec.opus05": "Opus (PipeWire)",
+  "codec.ssc": "SSC (Samsung)",
   "codec.aptx_adaptive": "aptX Adaptive",
   "codec.aptx_adaptive_ll": "aptX Adaptive LL",
   "quality.high": "High",
