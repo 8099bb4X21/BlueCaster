@@ -743,6 +743,12 @@ impl BtHost {
         Err(status)
     }
 
+    /// The LE link of `device` is up (false also when the LE core does not
+    /// answer in time)
+    pub fn le_connected(&self, device: LeDeviceId) -> bool {
+        self.le_run(RUN_TIMEOUT, move |ctx| ctx.device(device).is_some_and(|d| d.connected())).unwrap_or(false)
+    }
+
     /// The connection interval of the LE link of `device` (1.25 ms units)
     pub fn le_link_interval(&self, device: LeDeviceId) -> Option<u16> {
         self.le_run(RUN_TIMEOUT, move |ctx| {

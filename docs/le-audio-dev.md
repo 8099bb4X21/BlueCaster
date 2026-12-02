@@ -1149,8 +1149,15 @@ address, name, the channels each plays) make BlueCaster an Auracast assistant
    An ASUS BT600 sent its BIGs at half the rate for minutes while assistant
    links stayed open at 30-50 ms. The link stays for step 6.
    `BLUECASTER_AURACAST_ASSIST_FAST=1` keeps the interval.
+   Some receivers close the slow link themselves (0x13), or it times out:
+   a link down at two checks a second apart is connected again (every
+   10 s until it is), so that a receiver can still be told after the BIG
+   is set up again. One that lost the source is sent Add Source again; one
+   that lost the BIS with or without the PA is told again as before.
 6. At the stop, it takes the source off again (Modify, Remove: about 2 s at
-   the slow interval).
+   the slow interval). A receiver whose link is down is connected again
+   after the stop for up to 60 s (the stop does not wait), and the source
+   is taken off it then; otherwise it kept waiting for the broadcast.
 
 "Disconnect once playing" (`leave_receivers`) closes the link instead of
 slowing it: the receiver plays on, but is not told when the broadcast ends.
