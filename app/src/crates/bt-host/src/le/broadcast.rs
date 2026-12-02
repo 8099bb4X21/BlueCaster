@@ -648,6 +648,7 @@ fn big_params(config: &BroadcastConfig, plan: &StreamPlan, groups: &[BroadcastGr
                 max_transport_latency_ms: many.then(latency_override).flatten().unwrap_or(p.max_transport_latency_ms),
                 rtn: many.then(rtn_override).flatten().unwrap_or(p.rtn),
                 phy: plan.phy,
+                packing: packing(),
                 framing: p.framing,
                 code: config.code,
             }
@@ -664,6 +665,19 @@ fn latency_override() -> Option<u16> {
         tracing::info!("Auracast: max transport latency {ms} ms (BLUECASTER_AURACAST_LATENCY_MS)");
         ms
     })
+}
+
+/// `BLUECASTER_AURACAST_BIG_PACKING=interleaved` (a test knob): the BIS
+/// subevents of a BIG take turns instead of one BIS after the other
+/// (sequential): receivers of BIS 2 and 3 in a BIG of 4 did not sync to a
+/// BIG set up again, those of BIS 1 and 4 did
+fn packing() -> u8 {
+    let interleaved = std::env::var("BLUECASTER_AURACAST_BIG_PACKING")
+        .is_ok_and(|v| v.trim().eq_ignore_ascii_case("interleaved"));
+    if interleaved {
+        tracing::info!("Auracast: interleaved BIS packing (BLUECASTER_AURACAST_BIG_PACKING)");
+    }
+    u8::from(interleaved)
 }
 
 /// `BLUECASTER_AURACAST_NO_RECREATE=1` (a test knob): BIGs that send slowly

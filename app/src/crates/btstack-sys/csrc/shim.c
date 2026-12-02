@@ -1846,8 +1846,8 @@ uint8_t bluecaster_broadcast_advertise_stop(uint8_t slot) {
  * (GAP_SUBEVENT_BIG_CREATED follows, after BTstack set up the ISO data
  * paths). `code`: 16 bytes, or NULL for an unencrypted BIG. */
 uint8_t bluecaster_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_interval_us, uint16_t max_sdu,
-                          uint16_t max_transport_latency_ms, uint8_t rtn, uint8_t phy, uint8_t framing,
-                          const uint8_t *code) {
+                          uint16_t max_transport_latency_ms, uint8_t rtn, uint8_t phy, uint8_t packing,
+                          uint8_t framing, const uint8_t *code) {
     bc_slot_t *s = bc_slot(big_handle);
     if (s == NULL) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     if (!s->adv_in_use || s->big_in_use) return ERROR_CODE_COMMAND_DISALLOWED;
@@ -1862,7 +1862,7 @@ uint8_t bluecaster_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_
     p->max_transport_latency_ms = max_transport_latency_ms;
     p->rtn = rtn;
     p->phy = phy;
-    p->packing = 0; /* sequential */
+    p->packing = packing; /* 0 sequential, 1 interleaved */
     p->framing = framing;
     p->encryption = code != NULL;
     if (code != NULL) memcpy(p->broadcast_code, code, 16);

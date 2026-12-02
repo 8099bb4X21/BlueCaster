@@ -323,6 +323,7 @@ unsafe extern "C" {
         max_transport_latency_ms: u16,
         rtn: u8,
         phy: u8,
+        packing: u8,
         framing: u8,
         code: *const u8,
     ) -> u8;

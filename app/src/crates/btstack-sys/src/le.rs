@@ -73,7 +73,7 @@ pub struct CigParams {
 /// (BLUECASTER_BROADCASTS in shim.c); a broadcast's slot is its BIG handle
 pub const BROADCAST_SLOTS: u8 = 4;
 
-/// LE Create BIG (le_audio_big_params_t; packing sequential)
+/// LE Create BIG (le_audio_big_params_t)
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BigParams {
     /// Also the broadcast slot (0..[`BROADCAST_SLOTS`]) whose advertising
@@ -87,6 +87,8 @@ pub struct BigParams {
     pub rtn: u8,
     /// PHY bit field (2 = LE 2M)
     pub phy: u8,
+    /// 0 sequential (the BIS one after the other), 1 interleaved
+    pub packing: u8,
     pub framing: u8,
     /// Broadcast_Code (encrypted BIG)
     pub code: Option<[u8; 16]>,
@@ -1073,11 +1075,12 @@ impl Stack {
                 params.max_transport_latency_ms,
                 params.rtn,
                 params.phy,
+                params.packing,
                 params.framing,
                 code,
             )
         };
-        tracing::debug!(target: "le", "BIG create {}: {} BIS, SDU {} us / {} bytes, latency {} ms, RTN {}, PHY {}, framing {}, encrypted {}: 0x{status:02X}",
+        tracing::debug!(target: "le", "BIG create {}: {} BIS, SDU {} us / {} bytes, latency {} ms, RTN {}, PHY {}, packing {}, framing {}, encrypted {}: 0x{status:02X}",
             params.big_handle,
             params.num_bis,
             params.sdu_interval_us,
@@ -1085,6 +1088,7 @@ impl Stack {
             params.max_transport_latency_ms,
             params.rtn,
             params.phy,
+            params.packing,
             params.framing,
             params.code.is_some()
         );
