@@ -59,6 +59,10 @@ fn default_language() -> String {
 fn pick_language(tags: &[String]) -> &'static str {
     tags.iter().find_map(|t| app_language_for(t)).unwrap_or("en")
 }
+fn default_device_order() -> String {
+    "name".into()
+}
+
 fn default_theme() -> String {
     "system".into()
 }
@@ -120,6 +124,10 @@ pub struct Settings {
     /// The flyout opens above Windows 11's Quick Settings, along with them,
     /// and a click on the tray icon opens the main window (off by default)
     pub flyout_with_quick_settings: bool,
+    /// The order of the saved devices on Home, in the side list and in
+    /// Audio Devices: "name" (by name, the default) or "added"
+    #[serde(default = "default_device_order")]
+    pub device_order: String,
     /// A notification when a device connects (issue #86): its name, codec,
     /// what the codec runs with and the battery. On by default.
     #[serde(default = "default_true")]
@@ -424,6 +432,7 @@ impl Default for Settings {
             minimize_to_tray: true,
             tray_click_opens_window: false,
             flyout_with_quick_settings: false,
+            device_order: default_device_order(),
             notify_connected: true,
             battery_low_percent: default_battery_low(),
             setup_done: false,

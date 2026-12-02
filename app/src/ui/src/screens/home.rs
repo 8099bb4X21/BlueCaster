@@ -254,7 +254,7 @@ impl Render for Home {
                 .into_any_element()
         } else {
             // A card per device side by side, at least 20rem wide, as many
-            // to a row as fit (`.home-devices`' grid)
+            // to a row as fit the window's width (`.home-devices`' grid)
             let cell = || div().flex().flex_col().flex_grow(1.).flex_shrink(1.).flex_basis(px(320.)).min_w_0();
             let mut items: Vec<AnyElement> =
                 self.cards.iter().map(|c| cell().child(c.clone()).into_any_element()).collect();
@@ -281,12 +281,13 @@ impl Render for Home {
                 );
             }
             // Empty cells keep the last row's cards as wide as the others
-            let fillers = items.len().saturating_sub(1).min(2);
+            // (up to eight to a row)
+            let fillers = items.len().saturating_sub(1).min(7);
             div()
                 .flex()
                 .flex_wrap()
                 .gap(theme::S4)
-                .max_w(px(1024.))
+                .w_full()
                 .children(items)
                 .children((0..fillers).map(|_| cell().h(px(0.))))
                 .into_any_element()

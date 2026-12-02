@@ -424,6 +424,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         minimize_to_tray: s.minimize_to_tray,
         tray_click_opens_window: s.tray_click_opens_window,
         flyout_with_quick_settings: s.flyout_with_quick_settings,
+        device_order: s.device_order.clone(),
         notify_connected: s.notify_connected,
         battery_low_percent: s.battery_low_percent,
         setup_done: s.setup_done,
@@ -616,6 +617,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.minimize_to_tray = s.minimize_to_tray;
     c.tray_click_opens_window = s.tray_click_opens_window;
     c.flyout_with_quick_settings = s.flyout_with_quick_settings;
+    c.device_order = if s.device_order == "added" { "added" } else { "name" }.into();
     c.notify_connected = s.notify_connected;
     c.battery_low_percent = s.battery_low_percent;
     c.setup_done = s.setup_done;
