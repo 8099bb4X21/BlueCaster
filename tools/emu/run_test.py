@@ -974,9 +974,13 @@ def ctkd_check(out):
             if line.strip() and not line.startswith('#')]
     if keys != [SINK_ADDRESS.replace(':', '-')]:
         return [f'link_keys.txt holds {keys}']
-    path = os.path.join(out, 'config', 'pairing', 'le_audio_bonds.tlv')
-    if not os.path.exists(path):
-        return [f'no {path}']
+    # The adapter's own bonds file (le_audio_bonds_<its address>.tlv): the
+    # run has one adapter
+    pattern = os.path.join(out, 'config', 'pairing', 'le_audio_bonds_*.tlv')
+    own = sorted(glob.glob(pattern))
+    if len(own) != 1:
+        return [f'{len(own)} files match {pattern}, expected the one of the adapter']
+    path = own[0]
     tags = read_tlv(path)
     classic = bytes.fromhex(SINK_ADDRESS.replace(':', ''))
     for tag, value in tags.items():

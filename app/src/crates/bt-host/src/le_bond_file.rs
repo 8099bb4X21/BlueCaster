@@ -138,15 +138,36 @@ pub fn forget(path: &Path, addr: &[u8; 6]) -> std::io::Result<usize> {
 }
 
 /// [`forget`], but the file `held` (the one a running stack holds and
-/// deletes from itself) is left alone
+/// deletes from itself) is left alone. A file that cannot be changed does
+/// not keep the bond in the files after it: every file is tried, then the
+/// first error is returned.
 pub fn forget_except(path: &Path, held: Option<&Path>, addr: &[u8; 6]) -> std::io::Result<usize> {
     let mut dropped = 0;
+    let mut failed = None;
     for file in std::iter::once(path.to_path_buf()).chain(adapter_files(path)) {
-        if Some(file.as_path()) != held {
-            dropped += forget_in(&file, addr)?;
+        if Some(file.as_path()) == held {
+            continue;
+        }
+        match forget_in(&file, addr) {
+            Ok(n) => dropped += n,
+            Err(e) => failed = failed.or(Some(e)),
         }
     }
-    Ok(dropped)
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(dropped),
+    }
+}
+
+/// The bonds kept for the adapter with the public address `local` (display
+/// order) while no stack holds them: its own file ([`adapter_file`]), or
+/// the shared file `shared` for an adapter that has none yet (None: the
+/// adapter is not known). Err as [`read`].
+pub fn read_for_adapter(shared: &Path, local: Option<&[u8; 6]>) -> std::io::Result<Vec<StoredLeBond>> {
+    match local.map(|l| adapter_file(shared, l)).filter(|own| own.exists()) {
+        Some(own) => read(&own),
+        None => read(shared),
+    }
 }
 
 fn forget_in(path: &Path, addr: &[u8; 6]) -> std::io::Result<usize> {
@@ -483,6 +504,14 @@ mod tests {
         let again = TlvFile::open_for_adapter(&shared, &intel);
         assert_eq!(again.path, adapter_file(&shared, &intel));
         assert_eq!(addrs(&adapter_file(&shared, &intel)), [a, b]);
+        // Without a stack an adapter's bonds are read from its own file;
+        // one without a file (or not known) has the shared file's
+        let kept = |local: Option<&[u8; 6]>| {
+            read_for_adapter(&shared, local).unwrap().iter().map(|x| x.addr).collect::<Vec<_>>()
+        };
+        assert_eq!(kept(Some(&intel)), [a, b]);
+        assert_eq!(kept(Some(&[0x44; 6])), [a]);
+        assert_eq!(kept(None), [a]);
 
         // Forgetting a device takes it out of every file
         assert_eq!(forget(&shared, &a).unwrap(), 3);

@@ -1948,8 +1948,12 @@ impl HostApp {
             None => self.setup.le_keys.as_ref().map(|k| k.bonds_file.clone()),
         };
         let Some(shared) = shared else { return };
-        let held = self.le_bonds_adapter.map(|local| crate::le_bond_file::adapter_file(&shared, &local));
-        match crate::le_bond_file::forget_except(&shared, held.as_deref(), addr) {
+        // Until the adapter's address is read the stack holds the shared file
+        let held = match self.le_bonds_adapter {
+            Some(local) => crate::le_bond_file::adapter_file(&shared, &local),
+            None => shared.clone(),
+        };
+        match crate::le_bond_file::forget_except(&shared, Some(&held), addr) {
             Ok(n) => tracing::debug!("LE bond forgotten: {n} more in the other adapters' files"),
             Err(e) => {
                 tracing::warn!("LE bond forgotten: another adapter's bonds file cannot be changed ({})", e.kind())

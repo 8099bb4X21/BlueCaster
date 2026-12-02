@@ -2946,16 +2946,16 @@ impl LeCore {
         self.shared.initialized.store(true, Ordering::Release);
     }
 
-    /// HCI init read the adapter's address `local` (display order), before
-    /// any LE link: the LE TLV becomes that adapter's own bonds file
-    /// ([`crate::le_bond_file::TlvFile::open_for_adapter`]), the keys taken
-    /// from Windows are added to it, and the GATT server checks its stored
-    /// client configurations against the database again
     /// The shared bonds file (None: none configured)
     pub(crate) fn shared_bonds_file(&self) -> Option<&std::path::Path> {
         self.bonds_paths.as_ref().map(|(shared, _)| shared.as_path())
     }
 
+    /// HCI init read the adapter's address `local` (display order), before
+    /// any LE link: the LE TLV becomes that adapter's own bonds file
+    /// ([`crate::le_bond_file::TlvFile::open_for_adapter`]), the keys taken
+    /// from Windows are added to it, and the GATT server checks its stored
+    /// client configurations against the database again
     pub(crate) fn use_adapter_bonds(&mut self, stack: &Stack, local: &[u8; 6]) {
         let Some((shared, imported)) = self.bonds_paths.clone() else { return };
         stack.le_replace_store(Box::new(crate::le_bond_file::TlvFile::open_for_adapter(&shared, local)));
