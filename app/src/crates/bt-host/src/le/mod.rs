@@ -314,6 +314,18 @@ impl LeSduSink {
     }
 }
 
+/// Why [`crate::BtHost::le_reconfigure_broadcast`] did not change the
+/// broadcast
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeReconfigureError {
+    /// Nothing was changed: the broadcast goes on as it was (its BIGs are
+    /// being set up again just now, the SDUs do not fit, another layout)
+    Refused(String),
+    /// The BIGs did not come back: the broadcast is ending
+    /// ([`crate::BtHost::le_stop_broadcast`] finishes it)
+    Failed(String),
+}
+
 /// What [`crate::BtHost::le_start_stream`] returns once audio may flow
 pub struct LeStreamStarted {
     pub status: LeStreamStatus,

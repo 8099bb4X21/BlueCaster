@@ -1670,7 +1670,17 @@ fn broadcast_once(
     let mut reconfig_failed: Option<String> = None;
     while !stopped() {
         inner.wait_tick(Duration::from_millis(200));
-        if let Some(le) = inner.take_broadcast_change() {
+        // BIGs being set up again after slow sending take no other
+        // configuration yet: it waits for them (a broadcast that does not
+        // come back ends below)
+        let change = inner.take_broadcast_change().and_then(|le| {
+            if host.le_broadcast_streaming() {
+                return Some(le);
+            }
+            inner.defer_broadcast_change(le);
+            None
+        });
+        if let Some(le) = change {
             match broadcast_config(&le) {
                 Ok(next) if next.layout == config.layout && next.code == config.code && next.name == config.name => {
                     tracing::info!(
@@ -1686,8 +1696,14 @@ fn broadcast_once(
                             *config = next;
                             inner.set_le_stream(Some(LeStreamDetails::of(&started)));
                         }
-                        Err(e) => {
-                            reconfig_failed = Some(e);
+                        // Nothing was changed: the capture goes on into
+                        // the queue it had
+                        Err(bt_host::LeReconfigureError::Refused(e)) => {
+                            tracing::warn!("Auracast: the configuration stays {}: {e}", config.preset.name);
+                        }
+                        Err(bt_host::LeReconfigureError::Failed(e)) => {
+                            // A stop asked for meanwhile ends the wait too
+                            reconfig_failed = (!stopped()).then_some(e);
                             capture_failed = true;
                             break;
                         }
@@ -1775,7 +1791,7 @@ fn broadcast_once(
     inner.set_le_stream(None);
     if let Some(why) = reconfig_failed {
         BroadcastEnd::Failed(Msg::with("error.auracast", &[&why]))
-    } else if capture_failed {
+    } else if capture_failed && !stopped() {
         BroadcastEnd::Failed(Msg::new("error.wasapi_init"))
     } else if stopped() {
         BroadcastEnd::Stopped

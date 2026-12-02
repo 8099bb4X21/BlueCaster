@@ -221,7 +221,9 @@ impl LeCtx<'_> {
     /// configuration of the same broadcasts and BIS. Each BASE replaced, the
     /// BIGs terminated and created again with the new parameters, the
     /// advertising kept; `done(true)` once all send again. A BIG that does
-    /// not come back ends the broadcast (`done(false)`).
+    /// not come back ends the broadcast (`done(false)`). False: refused
+    /// (`done(false)`, why in `why`), nothing was changed and the broadcast
+    /// goes on.
     pub(crate) fn reconfigure_broadcast(
         &mut self,
         config: BroadcastConfig,
@@ -230,7 +232,7 @@ impl LeCtx<'_> {
         status: LeStreamStatus,
         why: Arc<Mutex<String>>,
         done: LeDone,
-    ) {
+    ) -> bool {
         let groups = groups(&config);
         let refusal = match self.core.broadcast.as_ref() {
             None => Some("no broadcast runs"),
@@ -246,7 +248,7 @@ impl LeCtx<'_> {
         if let Some(r) = refusal {
             set_why(&why, r);
             done(false);
-            return;
+            return false;
         }
         for g in &groups {
             let status = self.stack.broadcast_set_pa_data(g.big_handle, &group_base_ad(&plan, g));
@@ -259,7 +261,7 @@ impl LeCtx<'_> {
         self.core.iso.stop(self.stack);
         self.core.queue = Some(queue);
         self.core.status = Some(status);
-        let Some(b) = self.core.broadcast.as_mut() else { return };
+        let Some(b) = self.core.broadcast.as_mut() else { return true };
         b.plan = plan;
         b.groups = groups;
         b.params = params;
@@ -278,6 +280,7 @@ impl LeCtx<'_> {
         } else {
             self.arm_terminate_timer();
         }
+        true
     }
 
     /// The start failed: its wait ends with `reason`, the BIGs created so
@@ -621,6 +624,11 @@ impl LeCtx<'_> {
     /// The running broadcast's plan (BIS handles filled in)
     pub(crate) fn broadcast_plan(&self) -> Option<StreamPlan> {
         self.core.broadcast.as_ref().map(|b| b.plan.clone())
+    }
+
+    /// The running broadcast's BIGs are all up and sending
+    pub(crate) fn broadcast_streaming(&self) -> bool {
+        self.core.broadcast.as_ref().is_some_and(|b| b.state == State::Streaming)
     }
 
     /// The broadcasts of the running one, streaming (none before its BIGs

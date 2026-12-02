@@ -822,6 +822,13 @@ impl Inner {
         self.broadcast_change.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
+    /// A change taken with [`Inner::take_broadcast_change`] that has to wait
+    /// (the BIGs are being set up again): back for the next tick, unless a
+    /// newer one was asked for meanwhile
+    pub fn defer_broadcast_change(&self, le: bt_host::LeRequest) {
+        self.broadcast_change.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(le);
+    }
+
     /// The session could not capture the source it was changed to and plays
     /// `source` again
     pub fn keep_source(&self, source: SourceRequest) {
