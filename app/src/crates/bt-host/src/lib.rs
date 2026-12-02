@@ -1775,8 +1775,12 @@ impl BtHost {
         let mut repaired = false;
         let mut collided = false;
         let mut crossed = false;
+        let mut paged_again = false;
         let mut attempt = 1;
         loop {
+            // A link already up: the one a codec switch kept, which the
+            // device may still be closing
+            let reused = self.shared.lock().acl_link_to(&addr).is_some();
             let err = match self.connect(addr) {
                 Ok(caps) => return Ok(caps),
                 Err(e) => e,
@@ -1839,6 +1843,23 @@ impl BtHost {
                     .flatten();
                 on_retry(attempt + 1, CONNECT_ATTEMPTS);
                 self.drop_acl_link(Duration::from_secs(5));
+                continue;
+            }
+            if err == ConnectFailure::Refused && reused && !paged_again {
+                // Issue #671: after a codec switch kept the link, Sennheiser
+                // MOMENTUM headphones ended it as the new connection began
+                // (the profiles of the stream before had just closed). A new
+                // page a moment later connects.
+                paged_again = true;
+                tracing::info!("the device ended the link that was already up: connecting again with a new link");
+                on_retry(attempt + 1, CONNECT_ATTEMPTS);
+                self.drop_acl_link(Duration::from_secs(5));
+                for _ in 0..10 {
+                    if cancelled() {
+                        return Err(ConnectFailure::Cancelled);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 continue;
             }
             if err == ConnectFailure::Crossed && !crossed {
