@@ -1958,6 +1958,13 @@ fn tray_profiles(profiles: &[Profile], le_on: bool) -> Vec<&Profile> {
         .collect()
 }
 
+/// The tray's profiles by their devices' names, as the window lists the
+/// devices (the setting device_order): case ignored, the address after
+/// the same name
+fn tray_by_name(shown: &mut [&Profile], devices: &[Device]) {
+    shown.sort_by_cached_key(|p| (device_name(devices, p).to_lowercase(), p.device_address.to_uppercase()));
+}
+
 fn tray_label(device: &str, le_audio: bool, le_tag: &str) -> String {
     if le_audio { format!("{device} ({le_tag})") } else { device.to_string() }
 }
@@ -2769,7 +2776,10 @@ impl CoreState {
             base
         };
         let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
-        let shown = tray_profiles(&s.profiles, s.settings.le_audio_experimental && s.settings.developer_mode);
+        let mut shown = tray_profiles(&s.profiles, s.settings.le_audio_experimental && s.settings.developer_mode);
+        if s.settings.device_order != "added" {
+            tray_by_name(&mut shown, &s.devices);
+        }
         let labels = shown.iter().map(|p| tray_label(device_name(&s.devices, p), p.le_audio, &le)).collect();
         let buds = s.stream.buds.as_ref().filter(|_| streaming);
         (self.tray)(TrayView {
@@ -6010,6 +6020,18 @@ mod tests {
         let names = |le| tray_profiles(&list, le).iter().map(|p| p.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(true), ["Buds LE Audio", "XM4"]);
         assert_eq!(names(false), ["Buds", "XM4"]);
+        // By their devices' names when the devices go by name
+        let list = [p("b", "AA:03", false), p("a", "AA:02", false), p("c", "AA:01", false)];
+        let named = |addr: &str, name: &str| Device {
+            address: addr.into(),
+            name: name.into(),
+            saved: true,
+            ..Device::default()
+        };
+        let devices = [named("AA:03", "zebra"), named("AA:02", "Buds"), named("AA:01", "avantree")];
+        let mut shown = tray_profiles(&list, false);
+        tray_by_name(&mut shown, &devices);
+        assert_eq!(shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["c", "a", "b"]);
     }
 
     #[test]
