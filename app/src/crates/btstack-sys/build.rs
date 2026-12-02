@@ -477,7 +477,9 @@ fn patch_l2cap_media_flush(source: &mut String) {
         source,
         FILE,
         free,
-        &format!("{free}    bluecaster_l2cap_set_flushable(channel->local_cid, false); /* BlueCaster: patched_l2cap */\n"),
+        &format!(
+            "{free}    bluecaster_l2cap_set_flushable(channel->local_cid, false); /* BlueCaster: patched_l2cap */\n"
+        ),
     );
 }
 

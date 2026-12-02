@@ -279,7 +279,9 @@ extern "C" fn bluecaster_rs_log_message(level: c_int, message: *const c_char) {
             2 if is_sco_completion_noise(&text) => tracing::trace!(target: "btstack", "{text}"),
             2 => tracing::warn!(target: "btstack", "{text}"),
             3 => tracing::info!(target: "btstack", "{}", text.trim_end()),
-            1 if from_chipset_driver(&text) || from_bluecaster_patch(&text) => tracing::info!(target: "btstack", "{text}"),
+            1 if from_chipset_driver(&text) || from_bluecaster_patch(&text) => {
+                tracing::info!(target: "btstack", "{text}")
+            }
             1 => tracing::debug!(target: "btstack", "{text}"),
             _ => tracing::trace!(target: "btstack", "{text}"),
         }

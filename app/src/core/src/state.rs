@@ -1328,7 +1328,7 @@ pub fn link_totals(s: &LinkStats) -> (LinkTotals, LinkTotals, u32) {
     let total = LinkTotals {
         packets: s.packets_sent.load(r),
         bytes: s.bytes_sent.load(r),
-        dropped: s.queue_drops.load(r) + s.send_errors.load(r),
+        dropped: s.dropped(),
         capture_frames: s.capture_frames.load(r),
         capture_dropped: s.capture_dropped_frames.load(r),
         capture_discontinuities: s.capture_discontinuities.load(r),
@@ -4462,7 +4462,7 @@ impl CoreState {
                     tracing::info!("IPC: stream.resync");
                     Ok(Value::Null)
                 } else {
-                    Err(err("stream.not_streaming", "ipc.error.rfcomm_not_connected"))
+                    Err(err("stream.not_streaming", "error.measure_not_streaming"))
                 }
             }
             Method::ProfileSetHeadsetMic { name, mode } => {

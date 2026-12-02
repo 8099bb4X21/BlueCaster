@@ -2425,7 +2425,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut health = StreamHealth::start(host.stats().clone(), format.sample_rate, active.health());
     let mut resync = crate::loss_resync::LossResync::from_env();
     if resync.pct() > 0 {
-        tracing::info!("stream: restarts after losing {}% of the audio over 10 s, once the link is clean", resync.pct());
+        tracing::info!(
+            "stream: restarts after losing {}% of the audio over 10 s, once the link is clean",
+            resync.pct()
+        );
     } else {
         tracing::info!("stream: restart after heavy loss off (BLUECASTER_RESYNC_LOSS_PCT=0)");
     }

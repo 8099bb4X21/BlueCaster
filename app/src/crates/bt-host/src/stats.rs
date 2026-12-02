@@ -238,11 +238,19 @@ pub struct StreamTiming {
 }
 
 impl LinkStats {
+    /// Media packets that never reached the headphones: dropped in the send
+    /// queue, refused by L2CAP or dropped by the controller after the flush
+    /// timeout
+    pub fn dropped(&self) -> u64 {
+        let r = Ordering::Relaxed;
+        self.queue_drops.load(r) + self.send_errors.load(r) + self.controller_flushes.load(r)
+    }
+
     pub(crate) fn mark_stream_start(&self) {
         let r = Ordering::Relaxed;
         self.start_packets.store(self.packets_sent.load(r), r);
         self.start_bytes.store(self.bytes_sent.load(r), r);
-        self.start_dropped.store(self.queue_drops.load(r) + self.send_errors.load(r), r);
+        self.start_dropped.store(self.dropped(), r);
         self.start_capture_frames.store(self.capture_frames.load(r), r);
         self.start_capture_dropped.store(self.capture_dropped_frames.load(r), r);
         self.start_acl_packets.store(self.acl_packets_sent.load(r), r);
