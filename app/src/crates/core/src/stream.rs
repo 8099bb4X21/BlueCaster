@@ -1120,17 +1120,35 @@ const AUTO_SAMPLE_RATE: u32 = 48000;
 /// backed-up link costs a short gap instead of ~300 ms of delay that stays
 const LL_QUEUE_MAX_WAIT_MS: u32 = 100;
 
+/// How long a packet may wait in the send queue while the controller drops
+/// stale audio (bt_host::media_flush_ms): what waited longer would reach the
+/// headphones late and stay in their buffer as extra delay, as the
+/// controller's flush keeps it from doing
+const FLUSH_QUEUE_MAX_WAIT_MS: u32 = 100;
+
 /// Sets how long a packet may wait in the send queue for an encoder set up
 /// with `peer`: developer mode's limit, else LL_QUEUE_MAX_WAIT_MS with LHDC
-/// V5 low latency, else the queue's default (0)
+/// V5 low latency, else FLUSH_QUEUE_MAX_WAIT_MS with media flush on, else the
+/// queue's default (0)
 fn set_queue_max_wait(host: &BtHost, peer: &PeerParams) {
     let dev = codec::dev::overrides().queue_max_wait_ms;
-    let wait = if dev == 0 && peer.lhdcv5_low_latency { LL_QUEUE_MAX_WAIT_MS } else { dev };
+    let flush = bt_host::media_flush_ms() > 0;
+    let wait = if dev > 0 {
+        dev
+    } else if peer.lhdcv5_low_latency {
+        LL_QUEUE_MAX_WAIT_MS
+    } else if flush {
+        FLUSH_QUEUE_MAX_WAIT_MS
+    } else {
+        0
+    };
     host.stats().queue_max_wait_ms.store(wait, std::sync::atomic::Ordering::Relaxed);
     if dev > 0 {
         tracing::info!("send queue: packets dropped after {wait} ms (developer mode)");
-    } else if wait > 0 {
+    } else if peer.lhdcv5_low_latency {
         tracing::info!("send queue: packets dropped after {wait} ms (LHDC V5 low latency)");
+    } else if wait > 0 {
+        tracing::info!("send queue: packets dropped after {wait} ms (stale audio dropped)");
     }
 }
 
