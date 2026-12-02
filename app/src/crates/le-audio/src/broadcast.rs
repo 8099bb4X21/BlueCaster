@@ -487,10 +487,9 @@ impl BroadcastLayout {
                 vec![(MONO, Left), (MONO, Right)],
                 vec![broadcast(Some("L"), 1, false), broadcast(Some("R"), 1, false)],
             ),
-            BroadcastLayout::SplitLocated => (
-                vec![(FL, Left), (FR, Right)],
-                vec![broadcast(Some("L"), 1, false), broadcast(Some("R"), 1, false)],
-            ),
+            BroadcastLayout::SplitLocated => {
+                (vec![(FL, Left), (FR, Right)], vec![broadcast(Some("L"), 1, false), broadcast(Some("R"), 1, false)])
+            }
             BroadcastLayout::Single(SingleMode::Sub) => (
                 vec![(FL, SubLeft), (FR, SubRight), (FL, Left), (FR, Right)],
                 vec![LayoutBroadcast { suffix: None, bis: 4, subgroup_size: 2, lead: 0 }],
@@ -1347,11 +1346,11 @@ mod tests {
         c.layout = BroadcastLayout::SplitLocated;
         let p = plan(&c);
         let sources: Vec<_> = p.cis.iter().map(|b| (b.allocation(), b.channels[0].source)).collect();
+        assert_eq!(sources, [(LOCATION_FRONT_LEFT, ChannelSource::Left), (LOCATION_FRONT_RIGHT, ChannelSource::Right)]);
         assert_eq!(
-            sources,
-            [(LOCATION_FRONT_LEFT, ChannelSource::Left), (LOCATION_FRONT_RIGHT, ChannelSource::Right)]
+            groups(&c).iter().map(|g| g.name.as_str()).collect::<Vec<_>>(),
+            ["BlueCaster test L", "BlueCaster test R"]
         );
-        assert_eq!(groups(&c).iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["BlueCaster test L", "BlueCaster test R"]);
         let located = super::base(&group_plan(&p, &groups(&c)[1]));
         assert_eq!(located[located.len() - 8..], [1, 6, 5, 3, 2, 0, 0, 0]); // BIS 1, Front Right
         c.layout = BroadcastLayout::Split;

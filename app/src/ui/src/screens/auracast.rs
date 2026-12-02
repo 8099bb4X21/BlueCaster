@@ -650,8 +650,7 @@ impl Render for Auracast {
                     quality_locked,
                     move |v: &Latency, _, cx| {
                         let v = *v;
-                        let _ =
-                            this_l.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.latency = v), cx));
+                        let _ = this_l.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.latency = v), cx));
                     },
                 ),
                 cx,

@@ -4659,7 +4659,8 @@ impl CoreState {
                 );
                 if taken {
                     self.remember_broadcast(|last| {
-                        if let Some(Method::StreamStartBroadcast { quality: q, rear_quality: r, latency: l, .. }) = last {
+                        if let Some(Method::StreamStartBroadcast { quality: q, rear_quality: r, latency: l, .. }) = last
+                        {
                             (*q, *r, *l) = (quality, rear_quality, latency);
                         }
                     });

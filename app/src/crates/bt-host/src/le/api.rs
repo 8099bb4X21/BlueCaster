@@ -617,7 +617,8 @@ impl BtHost {
             LeStreamStatus { active: false, plan: plan.clone(), devices: Vec::new(), summary: summary.clone() };
         let why = Arc::new(Mutex::new(String::new()));
         let (q, st, w, pl) = (queue.clone(), status, why.clone(), plan.clone());
-        let ok = self.le_wait(START_TIMEOUT, true, move |ctx, done| ctx.reconfigure_broadcast(config, pl, q, st, w, done));
+        let ok =
+            self.le_wait(START_TIMEOUT, true, move |ctx, done| ctx.reconfigure_broadcast(config, pl, q, st, w, done));
         if !ok {
             let why = why.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let reason = if why.is_empty() { "timeout".to_string() } else { why };
