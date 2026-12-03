@@ -1230,6 +1230,8 @@
   "ui.adapter.le_audio": "사용 가능한 경우 LE Audio 사용 (실험적)",
   "ui.adapter.hearing_aids": "보청기 사용 (실험적)",
   "ui.adapter.hearing_aids_hint": "Android 휴대폰과 호환되는 보청기용입니다.",
+  "ui.adapter.filter": "블루투스 어댑터가 아닌 장치 숨기기",
+  "ui.adapter.filter_hint": "어댑터가 목록에 없으면 끄세요.",
   "ui.adapter.none_hint": "USB Bluetooth 어댑터를 꽂고 [새로 고침]을 클릭하세요. PC 내장 Bluetooth가 아닌 별도의 어댑터를 사용하세요.",
   "ui.adapter.driver": "드라이버",
   "ui.adapter.driver_winusb": "WinUSB 드라이버",

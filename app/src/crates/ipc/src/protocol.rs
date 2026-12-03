@@ -1692,6 +1692,11 @@ pub struct Settings {
     /// each with the codec chosen for it (read when the next stream starts)
     #[serde(default = "yes")]
     pub auto_codec: bool,
+    /// Adapters > "Hide devices that are not Bluetooth adapters" (on by
+    /// default): off, the adapter list shows USB devices that only look
+    /// like an adapter too
+    #[serde(default = "yes")]
+    pub adapter_filter: bool,
     /// Developer mode: keyboards and mice through BlueCaster (experimental,
     /// issue #413), in force while developer_mode is on. settings.set can
     /// only turn it off; hid.enable turns it on.

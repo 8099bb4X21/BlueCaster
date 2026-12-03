@@ -884,6 +884,23 @@ impl Adapter {
         }
     }
 
+    /// Whether the list leaves out USB devices that only look like an
+    /// adapter; off, in case it leaves out an adapter
+    fn filter_toggle(snap: &Snapshot, cx: &App) -> Div {
+        ui::card(cx).child(ui::first_row(ui::toggle(
+            "adapter-filter",
+            t("ui.adapter.filter"),
+            Some(t("ui.adapter.filter_hint").into()),
+            snap.settings.adapter_filter,
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.adapter_filter = v, cx);
+            },
+            cx,
+        )))
+    }
+
     /// LE Audio for the whole stack, as Windows has it (issue #86), and
     /// hearing aids, which need Bluetooth LE but not LE Audio (discussion
     /// #584); both in developer mode
@@ -1299,6 +1316,7 @@ impl Render for Adapter {
                 page = page.child(self.adapter_card(&snap, a, i, chip_at, cx));
             }
         }
+        page = page.child(Adapter::filter_toggle(&snap, cx));
         // No adapter to put it with: on its own, to choose the chip beforehand
         if chip_at.is_none() {
             page = page.child(self.chip_section(&snap, None, cx));

@@ -1001,7 +1001,7 @@ impl Inner {
     /// when none is chosen and none was opened yet, or with a virtual
     /// controller)
     pub(crate) fn wanted_adapter_present(&self) -> bool {
-        self.opts.hci_tcp.is_some() || crate::adapter::chosen_present(&self.broadcast_adapter())
+        self.opts.hci_tcp.is_some() || crate::adapter::chosen_present(&self.broadcast_adapter(), self.adapter_filter())
     }
 
     /// The Auracast adapter is set and not there: a broadcast would go on
@@ -1014,7 +1014,12 @@ impl Inner {
             let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
             if s.debug_mode { s.auracast_adapter_id.trim().to_string() } else { String::new() }
         };
-        !id.is_empty() && !crate::adapter::chosen_present(&id)
+        !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter())
+    }
+
+    /// Settings::adapter_filter
+    fn adapter_filter(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter
     }
 
     /// The broadcast's stack is up: the adapter it opened is the one a

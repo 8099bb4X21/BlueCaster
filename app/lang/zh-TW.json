@@ -1230,6 +1230,8 @@
   "ui.adapter.le_audio": "可用時使用 LE Audio（實驗性）",
   "ui.adapter.hearing_aids": "使用助聽器（實驗性）",
   "ui.adapter.hearing_aids_hint": "適用於相容 Android 手機的助聽器。",
+  "ui.adapter.filter": "隱藏不是藍牙轉接器的裝置",
+  "ui.adapter.filter_hint": "如果清單中沒有你的轉接器，請關閉此項。",
   "ui.adapter.none_hint": "請插入 USB 藍牙介面卡，然後按「重新整理」。請使用獨立的介面卡，而非電腦內建的藍牙。",
   "ui.adapter.driver": "驅動程式",
   "ui.adapter.driver_winusb": "WinUSB 驅動程式",

@@ -1230,6 +1230,8 @@
   "ui.adapter.le_audio": "Use LE Audio when available (experimental)",
   "ui.adapter.hearing_aids": "Use hearing aids (experimental)",
   "ui.adapter.hearing_aids_hint": "For hearing aids made for Android phones.",
+  "ui.adapter.filter": "Hide devices that are not Bluetooth adapters",
+  "ui.adapter.filter_hint": "Turn off if your adapter is missing from the list.",
   "ui.adapter.none_hint": "Plug in a USB Bluetooth adapter and click Refresh. Use a separate adapter, not the PC's built-in Bluetooth.",
   "ui.adapter.driver": "Driver",
   "ui.adapter.driver_winusb": "WinUSB driver",

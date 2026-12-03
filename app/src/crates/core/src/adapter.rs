@@ -27,14 +27,15 @@ pub struct Adapter {
 
 /// Present USB devices that look like Bluetooth adapters (any driver).
 /// `probe_winusb` opens WinUSB-bound ones for a moment (not while the stack
-/// has the adapter open).
-pub fn adapters(probe_winusb: bool) -> Vec<Adapter> {
-    scan(probe_winusb).0
+/// has the adapter open). `filter` (Settings::adapter_filter) leaves out
+/// the devices that only look like one.
+pub fn adapters(probe_winusb: bool, filter: bool) -> Vec<Adapter> {
+    scan(probe_winusb, filter).0
 }
 
 /// `adapters`, and how many USB devices Windows could not read at all
 /// (`UsbDevice::unreadable`): one may be an adapter whose chip hung
-pub fn scan(probe_winusb: bool) -> (Vec<Adapter>, usize) {
+pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
     let ids = bt_host::realtek_usb_firmware();
     let devices = match usb_adapters::enumerate(probe_winusb) {
         Ok(d) => d,
@@ -59,9 +60,21 @@ pub fn scan(probe_winusb: bool) -> (Vec<Adapter>, usize) {
             let vendor = chips::vendor_for_usb(d.vid, d.pid, realtek_pid);
             // A chip maker's VID alone (a vendor-class adapter without a
             // driver) unless the device says it is something else: a CSR
-            // headset charging, a MediaTek phone
+            // headset charging, a MediaTek phone, or a debug interface with
+            // its own driver (Qualcomm's of an audio dongle)
             let by_vid = chips::is_bluetooth_vendor_vid(d.vid, d.pid);
-            let bluetooth = d.looks_like_bluetooth() || realtek_pid.is_some() || (by_vid && !d.other_class());
+            let bluetooth = if filter {
+                d.looks_like_bluetooth()
+                    || realtek_pid.is_some()
+                    || (by_vid && !d.other_class() && !d.vendor_function())
+            } else {
+                // The rules of before: any device on WinUSB, a chip maker's
+                // VID unless its class says otherwise
+                d.looks_like_bluetooth()
+                    || d.driver_kind == win_sys::driver::DriverKind::WinUsb
+                    || realtek_pid.is_some()
+                    || (by_vid && !d.other_class())
+            };
             if by_vid && !bluetooth {
                 tracing::debug!(
                     "adapter: {:04X}:{:04X} {:?} skipped: {} VID, but class {:?} / functions {:?}",
@@ -167,11 +180,11 @@ fn chosen_adapter<'a>(winusb: &[&'a Adapter], id: &str) -> Option<&'a Adapter> {
 /// The adapter `id` (Settings::adapter_id's form) is on WinUSB and free,
 /// or none is chosen: a stack started now opens that one, not the first
 /// adapter found
-pub fn chosen_present(id: &str) -> bool {
+pub fn chosen_present(id: &str, filter: bool) -> bool {
     if id.trim().is_empty() {
         return true;
     }
-    let present = adapters(false);
+    let present = adapters(false, filter);
     let winusb: Vec<&Adapter> =
         present.iter().filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb).collect();
     chosen_adapter(&winusb, id).is_some()
@@ -196,7 +209,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // The stack is not running yet (start and restart shut the old one
     // down first): the probe reads interface 0 of each WinUSB adapter, as
     // v1 did before opening one, and tells one another program holds
-    let present = adapters(true);
+    let present = adapters(true, settings.adapter_filter);
     let winusb: Vec<&Adapter> =
         present.iter().filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb).collect();
     tracing::debug!(

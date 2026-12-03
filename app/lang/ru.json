@@ -1230,6 +1230,8 @@
   "ui.adapter.le_audio": "Использовать LE Audio, если доступно (экспериментально)",
   "ui.adapter.hearing_aids": "Использовать слуховые аппараты (экспериментально)",
   "ui.adapter.hearing_aids_hint": "Для слуховых аппаратов, совместимых с телефонами Android.",
+  "ui.adapter.filter": "Скрывать устройства, которые не являются Bluetooth-адаптерами",
+  "ui.adapter.filter_hint": "Выключите, если вашего адаптера нет в списке.",
   "ui.adapter.none_hint": "Подключите USB-адаптер Bluetooth и нажмите «Обновить». Используйте отдельный адаптер, а не встроенный Bluetooth компьютера.",
   "ui.adapter.driver": "Драйвер",
   "ui.adapter.driver_winusb": "Драйвер WinUSB",
