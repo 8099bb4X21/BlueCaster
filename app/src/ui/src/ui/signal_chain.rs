@@ -1,5 +1,5 @@
-//! Developer > TWS: the signal chain of an LE Audio stream to a device as
-//! blocks in the order the audio goes through them (matrix, crossfeed,
+//! Developer > TWS: the signal chain of a stream to a device (LE Audio or
+//! Classic) as blocks in the order the audio goes through them (matrix, crossfeed,
 //! playback EQ, stereo width, delay and polarity), each with a small
 //! drawing of what its settings in force do. A block that changes nothing
 //! is greyed. A click on the EQ opens its editor (the streaming device's),

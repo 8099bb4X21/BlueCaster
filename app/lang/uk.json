@@ -778,7 +778,7 @@
   "ui.dev.tws": "TWS",
   "ui.dev.tws_mix": "Матричний мікшер TWS",
   "ui.dev.tws_mix_enabled": "Використовувати матрицю",
-  "ui.dev.tws_mix_enabled_hint": "Для навушників LE Audio. Діє з наступного підключення.",
+  "ui.dev.tws_mix_enabled_hint": "Для навушників, через LE Audio і через класичне підключення (A2DP). Діє з наступного підключення.",
   "ui.dev.tws_mix_live": "Зміни одразу застосовуються до поточного потоку.",
   "ui.dev.tws_mix_next": "Зміни зберігаються й одразу застосовуються під час потоку з матрицею.",
   "ui.dev.auracast_mix_preset_mono": "Моно",

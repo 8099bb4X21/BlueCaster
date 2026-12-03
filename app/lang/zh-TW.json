@@ -778,7 +778,7 @@
   "ui.dev.tws": "TWS",
   "ui.dev.tws_mix": "TWS 矩陣混音器",
   "ui.dev.tws_mix_enabled": "使用矩陣",
-  "ui.dev.tws_mix_enabled_hint": "適用於 LE Audio 耳機。從下次連線開始生效。",
+  "ui.dev.tws_mix_enabled_hint": "適用於耳機，LE Audio 與傳統連線（A2DP）皆可。從下次連線開始生效。",
   "ui.dev.tws_mix_live": "變更會立即套用到正在進行的串流。",
   "ui.dev.tws_mix_next": "變更會被儲存，並在使用矩陣串流時立即生效。",
   "ui.dev.auracast_mix_preset_mono": "單聲道",

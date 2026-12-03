@@ -738,6 +738,11 @@ impl Mixer {
     }
 
     /// Drops the delayed audio (an old stream's)
+    /// What the outputs feed (two: a pair of headphones or earbuds)
+    pub fn outputs(&self) -> Outputs {
+        self.outputs
+    }
+
     pub fn reset(&mut self) {
         for line in &mut self.lines {
             line.fill(0.0);

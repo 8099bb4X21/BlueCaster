@@ -778,7 +778,7 @@
   "ui.dev.tws": "TWS",
   "ui.dev.tws_mix": "TWS matrix mixer",
   "ui.dev.tws_mix_enabled": "Use the matrix",
-  "ui.dev.tws_mix_enabled_hint": "For LE Audio earbuds and headphones. Takes effect from the next connection.",
+  "ui.dev.tws_mix_enabled_hint": "For earbuds and headphones, over LE Audio and Classic (A2DP) alike. Takes effect from the next connection.",
   "ui.dev.tws_mix_live": "Changes apply immediately to the running stream.",
   "ui.dev.tws_mix_next": "Changes are saved and apply immediately while streaming with the matrix.",
   "ui.dev.auracast_mix_preset_mono": "Mono",

@@ -1652,7 +1652,18 @@ fn source_mix(source: &SourceRequest) -> Option<audio_capture::MixFormat> {
     }
 }
 
-/// Starts the encode thread; ABR as the encoder runs it
+/// Clears what the TWS mixer shows of a classic stream's capture when the
+/// stream ends ([`start_pipeline`] sets it)
+struct TwsLive;
+
+impl Drop for TwsLive {
+    fn drop(&mut self) {
+        crate::matrix_mix::set_live(crate::matrix_mix::Target::Tws, None);
+    }
+}
+
+/// Starts the encode thread; ABR as the encoder runs it (and the TWS
+/// matrix mixer when it is on)
 fn start_pipeline(
     encoder: Box<dyn Encoder>,
     format: Format,
@@ -1667,6 +1678,18 @@ fn start_pipeline(
     if hold {
         tracing::info!("encode at send time: audio waits unencoded while the send queue is backed up (developer mode)");
     }
+    // The TWS matrix mixer (developer mode), when turned on: with two
+    // outputs, for the source's channels as their count has them
+    let mix = crate::matrix_mix::tws_for_stream(&crate::paths::config_dir());
+    crate::matrix_mix::set_live(
+        crate::matrix_mix::Target::Tws,
+        mix.as_ref().map(|_| crate::matrix_mix::Live {
+            channels: usize::from(format.channels),
+            mask: 0,
+            rear: false,
+            sub: ipc::AuracastSub::None,
+        }),
+    );
     Pipeline::start(
         PipelineConfig {
             encoder,
@@ -1683,6 +1706,8 @@ fn start_pipeline(
             })),
             media_eq: Some(crate::media_eq::handle()),
             crossfeed: Some(crate::crossfeed::handle()),
+            mix,
+            channel_mask: 0,
         },
         sink,
         host.stats().clone(),
@@ -2365,6 +2390,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         host.disconnect();
         return inner.notify(StreamState::Error, Msg::new("error.encode_thread"));
     };
+    // What the TWS mixer shows of the capture goes when the stream does
+    let _tws_live = TwsLive;
     let (pipeline, input) = start_pipeline(encoder, format, channels, mtu, sink, &host);
     let input = SharedInput(Arc::new(Mutex::new(input)));
     let Some(mut active) = start_source(opened, &source, preferred, &input) else {

@@ -727,10 +727,12 @@ impl LeEncoder {
     }
 
     /// The crossfeed of `handle` applied to the audio while it is on, if
-    /// the stream is stereo (none for the broadcast mixer's speakers)
+    /// the stream is stereo: after the matrix mixer when it has two outputs
+    /// (the earbuds'), none for the broadcast mixer's speakers
     pub fn with_crossfeed(mut self, handle: crate::crossfeed::CrossfeedHandle) -> LeEncoder {
         let lanes = self.mix.lanes();
-        if lanes == 2 && self.mixer.is_none() {
+        let two = self.mixer.as_ref().is_none_or(|m| m.outputs() == crate::mix::Outputs::Front);
+        if lanes == 2 && two {
             self.xf = Some(crate::crossfeed::CrossfeedProcessor::new(handle, self.input.sample_rate));
             self.eq_buf = vec![0.0; lanes * EQ_BLOCK];
         }

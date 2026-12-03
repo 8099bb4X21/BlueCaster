@@ -1,5 +1,5 @@
-//! Developer > TWS: the signal chain of an LE Audio stream to a device,
-//! block by block (matrix, crossfeed, playback EQ, stereo width, delay and
+//! Developer > TWS: the signal chain of a stream to a device (LE Audio or
+//! Classic), block by block (matrix, crossfeed, playback EQ, stereo width, delay and
 //! polarity), with what each of them does as the settings in force make it.
 //! The crossfeed and the width both act on the difference between the
 //! sides only (S of M/S), so both are drawn as the gain of S over frequency.

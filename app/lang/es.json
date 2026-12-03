@@ -778,7 +778,7 @@
   "ui.dev.tws": "TWS",
   "ui.dev.tws_mix": "Mezclador matricial TWS",
   "ui.dev.tws_mix_enabled": "Usar la matriz",
-  "ui.dev.tws_mix_enabled_hint": "Para auriculares LE Audio. Se aplica desde la próxima conexión.",
+  "ui.dev.tws_mix_enabled_hint": "Para auriculares, tanto LE Audio como clásicos (A2DP). Se aplica desde la próxima conexión.",
   "ui.dev.tws_mix_live": "Los cambios se aplican de inmediato a la transmisión en curso.",
   "ui.dev.tws_mix_next": "Los cambios se guardan y se aplican al instante al transmitir con la matriz.",
   "ui.dev.auracast_mix_preset_mono": "Mono",

@@ -778,7 +778,7 @@
   "ui.dev.tws": "TWS",
   "ui.dev.tws_mix": "Mixeur matriciel TWS",
   "ui.dev.tws_mix_enabled": "Utiliser la matrice",
-  "ui.dev.tws_mix_enabled_hint": "Pour les écouteurs et casques LE Audio. Prend effet à la prochaine connexion.",
+  "ui.dev.tws_mix_enabled_hint": "Pour les écouteurs et casques, en LE Audio comme en classique (A2DP). Prend effet à la prochaine connexion.",
   "ui.dev.tws_mix_live": "Les modifications s'appliquent immédiatement au flux en cours.",
   "ui.dev.tws_mix_next": "Les modifications sont enregistrées et s'appliquent aussitôt en diffusion avec la matrice.",
   "ui.dev.auracast_mix_preset_mono": "Mono",

@@ -778,7 +778,7 @@
   "ui.dev.tws": "TWS",
   "ui.dev.tws_mix": "TWS マトリクスミキサー",
   "ui.dev.tws_mix_enabled": "マトリクスを使用",
-  "ui.dev.tws_mix_enabled_hint": "LE Audio のイヤホン・ヘッドホン用。次回の接続から有効になります。",
+  "ui.dev.tws_mix_enabled_hint": "イヤホン・ヘッドホン用（LE Audio とクラシック A2DP の両方）。次回の接続から有効になります。",
   "ui.dev.tws_mix_live": "変更は再生中のストリームにすぐ反映されます。",
   "ui.dev.tws_mix_next": "変更は保存され、マトリクスでのストリーミング中はすぐ反映されます。",
   "ui.dev.auracast_mix_preset_mono": "モノラル",
