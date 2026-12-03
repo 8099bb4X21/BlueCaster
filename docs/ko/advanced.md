@@ -168,7 +168,7 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 - **SSC (Samsung)** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
 - 이 카드는 개발자 모드에서만 표시됩니다.
 - SSC는 어느 위치에 있든 직접 골랐을 때만 사용됩니다. 개발자 모드가 꺼져 있으면 골라도 사용되지 않습니다.
-- SSC는 아직 Galaxy Buds로 시험하지 않았습니다. 가상 싱크를 상대로 한 엔드투엔드 테스트는 통과했으며, 디코딩한 스트림이 테스트 톤과 일치합니다.
+- SSC는 Galaxy Buds 2에서 재생됩니다([검증된 하드웨어](hardware#headphones) 참고). 다른 Galaxy Buds 모델은 아직 시험하지 않았습니다.
 
 | 샘플링 속도 | 비트 심도 | 비트레이트 | ABR 사용 시 |
 |:--|:--|:--|:--|
@@ -180,6 +180,8 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 - 44.1 kHz와 48 kHz에서는 이어폰이 192 kbps를 알리지 않으면 SSC가 128 kbps로 동작합니다.
 - **ABR**은 연결이 혼잡하면 비트레이트를 낮추고, 연결이 회복되면 다시 높입니다. Galaxy 휴대폰도 같은 방식으로 동작합니다.
 - 명령줄에서는 `-c ssc`를 사용합니다. 96 kHz로 보내려면 `--rate 96000`을 추가하세요.
+- 44.1 kHz와 48 kHz에서는 192 kbps가 가장 높은 비트레이트입니다. 192 kbps를 넘는 것은 96 kHz 모드뿐이며, 96 kHz 모드를 알리는 이어폰에서만 쓸 수 있습니다.
+- Galaxy Buds 2는 16비트 44.1 kHz와 48 kHz, 24비트 48 kHz를 알리지만 96 kHz 모드는 알리지 않습니다. 그래서 Galaxy Buds 2에서는 SSC가 48 kHz, 24비트, 192 kbps로 동작합니다.
 - BlueCaster는 Samsung과 제휴 관계가 없으며, BlueCaster의 SSC 지원은 Samsung의 인증을 받지 않았습니다.
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
