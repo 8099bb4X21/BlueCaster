@@ -1812,7 +1812,8 @@ impl<'a> LeCtx<'a> {
                         if ctx.device_on(id, con).is_none() {
                             return;
                         }
-                        if status == 0 && db.hash.is_some_and(|h| value == h) {
+                        let same = status == 0 && db.hash.is_some_and(|h| value == h);
+                        if same && !lacks_audio(&db.services) {
                             tracing::info!(
                                 "LE Audio: {}: services unchanged (Database Hash), discovery skipped",
                                 db.address
@@ -1822,7 +1823,13 @@ impl<'a> LeCtx<'a> {
                             tracing::info!(
                                 "LE Audio: {}: Database Hash {} (0x{status:02x}), discovering the services",
                                 db.address,
-                                if status == 0 { "changed" } else { "not read" }
+                                if status != 0 {
+                                    "not read"
+                                } else if same {
+                                    "unchanged, but the kept services have no audio service"
+                                } else {
+                                    "changed"
+                                }
                             );
                             ctx.discover(id, con, Some(file));
                         }
@@ -3196,6 +3203,16 @@ impl LePoster {
 /// The stream's jitter buffer, shared by [`super::LeSduSink`] (encode
 /// thread) and the ISO sender (BTstack thread)
 pub type SharedSduQueue = Arc<Mutex<SduQueue>>;
+
+/// Kept services without ASCS or ASHA are not trusted on their Database Hash
+/// alone: OnePlus Buds Pro 4 (issue #671) were discovered in pairing mode,
+/// with 9 services and no LE Audio, and then answered every later connection
+/// with the same Database Hash, so every stream to them failed on that kept
+/// list. A new discovery costs about a second, and only on devices that look
+/// like they cannot stream at all.
+fn lacks_audio(services: &[GattService]) -> bool {
+    !services.iter().any(|s| s.uuid16 == UUID_SERVICE_ASCS || s.uuid16 == super::modules::asha::UUID_SERVICE_ASHA)
+}
 
 /// The services' UUIDs for the log: 16-bit ones short (0x184E), 128-bit
 /// ones in full, secondary ones marked. Which services a device offers tells
