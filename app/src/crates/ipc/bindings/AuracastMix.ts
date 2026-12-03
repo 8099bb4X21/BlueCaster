@@ -59,6 +59,11 @@ width_rear: Array<number>,
  */
 width_split_hz: number, 
 /**
+ * The rear pair's split while `width_rear` is set (Hz; 0 or missing:
+ * `width_split_hz`)
+ */
+width_rear_split_hz: number, 
+/**
  * The broadcast's equalizers: the fronts', the rear's and the centre's
  * (None or missing: the fronts'), the subwoofer's. Not for TWS.
  */

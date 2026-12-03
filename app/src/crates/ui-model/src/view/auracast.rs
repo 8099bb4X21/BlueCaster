@@ -1004,6 +1004,16 @@ pub fn rear_width_pair(mix: &ipc::AuracastMix) -> [f32; 2] {
     if mix.width_rear.is_empty() { width_pair(&mix.width) } else { width_pair(&mix.width_rear) }
 }
 
+/// The rear pair's split in force (as one of [`WIDTH_SPLIT_CHOICES`]): its
+/// own only while its width is its own
+pub fn rear_split_choice(mix: &ipc::AuracastMix) -> u32 {
+    if !mix.width_rear.is_empty() && mix.width_rear_split_hz > 0.0 {
+        width_split_choice(mix.width_rear_split_hz)
+    } else {
+        width_split_choice(mix.width_split_hz)
+    }
+}
+
 /// The subwoofer's cut in force (Hz, as one of [`CROSSOVER_CHOICES`])
 pub fn sub_cut_choice(mix: &ipc::AuracastMix) -> u32 {
     if mix.sub_crossover_hz > 0.0 { crossover_choice(mix.sub_crossover_hz) } else { crossover_choice(mix.crossover_hz) }

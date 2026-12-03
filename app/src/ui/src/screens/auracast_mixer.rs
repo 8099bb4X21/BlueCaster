@@ -26,8 +26,8 @@ use ui_model::i18n::t;
 use ui_model::view::auracast::{
     CROSSOVER_CHOICES, FULL_RANGE_DEFAULT, INPUT_NAMES, MAX_GAIN, MIX_SEND_MS, MixEq, Unit, WIDTH_CHOICES,
     WIDTH_SPLIT_CHOICES, can_save_preset, crossover_choice, delay_from, delay_in, flag, full_range, gain_text, heard,
-    num, output_names, preset_label, rear_width_pair, set_flag, sub_cut_choice, width_choice, width_pair,
-    width_split_choice,
+    num, output_names, preset_label, rear_split_choice, rear_width_pair, set_flag, sub_cut_choice, width_choice,
+    width_pair, width_split_choice,
 };
 
 use crate::app;
@@ -394,13 +394,98 @@ impl AuracastMixer {
         );
     }
 
+    /// One part of the settings in a dialog, opened from its block of the
+    /// signal chain
+    pub(crate) fn open_part(&mut self, part: MixPart, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity();
+        let title = match &part {
+            MixPart::Matrix => t("ui.dev.chain_matrix"),
+            MixPart::Width { rear: false } => t("ui.dev.chain_width"),
+            MixPart::Width { rear: true } => format!("{}: {}", t("ui.dev.chain_width"), t("ui.dev.mix_eq_rear")),
+            MixPart::Crossover => t("ui.dev.auracast_mix_crossover"),
+            MixPart::Outputs(_) => t("ui.dev.chain_output"),
+        };
+        dialog::ask(
+            dialog::Question::new(title),
+            move |_, cx| this.update(cx, |m, cx| m.part_body(&part, cx)).into_any_element(),
+            |_, _| {},
+            window,
+            cx,
+        );
+    }
+
+    fn part_body(&mut self, part: &MixPart, cx: &mut Context<Self>) -> Div {
+        let Some(st) = self.state.clone() else { return div() };
+        let mix = &st.mix;
+        let d = div().flex().flex_col().gap(theme::S3);
+        match part {
+            MixPart::Matrix => d.child(self.matrix_part(&st, cx)).child(self.unit_row(cx)),
+            MixPart::Width { rear: false } => {
+                d.child(self.width_front_rows(mix, cx)).child(ui::hint(t("ui.dev.mix_width_hint"), cx))
+            }
+            MixPart::Width { rear: true } => {
+                d.child(self.width_rear_rows(mix, cx)).child(ui::hint(t("ui.dev.mix_width_hint"), cx))
+            }
+            MixPart::Crossover => d
+                .child(self.crossover_rows(mix, cx))
+                .when(st.sub != AuracastSub::None && !self.tws(), |d| d.child(self.sub_cut_rows(mix, cx))),
+            MixPart::Outputs(lanes) => d.child(self.outputs_part(&st, lanes, cx)).child(self.unit_row(cx)),
+        }
+    }
+
+    /// The delay and the polarity of `lanes`, a line each
+    fn outputs_part(&self, st: &AuracastMixState, lanes: &[usize], cx: &mut Context<Self>) -> Div {
+        let names = self.output_names(st.sub);
+        let unit = match self.unit {
+            Unit::Ms => t("ui.dev.auracast_mix_ms"),
+            Unit::M => t("ui.dev.auracast_mix_m"),
+        };
+        let rows = lanes.iter().filter_map(|&r| {
+            let out = *names.get(r)?;
+            let invert = st.mix.invert.get(r).copied().unwrap_or(false);
+            Some(
+                ui::row()
+                    .justify_start()
+                    .gap(theme::S3)
+                    .child(div().w(px(48.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).child(out))
+                    .child(div().child(t("ui.dev.auracast_mix_delay")))
+                    .child(
+                        Input::new(&self.input(MixField::Delay(r)))
+                            .aria_label(SharedString::from(format!("{} {out}", t("ui.dev.auracast_mix_delay"))))
+                            .w(px(96.)),
+                    )
+                    .child(div().text_color(cx.palette().text_2).child(unit.clone()))
+                    .child(div().ml(theme::S4).child(t("ui.dev.auracast_mix_invert")))
+                    .child(
+                        Switch::new(("mix-part-invert", r))
+                            .small()
+                            .checked(invert)
+                            .accessibility_label(SharedString::from(format!(
+                                "{} {out}",
+                                t("ui.dev.auracast_mix_invert")
+                            )))
+                            .on_change(
+                                cx.listener(move |this, v: &bool, window, cx| this.set_invert(r, *v, window, cx)),
+                            ),
+                    ),
+            )
+        });
+        div().flex().flex_col().gap(theme::S2).children(rows)
+    }
+
+    fn set_invert(&mut self, r: usize, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut mix) = self.mix().cloned() else { return };
+        if let Some(x) = mix.invert.get_mut(r) {
+            *x = on;
+        }
+        self.change(mix, window, cx);
+    }
+
     /// The dialog's content: the rear's and the centre's may follow the
     /// fronts'; the subwoofer's has its cut above the editor
     fn eq_dialog_body(&mut self, g: MixEq, editor: &Entity<MediaEqEditor>, cx: &mut Context<Self>) -> Div {
         let Some(mix) = self.mix().cloned() else { return div() };
         let as_front = g.as_front(&mix);
-        let cut = sub_cut_choice(&mix);
-        let linked = mix.sub_crossover_hz <= 0.0;
         div()
             .flex()
             .flex_col()
@@ -416,59 +501,69 @@ impl AuracastMixer {
                     cx,
                 ))
             })
-            .when(g == MixEq::Sub, |d| {
-                let this = cx.entity().downgrade();
-                let select = ui::select_labelled(
-                    "mix-sub-cut",
-                    t("ui.dev.mix_sub_cut"),
-                    &cut,
-                    CROSSOVER_CHOICES.iter().map(|hz| Choice::new(*hz, format!("{hz} Hz"))).collect(),
-                    false,
-                    move |hz: &u32, _, cx| {
-                        let hz = *hz as f32;
-                        let _ = this.update(cx, |m, cx| {
-                            if let Some(mix) = m.mix().cloned() {
-                                // Linked: both cuts move
-                                let next = if mix.sub_crossover_hz <= 0.0 {
-                                    AuracastMix { crossover_hz: hz, ..mix }
-                                } else {
-                                    AuracastMix { sub_crossover_hz: hz, ..mix }
-                                };
-                                m.send(next, cx);
-                            }
-                        });
-                    },
-                );
-                d.child(
-                    ui::row()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .gap(px(2.))
-                                .child(t("ui.dev.mix_sub_cut"))
-                                .child(ui::hint(t("ui.dev.mix_sub_cut_hint"), cx)),
-                        )
-                        .child(select),
-                )
-                .child(ui::toggle(
-                    "mix-sub-cut-linked",
-                    t("ui.dev.mix_sub_cut_linked"),
-                    Some(t("ui.dev.mix_sub_cut_linked_hint").into()),
-                    linked,
-                    false,
-                    cx.listener(|this, v: &bool, _, cx| {
-                        if let Some(mix) = this.mix().cloned() {
-                            let sub = if *v { 0.0 } else { mix.crossover_hz.max(1.0) };
-                            this.send(AuracastMix { sub_crossover_hz: sub, ..mix }, cx);
-                        }
-                    }),
-                    cx,
-                ))
-            })
+            .when(g == MixEq::Sub, |d| d.child(self.sub_cut_rows(&mix, cx)))
             .child(editor.clone())
+    }
+
+    /// The subwoofer's low pass, and whether it follows the fronts' high
+    /// pass
+    fn sub_cut_rows(&self, mix: &AuracastMix, cx: &mut Context<Self>) -> Div {
+        let cut = sub_cut_choice(mix);
+        let linked = mix.sub_crossover_hz <= 0.0;
+        let this = cx.entity().downgrade();
+        let select = ui::select_labelled(
+            "mix-sub-cut",
+            t("ui.dev.mix_sub_cut"),
+            &cut,
+            CROSSOVER_CHOICES.iter().map(|hz| Choice::new(*hz, format!("{hz} Hz"))).collect(),
+            false,
+            move |hz: &u32, _, cx| {
+                let hz = *hz as f32;
+                let _ = this.update(cx, |m, cx| {
+                    if let Some(mix) = m.mix().cloned() {
+                        // Linked: both cuts move
+                        let next = if mix.sub_crossover_hz <= 0.0 {
+                            AuracastMix { crossover_hz: hz, ..mix }
+                        } else {
+                            AuracastMix { sub_crossover_hz: hz, ..mix }
+                        };
+                        m.send(next, cx);
+                    }
+                });
+            },
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S2)
+            .child(
+                ui::row()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(t("ui.dev.mix_sub_cut"))
+                            .child(ui::hint(t("ui.dev.mix_sub_cut_hint"), cx)),
+                    )
+                    .child(select),
+            )
+            .child(ui::toggle(
+                "mix-sub-cut-linked",
+                t("ui.dev.mix_sub_cut_linked"),
+                Some(t("ui.dev.mix_sub_cut_linked_hint").into()),
+                linked,
+                false,
+                cx.listener(|this, v: &bool, _, cx| {
+                    if let Some(mix) = this.mix().cloned() {
+                        let sub = if *v { 0.0 } else { mix.crossover_hz.max(1.0) };
+                        this.send(AuracastMix { sub_crossover_hz: sub, ..mix }, cx);
+                    }
+                }),
+                cx,
+            ))
     }
 
     /// The broadcast's equalizers, a line each (its editor in a dialog)
@@ -674,14 +769,22 @@ impl AuracastMixer {
             .child(full_range)
     }
 
-    /// The stereo width after the matrix: below and above the split, and
-    /// the split
+    /// The stereo width after the matrix: the front pair's, and the rear's
+    /// when `rear`
     fn width_rows(&self, mix: &AuracastMix, rear: bool, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S2)
+            .child(self.width_front_rows(mix, cx))
+            .when(rear, |d| d.child(self.width_rear_rows(mix, cx)))
+            .child(ui::hint(t("ui.dev.mix_width_hint"), cx))
+    }
+
+    /// The front pair's width below and above its split, and the split
+    fn width_front_rows(&self, mix: &AuracastMix, cx: &mut Context<Self>) -> Div {
         // The selects borrow their values: kept here while the rows are made
         let (low_pct, high_pct) = (width_choice(&mix.width, 0), width_choice(&mix.width, 1));
-        let rear_w = rear_width_pair(mix);
-        let rear_pct = rear_w.map(|w| width_choice(&[w], 0));
-        let rear_as_front = mix.width_rear.is_empty();
         let split_hz = width_split_choice(mix.width_split_hz);
         let on_width = |i: usize| {
             let this = cx.entity().downgrade();
@@ -696,14 +799,19 @@ impl AuracastMixer {
                 });
             }
         };
-        let percents = || WIDTH_CHOICES.iter().map(|p| Choice::new(*p, format!("{p} %"))).collect();
-        let low =
-            ui::select_labelled("mix-width-low", t("ui.dev.mix_width_low"), &low_pct, percents(), false, on_width(0));
+        let low = ui::select_labelled(
+            "mix-width-low",
+            t("ui.dev.mix_width_low"),
+            &low_pct,
+            width_percents(),
+            false,
+            on_width(0),
+        );
         let high = ui::select_labelled(
             "mix-width-high",
             t("ui.dev.mix_width_high"),
             &high_pct,
-            percents(),
+            width_percents(),
             false,
             on_width(1),
         );
@@ -712,7 +820,7 @@ impl AuracastMixer {
             "mix-width-split",
             t("ui.dev.mix_width_split"),
             &split_hz,
-            WIDTH_SPLIT_CHOICES.iter().map(|hz| Choice::new(*hz, format!("{hz} Hz"))).collect(),
+            width_splits(),
             false,
             move |hz: &u32, window, cx| {
                 let hz = *hz as f32;
@@ -723,9 +831,21 @@ impl AuracastMixer {
                 });
             },
         );
-        fn row(label: SharedString, control: impl gpui_kit::IntoElement) -> Div {
-            ui::row().child(div().flex_1().min_w_0().child(label)).child(control)
-        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S2)
+            .child(labelled_row(t("ui.dev.mix_width_low").into(), low))
+            .child(labelled_row(t("ui.dev.mix_width_high").into(), high))
+            .child(labelled_row(t("ui.dev.mix_width_split").into(), split))
+    }
+
+    /// The rear pair's width: as the front's, or its own below and above a
+    /// split of its own
+    fn width_rear_rows(&self, mix: &AuracastMix, cx: &mut Context<Self>) -> Div {
+        let rear_pct = rear_width_pair(mix).map(|w| width_choice(&[w], 0));
+        let rear_as_front = mix.width_rear.is_empty();
+        let split_hz = rear_split_choice(mix);
         let on_rear = |i: usize| {
             let this = cx.entity().downgrade();
             move |p: &u32, _: &mut Window, cx: &mut gpui_kit::App| {
@@ -739,86 +859,69 @@ impl AuracastMixer {
                 });
             }
         };
-        let rear_rows = rear.then(|| {
-            let toggle = ui::toggle(
-                "mix-width-rear-as-front",
-                t("ui.dev.mix_width_rear_as_front"),
-                None,
-                rear_as_front,
-                false,
-                cx.listener(|this, v: &bool, _, cx| {
-                    if let Some(mix) = this.mix().cloned() {
-                        let w = if *v { Vec::new() } else { width_pair(&mix.width).to_vec() };
-                        this.send(AuracastMix { width_rear: w, ..mix }, cx);
+        let toggle = ui::toggle(
+            "mix-width-rear-as-front",
+            t("ui.dev.mix_width_rear_as_front"),
+            None,
+            rear_as_front,
+            false,
+            cx.listener(|this, v: &bool, _, cx| {
+                if let Some(mix) = this.mix().cloned() {
+                    let (w, split) =
+                        if *v { (Vec::new(), 0.0) } else { (width_pair(&mix.width).to_vec(), mix.width_split_hz) };
+                    this.send(AuracastMix { width_rear: w, width_rear_split_hz: split, ..mix }, cx);
+                }
+            }),
+            cx,
+        );
+        let low = ui::select_labelled(
+            "mix-width-rear-low",
+            t("ui.dev.mix_width_rear_low"),
+            &rear_pct[0],
+            width_percents(),
+            false,
+            on_rear(0),
+        );
+        let high = ui::select_labelled(
+            "mix-width-rear-high",
+            t("ui.dev.mix_width_rear_high"),
+            &rear_pct[1],
+            width_percents(),
+            false,
+            on_rear(1),
+        );
+        let this = cx.entity().downgrade();
+        let split = ui::select_labelled(
+            "mix-width-rear-split",
+            t("ui.dev.mix_width_rear_split"),
+            &split_hz,
+            width_splits(),
+            false,
+            move |hz: &u32, _, cx| {
+                let hz = *hz as f32;
+                let _ = this.update(cx, |m, cx| {
+                    if let Some(mix) = m.mix().cloned() {
+                        m.send(AuracastMix { width_rear_split_hz: hz, ..mix }, cx);
                     }
-                }),
-                cx,
-            );
-            let low = ui::select_labelled(
-                "mix-width-rear-low",
-                t("ui.dev.mix_width_rear_low"),
-                &rear_pct[0],
-                percents(),
-                false,
-                on_rear(0),
-            );
-            let high = ui::select_labelled(
-                "mix-width-rear-high",
-                t("ui.dev.mix_width_rear_high"),
-                &rear_pct[1],
-                percents(),
-                false,
-                on_rear(1),
-            );
-            div().flex().flex_col().gap(theme::S2).child(toggle).when(!rear_as_front, |d| {
-                d.child(row(t("ui.dev.mix_width_rear_low").into(), low))
-                    .child(row(t("ui.dev.mix_width_rear_high").into(), high))
-            })
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S2)
-            .child(row(t("ui.dev.mix_width_low").into(), low))
-            .child(row(t("ui.dev.mix_width_high").into(), high))
-            .children(rear_rows)
-            .child(row(t("ui.dev.mix_width_split").into(), split))
-            .child(ui::hint(t("ui.dev.mix_width_hint"), cx))
+                });
+            },
+        );
+        div().flex().flex_col().gap(theme::S2).child(toggle).when(!rear_as_front, |d| {
+            d.child(labelled_row(t("ui.dev.mix_width_rear_low").into(), low))
+                .child(labelled_row(t("ui.dev.mix_width_rear_high").into(), high))
+                .child(labelled_row(t("ui.dev.mix_width_rear_split").into(), split))
+        })
     }
 
     fn input(&self, kind: MixField) -> Entity<InputState> {
         self.fields.iter().find(|(k, _)| *k == kind).map(|(_, i)| i.clone()).expect("every field has an input")
     }
 
-    /// The mixer's section with `children` (the broadcast's own settings) at
-    /// the top of the frame; None until its state is read
-    pub fn section(&mut self, children: Vec<AnyElement>, cx: &mut Context<Self>) -> Option<Div> {
-        let st = self.state.clone()?;
+    /// The matrix: auto with its levels, or the grid by hand; each output's
+    /// delay and polarity
+    fn matrix_part(&self, st: &AuracastMixState, cx: &mut Context<Self>) -> Div {
         let p = *cx.palette();
         let mix = &st.mix;
-        let builtin: Vec<&str> = st.presets.iter().filter(|p| p.builtin).map(|p| p.name.as_str()).collect();
-        let preset_name = self.preset_name.read(cx).value().to_string();
-        let can_save = can_save_preset(&preset_name, &builtin);
-        let selected_mine = st.presets.iter().any(|p| p.name == self.preset && !p.builtin);
-
-        let mut presets = vec![Choice::new(String::new(), t("ui.dev.auracast_mix_preset_pick")).disabled(true)];
-        presets.extend(st.presets.iter().map(|p| {
-            let group = if p.builtin { t("ui.dev.auracast_mix_builtin") } else { t("ui.dev.auracast_mix_mine") };
-            Choice::new(p.name.clone(), preset_label(&p.name, p.builtin)).group(group)
-        }));
-        let this = cx.entity().downgrade();
-        let preset_select = ui::select_labelled(
-            "mix-preset",
-            t("ui.dev.auracast_mix_preset"),
-            &self.preset,
-            presets,
-            false,
-            move |v: &String, window, cx| {
-                let v = v.clone();
-                let _ = this.update(cx, |m, cx| m.choose_preset(&v, window, cx));
-            },
-        );
-
         let unit_label = match self.unit {
             Unit::Ms => t("ui.dev.auracast_mix_ms"),
             Unit::M => t("ui.dev.auracast_mix_m"),
@@ -984,11 +1087,7 @@ impl AuracastMixer {
                                         t("ui.dev.auracast_mix_invert")
                                     )))
                                     .on_change(cx.listener(move |this, v: &bool, window, cx| {
-                                        let Some(mut mix) = this.mix().cloned() else { return };
-                                        if let Some(x) = mix.invert.get_mut(r) {
-                                            *x = *v;
-                                        }
-                                        this.change(mix, window, cx);
+                                        this.set_invert(r, *v, window, cx)
                                     })),
                             ),
                         )
@@ -1037,6 +1136,102 @@ impl AuracastMixer {
             }),
             cx,
         );
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S2)
+            .child(auto_row)
+            .when(mix.auto, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme::S4)
+                        .py(theme::S2)
+                        .child(level(t("ui.dev.auracast_mix_center"), MixField::Center))
+                        .child(level(t("ui.dev.auracast_mix_lfe"), MixField::Lfe))
+                        .child(level(t("ui.dev.auracast_mix_surround"), MixField::Surround))
+                        .child(ui::check(
+                            "mix-normalize",
+                            t("ui.dev.auracast_mix_normalize"),
+                            mix.normalize,
+                            false,
+                            cx.listener(|this, v: &bool, window, cx| {
+                                if let Some(mix) = this.mix().cloned() {
+                                    this.change(AuracastMix { normalize: *v, ..mix }, window, cx);
+                                }
+                            }),
+                        )),
+                )
+            })
+            .child(div().id("mix-scroll").py(theme::S2).child(grid).overflow_x_scrollbar())
+            .child(ui::hint(t("ui.dev.auracast_mix_solo_hint"), cx))
+            .when(show_full, |d| d.child(ui::hint(t("ui.dev.auracast_mix_full_range_hint"), cx)))
+    }
+
+    /// The delays' unit
+    fn unit_row(&self, cx: &mut Context<Self>) -> Div {
+        ui::row()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(t("ui.dev.auracast_mix_unit"))
+                    .child(ui::hint(t("ui.dev.auracast_mix_delay_hint"), cx)),
+            )
+            .child(ui::segmented(
+                "mix-unit",
+                &self.unit,
+                vec![
+                    Choice::new(Unit::Ms, t("ui.dev.auracast_mix_ms")),
+                    Choice::new(Unit::M, t("ui.dev.auracast_mix_m")),
+                ],
+                {
+                    let this = cx.entity().downgrade();
+                    move |v: &Unit, window, cx| {
+                        let v = *v;
+                        let _ = this.update(cx, |m, cx| {
+                            m.unit = v;
+                            m.sync_fields(window, cx);
+                            cx.notify();
+                        });
+                    }
+                },
+            ))
+    }
+
+    /// The mixer's section with `children` (the broadcast's own settings) at
+    /// the top of the frame; None until its state is read
+    pub fn section(&mut self, children: Vec<AnyElement>, cx: &mut Context<Self>) -> Option<Div> {
+        let st = self.state.clone()?;
+        let mix = &st.mix;
+        let builtin: Vec<&str> = st.presets.iter().filter(|p| p.builtin).map(|p| p.name.as_str()).collect();
+        let preset_name = self.preset_name.read(cx).value().to_string();
+        let can_save = can_save_preset(&preset_name, &builtin);
+        let selected_mine = st.presets.iter().any(|p| p.name == self.preset && !p.builtin);
+
+        let mut presets = vec![Choice::new(String::new(), t("ui.dev.auracast_mix_preset_pick")).disabled(true)];
+        presets.extend(st.presets.iter().map(|p| {
+            let group = if p.builtin { t("ui.dev.auracast_mix_builtin") } else { t("ui.dev.auracast_mix_mine") };
+            Choice::new(p.name.clone(), preset_label(&p.name, p.builtin)).group(group)
+        }));
+        let this = cx.entity().downgrade();
+        let preset_select = ui::select_labelled(
+            "mix-preset",
+            t("ui.dev.auracast_mix_preset"),
+            &self.preset,
+            presets,
+            false,
+            move |v: &String, window, cx| {
+                let v = v.clone();
+                let _ = this.update(cx, |m, cx| m.choose_preset(&v, window, cx));
+            },
+        );
+
         let tws = self.tws();
         let live_hint = match (tws, st.live) {
             (false, true) => t("ui.dev.auracast_mix_live"),
@@ -1079,72 +1274,41 @@ impl AuracastMixer {
                         )
                     }),
             )
-            .child(auto_row)
-            .when(mix.auto, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(theme::S4)
-                        .py(theme::S2)
-                        .child(level(t("ui.dev.auracast_mix_center"), MixField::Center))
-                        .child(level(t("ui.dev.auracast_mix_lfe"), MixField::Lfe))
-                        .child(level(t("ui.dev.auracast_mix_surround"), MixField::Surround))
-                        .child(ui::check(
-                            "mix-normalize",
-                            t("ui.dev.auracast_mix_normalize"),
-                            mix.normalize,
-                            false,
-                            cx.listener(|this, v: &bool, window, cx| {
-                                if let Some(mix) = this.mix().cloned() {
-                                    this.change(AuracastMix { normalize: *v, ..mix }, window, cx);
-                                }
-                            }),
-                        )),
-                )
-            })
-            .child(div().id("mix-scroll").py(theme::S2).child(grid).overflow_x_scrollbar())
-            .child(ui::hint(t("ui.dev.auracast_mix_solo_hint"), cx))
-            .when(show_full, |d| d.child(ui::hint(t("ui.dev.auracast_mix_full_range_hint"), cx)))
+            .child(self.matrix_part(&st, cx))
             .child(self.width_rows(mix, st.rear && st.sub == AuracastSub::None && !tws, cx))
             .when(st.sub != AuracastSub::None, |d| d.child(self.crossover_rows(mix, cx)))
             .when(!tws, |d| d.child(self.eq_rows(&st, cx)))
             .when(!st.rear && !tws, |d| d.child(ui::hint(t("ui.dev.auracast_mix_no_rear"), cx)))
-            .child(
-                ui::row()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(t("ui.dev.auracast_mix_unit"))
-                            .child(ui::hint(t("ui.dev.auracast_mix_delay_hint"), cx)),
-                    )
-                    .child(ui::segmented(
-                        "mix-unit",
-                        &self.unit,
-                        vec![
-                            Choice::new(Unit::Ms, t("ui.dev.auracast_mix_ms")),
-                            Choice::new(Unit::M, t("ui.dev.auracast_mix_m")),
-                        ],
-                        {
-                            let this = cx.entity().downgrade();
-                            move |v: &Unit, window, cx| {
-                                let v = *v;
-                                let _ = this.update(cx, |m, cx| {
-                                    m.unit = v;
-                                    m.sync_fields(window, cx);
-                                    cx.notify();
-                                });
-                            }
-                        },
-                    )),
-            );
+            .child(self.unit_row(cx));
         Some(section)
     }
+}
+
+/// A part of the mixer's settings that a block of the signal chain opens
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum MixPart {
+    Matrix,
+    /// A pair's width: the front's, or the rear's
+    Width {
+        rear: bool,
+    },
+    /// The fronts' high pass and the subwoofer's low pass
+    Crossover,
+    /// The delay and the polarity of these outputs
+    Outputs(Vec<usize>),
+}
+
+/// A select's line: its name on the left
+fn labelled_row(label: SharedString, control: impl gpui_kit::IntoElement) -> Div {
+    ui::row().child(div().flex_1().min_w_0().child(label)).child(control)
+}
+
+fn width_percents() -> Vec<Choice<u32>> {
+    WIDTH_CHOICES.iter().map(|p| Choice::new(*p, format!("{p} %"))).collect()
+}
+
+fn width_splits() -> Vec<Choice<u32>> {
+    WIDTH_SPLIT_CHOICES.iter().map(|hz| Choice::new(*hz, format!("{hz} Hz"))).collect()
 }
 
 #[cfg(test)]

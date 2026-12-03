@@ -984,6 +984,9 @@ pub struct AuracastMix {
     /// Where the low width gives way to the high one (Hz, 100 to 2000; 0
     /// or missing: 300)
     pub width_split_hz: f32,
+    /// The rear pair's split while `width_rear` is set (Hz; 0 or missing:
+    /// `width_split_hz`)
+    pub width_rear_split_hz: f32,
     /// The broadcast's equalizers: the fronts', the rear's and the centre's
     /// (None or missing: the fronts'), the subwoofer's. Not for TWS.
     pub eq_front: MediaEq,

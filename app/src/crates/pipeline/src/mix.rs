@@ -207,6 +207,8 @@ pub struct MixSettings {
     /// The rear pair's (RL RR) width; None: as the front's
     pub width_rear: Option<[f32; 2]>,
     pub width_split_hz: f32,
+    /// The rear pair's split while its width is its own; None: the front's
+    pub width_rear_split_hz: Option<f32>,
     /// The outputs' equalizers by [`EqGroup`]; the rear's and the centre's
     /// are the front's while `eq_as_front` says so
     pub eq: [EqSettings; 4],
@@ -237,6 +239,7 @@ impl Default for MixSettings {
             width: [1.0; 2],
             width_rear: None,
             width_split_hz: WIDTH_SPLIT_DEFAULT_HZ,
+            width_rear_split_hz: None,
             eq: [EqSettings::OFF; 4],
             eq_as_front: EQ_AS_FRONT_DEFAULT,
             solo_in: [false; INPUTS],
@@ -272,6 +275,8 @@ impl MixSettings {
             *w = fin(*w, 0.0, WIDTH_MAX, 1.0);
         }
         self.width_split_hz = fin(self.width_split_hz, WIDTH_SPLIT_MIN_HZ, WIDTH_SPLIT_MAX_HZ, WIDTH_SPLIT_DEFAULT_HZ);
+        self.width_rear_split_hz =
+            self.width_rear_split_hz.map(|f| fin(f, WIDTH_SPLIT_MIN_HZ, WIDTH_SPLIT_MAX_HZ, self.width_split_hz));
         self
     }
 
@@ -283,6 +288,12 @@ impl MixSettings {
     /// The rear pair's width in force
     pub fn rear_width(&self) -> [f32; 2] {
         self.width_rear.unwrap_or(self.width)
+    }
+
+    /// The rear pair's split in force (Hz): its own only while its width
+    /// is its own
+    pub fn rear_split_hz(&self) -> f32 {
+        self.width_rear.and(self.width_rear_split_hz).unwrap_or(self.width_split_hz)
     }
 
     /// The subwoofer's low pass in force (Hz)
@@ -629,8 +640,8 @@ struct Width {
     w: [[f32; 2]; 2],
     /// Per pair: the level that keeps a wider pair under full scale
     gain: [f32; 2],
-    /// The low pass's coefficient
-    a: f32,
+    /// Per pair: the low pass's coefficient
+    a: [f32; 2],
     /// Per pair: the low pass's state
     low: [f32; 2],
     /// The pairs it applies to: FL FR, and RL RR when they are speakers
@@ -649,7 +660,8 @@ impl Width {
             let widest = w[0].max(w[1]);
             *g = if widest > 1.0 { 2.0 / (1.0 + widest) } else { 1.0 };
         }
-        self.a = 1.0 - (-2.0 * std::f32::consts::PI * s.width_split_hz / rate).exp();
+        let coef = |hz: f32| 1.0 - (-2.0 * std::f32::consts::PI * hz / rate).exp();
+        self.a = [coef(s.width_split_hz), coef(s.rear_split_hz())];
         self.pairs = if outputs == Outputs::Rear { 2 } else { 1 };
     }
 
@@ -662,7 +674,7 @@ impl Width {
             let (l, r) = (s[2 * p], s[2 * p + 1]);
             let (mid, side) = (0.5 * (l + r), 0.5 * (l - r));
             let low = &mut self.low[p];
-            *low += self.a * (side - *low);
+            *low += self.a[p] * (side - *low);
             let side = self.w[p][0] * *low + self.w[p][1] * (side - *low);
             s[2 * p] = (mid + side) * self.gain[p];
             s[2 * p + 1] = (mid - side) * self.gain[p];
@@ -695,7 +707,7 @@ impl Mixer {
             pos: 0,
             cap,
             crossover: [None; LANES],
-            width: Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: 0.0, low: [0.0; 2], pairs: 1 },
+            width: Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: [0.0; 2], low: [0.0; 2], pairs: 1 },
             eq: std::array::from_fn(|l| {
                 outputs.eq_groups()[l].map(|g| {
                     let h = EqHandle::default();
@@ -754,11 +766,12 @@ impl Mixer {
             },
             if s.width_set() {
                 format!(
-                    ", stereo width {:.0} % below {} Hz, {:.0} % above (rear {:.0} %, {:.0} %)",
+                    ", stereo width {:.0} % below {} Hz, {:.0} % above (rear {:.0} % below {} Hz, {:.0} %)",
                     s.width[0] * 100.0,
                     s.width_split_hz,
                     s.width[1] * 100.0,
                     s.rear_width()[0] * 100.0,
+                    s.rear_split_hz(),
                     s.rear_width()[1] * 100.0
                 )
             } else {
@@ -954,6 +967,21 @@ mod tests {
             assert_eq!((out[0], out[1]), (x, 0.1));
             assert!(close(out[2], (x + 0.1) / 2.0) && close(out[3], out[2]), "{out:?}");
         }
+    }
+
+    /// The rear pair splits at a frequency of its own only while its width
+    /// is its own
+    #[test]
+    fn the_rear_split_apart_from_the_front() {
+        let s = MixSettings { width_split_hz: 300.0, width_rear_split_hz: Some(800.0), ..MixSettings::default() };
+        assert_eq!(s.rear_split_hz(), 300.0);
+        let s = MixSettings { width_rear: Some([0.5, 1.5]), ..s };
+        assert_eq!(s.rear_split_hz(), 800.0);
+        let s = MixSettings { width_rear_split_hz: Some(1.0e6), ..s }.held();
+        assert_eq!(s.rear_split_hz(), WIDTH_SPLIT_MAX_HZ);
+        let mut w = Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: [0.0; 2], low: [0.0; 2], pairs: 1 };
+        w.set(&MixSettings { width_rear_split_hz: Some(800.0), ..s }, 48_000.0, Outputs::Rear);
+        assert!(w.a[1] > w.a[0] * 2.0, "{:?}", w.a);
     }
 
     /// The subwoofer's low pass apart from the fronts' high pass

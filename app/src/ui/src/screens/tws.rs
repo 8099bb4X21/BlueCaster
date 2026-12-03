@@ -47,7 +47,12 @@ impl Tws {
 impl Render for Tws {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let section = self.mixer.update(cx, |m, cx| m.section(Vec::new(), cx));
-        let chain = ui::signal_chain::signal_chain(self.mixer.read(cx).state(), self.core.read(cx).snap(), cx);
+        let chain = ui::signal_chain::signal_chain(
+            self.mixer.read(cx).state(),
+            self.core.read(cx).snap(),
+            self.mixer.downgrade(),
+            cx,
+        );
         let chain = ui::section(t("ui.dev.chain"), None, cx).child(ui::hint(t("ui.dev.chain_hint"), cx)).child(chain);
         div().flex().flex_col().gap(theme::S4).child(chain).children(section)
     }

@@ -2,14 +2,15 @@
 //! Classic) as blocks in the order the audio goes through them (matrix, crossfeed,
 //! playback EQ, stereo width, delay and polarity), each with a small
 //! drawing of what its settings in force do. A block that changes nothing
-//! is greyed. A click on the EQ opens its editor (the streaming device's),
-//! one on the crossfeed a dialog to choose its preset.
+//! is greyed. A click on a block opens its settings: the EQ its editor (the
+//! streaming device's), the crossfeed a dialog to choose its preset, the
+//! matrix, the width and the outputs their part of the mixer's settings.
 //!
 //! Developer > Auracast ([`auracast_chain`]): the broadcast's chain as a row
 //! per group of outputs (front, rear, centre, subwoofer: EQ, crossover,
 //! width, delay and polarity) under the matrix and the result: each group's
 //! level over frequency with its EQ and crossover, and the front and the
-//! subwoofer together. A click on a group's EQ opens it.
+//! subwoofer together. A click on a block opens its settings in a dialog.
 
 use gpui_kit::WeakEntity;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,11 +22,13 @@ use ipc::{AuracastMixState, AuracastSub, Crossfeed, MediaEq, Snapshot, StreamSta
 use ui_model::eq::{GRAPH_RATE, response_curve};
 use ui_model::i18n::t;
 use ui_model::profile::audio_entries;
-use ui_model::view::auracast::{MixEq, output_names, rear_width_pair, sub_cut_choice, width_pair, width_split_choice};
+use ui_model::view::auracast::{
+    MixEq, output_names, rear_split_choice, rear_width_pair, sub_cut_choice, width_pair, width_split_choice,
+};
 use ui_model::view::chain::{crossfeed_as_width, crossfeed_key, db_of, freq_pos, freqs, lr4, ms, percent, side_gain};
 
 use crate::app;
-use crate::screens::auracast_mixer::AuracastMixer;
+use crate::screens::auracast_mixer::{AuracastMixer, MixPart};
 use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, dialog, media_eq};
@@ -50,7 +53,12 @@ fn delay_pos(d: f64) -> f64 {
 
 /// The chain as a row of blocks (wrapping), from the TWS mixer's state and
 /// the snapshot (crossfeed, the streaming profile's EQ)
-pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: &App) -> Div {
+pub fn signal_chain(
+    st: Option<&AuracastMixState>,
+    snap: Option<&Snapshot>,
+    mixer: WeakEntity<AuracastMixer>,
+    cx: &App,
+) -> Div {
     let p = *cx.palette();
     let mixer_on = st.is_some_and(|s| s.enabled);
     let mut blocks: Vec<AnyElement> = Vec::new();
@@ -60,7 +68,7 @@ pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: 
         }
         blocks.push(b);
     };
-    push(matrix_block(st, mixer_on, 2, "FL FR", &p).into_any_element());
+    push(clickable("chain-matrix", matrix_block(st, mixer_on, 2, "FL FR", &p), &p, opens(&mixer, MixPart::Matrix)));
     push(clickable(
         "chain-crossfeed",
         crossfeed_block(snap.map_or(Crossfeed::Off, |s| s.settings.crossfeed), &p),
@@ -72,8 +80,13 @@ pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: 
         Some(key) => clickable("chain-eq", eq, &p, move |window, cx| media_eq::open_editor(key.clone(), window, cx)),
         None => eq.into_any_element(),
     });
-    push(width_block(st, mixer_on, &p).into_any_element());
-    push(output_block(st, mixer_on, &[(0, "FL"), (1, "FR")], &p).into_any_element());
+    push(clickable("chain-width", width_block(st, mixer_on, &p), &p, opens(&mixer, MixPart::Width { rear: false })));
+    push(clickable(
+        "chain-output",
+        output_block(st, mixer_on, &[(0, "FL"), (1, "FR")], &p),
+        &p,
+        opens(&mixer, MixPart::Outputs(vec![0, 1])),
+    ));
     div().flex().flex_wrap().gap(theme::S2).children(blocks)
 }
 
@@ -91,6 +104,15 @@ fn clickable(
         .hover(move |s| s.border_color(hover).opacity(1.0))
         .on_click(move |_, window, cx| open(window, cx))
         .into_any_element()
+}
+
+/// Opens `part` of the mixer's settings
+fn opens(mixer: &WeakEntity<AuracastMixer>, part: MixPart) -> impl Fn(&mut Window, &mut App) + 'static {
+    let mixer = mixer.clone();
+    move |window, cx| {
+        let part = part.clone();
+        let _ = mixer.update(cx, |m, cx| m.open_part(part, window, cx));
+    }
 }
 
 /// The device key of the entry whose profile streams now
@@ -297,8 +319,8 @@ struct Group {
     eq_db: Vec<f64>,
     /// Its crossover: (cut, high pass), None: the full range
     cut: Option<(f64, bool)>,
-    /// A pair's width (front, rear)
-    width: Option<[f32; 2]>,
+    /// A pair's width (front, rear) and its split (Hz)
+    width: Option<([f32; 2], u32)>,
     color: Hsla,
 }
 
@@ -330,8 +352,8 @@ impl Group {
             _ => None,
         };
         let width = match g {
-            MixEq::Front => Some(width_pair(&mix.width)),
-            MixEq::Rear => Some(rear_width_pair(mix)),
+            MixEq::Front => Some((width_pair(&mix.width), width_split_choice(mix.width_split_hz))),
+            MixEq::Rear => Some((rear_width_pair(mix), rear_split_choice(mix))),
             _ => None,
         };
         let color = match g {
@@ -364,7 +386,12 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, c
         .flex()
         .flex_wrap()
         .gap(theme::S2)
-        .child(matrix_block(Some(st), true, names.len(), &used.join(" "), &p))
+        .child(clickable(
+            "chain-mix-matrix",
+            matrix_block(Some(st), true, names.len(), &used.join(" "), &p),
+            &p,
+            opens(&mixer, MixPart::Matrix),
+        ))
         .child(arrow())
         .child(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)));
     let rows = groups.iter().map(|gr| {
@@ -379,20 +406,37 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, c
                 .into_any_element(),
         ];
         let g = gr.g;
-        let mixer = mixer.clone();
-        blocks.push(clickable(("chain-mix-eq", g as usize), group_eq_block(gr, st, &p), &p, move |window, cx| {
-            let _ = mixer.update(cx, |m, cx| m.open_eq(g, window, cx));
+        let id = g as usize;
+        let m = mixer.clone();
+        blocks.push(clickable(("chain-mix-eq", id), group_eq_block(gr, st, &p), &p, move |window, cx| {
+            let _ = m.update(cx, |m, cx| m.open_eq(g, window, cx));
         }));
         if st.sub != AuracastSub::None {
             blocks.push(arrow());
-            blocks.push(crossover_block(gr, &p).into_any_element());
+            blocks.push(clickable(
+                ("chain-mix-crossover", id),
+                crossover_block(gr, &p),
+                &p,
+                opens(&mixer, MixPart::Crossover),
+            ));
         }
-        if let Some(w) = gr.width {
+        if let Some((w, split)) = gr.width {
             blocks.push(arrow());
-            blocks.push(pair_width_block(w, width_split_choice(st.mix.width_split_hz), true, &p).into_any_element());
+            let rear = g == MixEq::Rear;
+            blocks.push(clickable(
+                ("chain-mix-width", id),
+                pair_width_block(w, split, true, &p),
+                &p,
+                opens(&mixer, MixPart::Width { rear }),
+            ));
         }
         blocks.push(arrow());
-        blocks.push(output_block(Some(st), true, &gr.lanes, &p).into_any_element());
+        blocks.push(clickable(
+            ("chain-mix-output", id),
+            output_block(Some(st), true, &gr.lanes, &p),
+            &p,
+            opens(&mixer, MixPart::Outputs(gr.lanes.iter().map(|l| l.0).collect())),
+        ));
         div().flex().flex_wrap().gap(theme::S2).children(blocks)
     });
     div().flex().flex_col().gap(theme::S3).child(top).children(rows)

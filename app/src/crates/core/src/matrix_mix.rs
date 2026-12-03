@@ -200,6 +200,7 @@ pub fn settings(m: &AuracastMix) -> MixSettings {
         width_rear: (!m.width_rear.is_empty())
             .then(|| std::array::from_fn(|i| m.width_rear.get(i).copied().unwrap_or(1.0))),
         width_split_hz: if m.width_split_hz > 0.0 { m.width_split_hz } else { WIDTH_SPLIT_DEFAULT_HZ },
+        width_rear_split_hz: (m.width_rear_split_hz > 0.0).then_some(m.width_rear_split_hz),
         eq: [
             eq_settings(Some(&m.eq_front)),
             eq_settings(m.eq_rear.as_ref()),
@@ -233,6 +234,7 @@ pub fn to_ipc(s: &MixSettings) -> AuracastMix {
         width: s.width.to_vec(),
         width_rear: s.width_rear.map(|w| w.to_vec()).unwrap_or_default(),
         width_split_hz: s.width_split_hz,
+        width_rear_split_hz: s.width_rear_split_hz.unwrap_or(0.0),
         eq_front: eq_ipc(&s.eq[EqGroup::Front.index()]),
         eq_rear: (!s.eq_as_front[EqGroup::Rear.index()]).then(|| eq_ipc(&s.eq[EqGroup::Rear.index()])),
         eq_center: (!s.eq_as_front[EqGroup::Center.index()]).then(|| eq_ipc(&s.eq[EqGroup::Center.index()])),
@@ -405,16 +407,19 @@ mod tests {
         let apart = AuracastMix {
             width_rear: vec![1.5, 0.5],
             sub_crossover_hz: 120.0,
+            width_rear_split_hz: 900.0,
             eq_rear: Some(eq.clone()),
             eq_sub: eq.clone(),
             ..m.clone()
         };
         let s2 = settings(&apart);
         assert_eq!((s2.width_rear, s2.sub_crossover_hz), (Some([1.5, 0.5]), Some(120.0)));
+        assert_eq!(s2.rear_split_hz(), 900.0);
         assert_eq!(s2.eq_as_front, [false, false, true, false]);
         let back = to_ipc(&s2);
         assert_eq!((back.eq_rear, back.eq_center, back.eq_sub), (Some(eq.clone()), None, eq));
         assert_eq!((back.width_rear, back.sub_crossover_hz), (vec![1.5, 0.5], 120.0));
+        assert_eq!(back.width_rear_split_hz, 900.0);
         // An older file without the width: as it is
         let old = AuracastMix::default();
         assert_eq!((settings(&old).width, settings(&old).width_split_hz), ([1.0, 1.0], 300.0));
