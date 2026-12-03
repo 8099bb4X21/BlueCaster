@@ -18,7 +18,7 @@
 //! highest boost and limits what still goes over, so the curve's shape is
 //! what changes, not the loudness.
 //!
-//! Use: [`media_eq_settings`] (the line on a device, the editor in a dialog);
+//! Use: [`media_eq_button`] (the button on a device, the editor in a dialog);
 //! [`MediaEqEditor`] and [`EqGraph`] are the views inside it. The rules are
 //! ui_model::view::media_eq.
 
@@ -57,29 +57,27 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, menu_command};
 
-/// A line saying whether the playback EQ is on, with the editor in a dialog
-/// (`MediaEqSettings`)
-pub fn media_eq_settings<'a>(device: &Device, cx: &'a App) -> impl IntoElement + use<'a> {
+/// Whether the playback EQ is on, as a button that opens the editor in a
+/// dialog ("Equalizer: Off ›"), for a line with other settings of the device
+pub fn media_eq_button(device: &Device, cx: &App) -> gpui_kit::component::button::Button {
     let key = device_key(&device.address, device.le_audio);
     let on = entry_of(&key, cx).and_then(|e| e.profile).is_some_and(|p| p.media_eq.enabled);
-    ui::nav_row(
-        ("media-eq", ui_model_key_hash(&key)),
-        t("eq.title"),
-        t(if on { "ui.state_on" } else { "ui.state_off" }),
-        false,
-        move |_, window, cx| {
-            let key = key.clone();
-            let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
-            dialog::ask(
-                dialog::Question::new(t("eq.title")),
-                move |_, _| editor.clone().into_any_element(),
-                |_, _| {},
-                window,
-                cx,
-            );
-        },
+    let label = format!("{}: {}", t("eq.title"), t(if on { "ui.state_on" } else { "ui.state_off" }));
+    ui::button(("media-eq", ui_model_key_hash(&key)), label, ButtonKind::Default)
+        .icon(icon(IconName::ChevronRight))
+        .on_click(move |_, window, cx| open_editor(key.clone(), window, cx))
+}
+
+/// The editor of the device's EQ (its key) in a dialog
+fn open_editor(key: String, window: &mut Window, cx: &mut App) {
+    let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
+    dialog::ask(
+        dialog::Question::new(t("eq.title")),
+        move |_, _| editor.clone().into_any_element(),
+        |_, _| {},
+        window,
         cx,
-    )
+    );
 }
 
 /// A stable number for an element id from a device key

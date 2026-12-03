@@ -1492,6 +1492,8 @@
   "ui.codecs.moved": "%s：第 %d 位，共 %d 个",
   "ui.devices.none_saved": "还没有音频设备。请扫描你的设备，或在下方输入其地址。",
   "ui.devices.add_title": "添加音频设备",
+  "ui.devices.show_saved": "显示已添加的设备",
+  "ui.devices.tag_added": "已添加",
   "ui.devices.scan_disconnect": "要扫描新的音频设备，需要断开 %s。",
   "ui.pairing.title": "配对",
   "ui.pairing.link_key": "Link Key",

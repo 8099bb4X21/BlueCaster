@@ -46,7 +46,7 @@ use super::mic_processing::{MicProcessingSave, MicProcessingSource, mic_processi
 use super::{Choice, IconName, icon};
 use crate::app;
 use crate::core::Core;
-use crate::theme::{self, ActivePalette as _};
+use crate::theme;
 
 pub use crate::screens::codecs::save_headset_mic;
 
@@ -60,17 +60,30 @@ pub struct InputSourceProps {
     pub auto_switch_device: Option<bool>,
 }
 
+/// Which part of the input side a view shows: each goes in a line of its
+/// own beside the output side's (DeviceSettings)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputPart {
+    /// Its label, the microphone's output and mode, the notes under them
+    Source,
+    /// Windows' default input while connected
+    DefaultInput,
+    /// Microphone adjustments
+    Processing,
+}
+
 pub struct InputSource {
     core: Entity<Core>,
     props: InputSourceProps,
+    part: InputPart,
     busy: bool,
 }
 
 impl InputSource {
-    pub fn new(props: InputSourceProps, cx: &mut Context<Self>) -> InputSource {
+    pub fn new(props: InputSourceProps, part: InputPart, cx: &mut Context<Self>) -> InputSource {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
-        InputSource { core, props, busy: false }
+        InputSource { core, props, part, busy: false }
     }
 
     /// The parent's device, outputs or source changed
@@ -152,7 +165,6 @@ impl Render for InputSource {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(v) = self.view(cx) else { return div() };
         let Some(settings) = self.core.read(cx).snap().map(|s| s.settings.clone()) else { return div() };
-        let p = *cx.palette();
         let busy = self.busy;
         let off = v.mode == HeadsetMode::Off;
         let options: Vec<Choice<String>> = v
@@ -204,38 +216,48 @@ impl Render for InputSource {
             weak.update(cx, |this, cx| this.save(move |p| p.mic_processing = value, cx))
                 .unwrap_or_else(|_| Task::ready(false))
         });
+        match self.part {
+            InputPart::Source => {}
+            InputPart::DefaultInput => {
+                return div().when(app::devices_switch_shown(Some(&settings)), |d| {
+                    d.child(super::first_row(super::toggle(
+                        "mic-default-input",
+                        SharedString::from(t("capture.mic_default_input")),
+                        None,
+                        v.shown.mic_default_input,
+                        busy,
+                        cx.listener(|this, on: &bool, _, cx| {
+                            let on = *on;
+                            this.save(move |p| p.mic_default_input = on, cx).detach();
+                        }),
+                        cx,
+                    )))
+                });
+            }
+            InputPart::Processing => {
+                // Its text in line with the other column's (the line pads
+                // its own text)
+                return div().mx(-theme::S2).child(mic_processing_row(
+                    "mic-processing",
+                    &processing,
+                    off,
+                    source,
+                    on_change,
+                    cx,
+                ));
+            }
+        }
         div()
             .flex()
             .flex_col()
             .gap(theme::S3)
-            .mx(-theme::S4)
-            .px(theme::S4)
-            .pt(theme::S3)
-            .border_t_1()
-            .border_color(p.border)
-            .child(div().child(t("capture.input_source")))
+            .child(super::label_hint(t("capture.input_source"), t("ui.headset_mic_quality"), cx))
             .child(pick)
-            .child(super::hint(t("ui.headset_mic_quality"), cx))
             .when(v.no_output, |d| d.child(field_warn(t("ui.headset_mic_no_output"), false, cx)))
             .when(v.loops, |d| d.child(field_warn(t("capture.mic_loop_here"), true, cx)))
             .when_some(v.hifi_rates, |d, (play, rec)| {
                 d.child(field_warn(t!("capture.hifi_rates_differ", play, rec), true, cx))
             })
             .when(v.plays_default, |d| d.child(field_warn(t("capture.mic_is_default_output"), true, cx)))
-            .when(app::devices_switch_shown(Some(&settings)), |d| {
-                d.child(super::toggle(
-                    "mic-default-input",
-                    SharedString::from(t("capture.mic_default_input")),
-                    None,
-                    v.shown.mic_default_input,
-                    busy,
-                    cx.listener(|this, on: &bool, _, cx| {
-                        let on = *on;
-                        this.save(move |p| p.mic_default_input = on, cx).detach();
-                    }),
-                    cx,
-                ))
-            })
-            .child(mic_processing_row("mic-processing", &processing, off, source, on_change, cx))
     }
 }

@@ -29,7 +29,7 @@ use ui_model::view::devices::{
 };
 
 use super::capture_picker::capture_text;
-use super::input_source::{InputSource, InputSourceProps};
+use super::input_source::{InputPart, InputSource, InputSourceProps};
 use super::{BannerKind, Choice, IconName, icon};
 use crate::app;
 use crate::core::Core;
@@ -54,6 +54,8 @@ pub fn app_capture_support() -> AppCaptureSupport {
     if windows_version::OsVersion::current().build >= 19041 { AppCaptureSupport::Yes } else { AppCaptureSupport::No }
 }
 
+/// The narrowest an output or input column gets before they stack
+const COLUMN_MIN: f32 = 380.;
 pub struct DeviceSettings {
     core: Entity<Core>,
     device: Device,
@@ -71,7 +73,9 @@ pub struct DeviceSettings {
     apps: Option<Vec<AudioApp>>,
     audio_key: String,
     app_support: AppCaptureSupport,
-    input_source: Entity<InputSource>,
+    /// The input side, a view per line ([`InputPart`]): the source, the
+    /// default input, the microphone adjustments
+    input: [Entity<InputSource>; 3],
 }
 
 impl DeviceSettings {
@@ -83,7 +87,8 @@ impl DeviceSettings {
             let seen = profiles.first().map(|p| device_fields(p));
             (device_fields(&newest_base(&profiles)), seen, super::audio_devices_key(snap))
         };
-        let input_source = cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), cx));
+        let input = [InputPart::Source, InputPart::DefaultInput, InputPart::Processing]
+            .map(|part| cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), part, cx)));
         cx.observe(&core, |this: &mut Self, core, cx| {
             let Some(snap) = core.read(cx).snap() else { return };
             // Also when the core changes the profile itself: the shown
@@ -120,7 +125,7 @@ impl DeviceSettings {
             apps: None,
             audio_key,
             app_support: app_capture_support(),
-            input_source,
+            input,
         };
         this.load(cx);
         this
@@ -142,8 +147,10 @@ impl DeviceSettings {
     }
 
     fn sync_input(&mut self, cx: &mut Context<Self>) {
-        let props = Self::input_props(&self.device, self.devices.as_deref().unwrap_or_default(), &self.f);
-        self.input_source.update(cx, |i, cx| i.set_props(props, cx));
+        for view in &self.input {
+            let props = Self::input_props(&self.device, self.devices.as_deref().unwrap_or_default(), &self.f);
+            view.update(cx, |i, cx| i.set_props(props, cx));
+        }
     }
 
     fn load_devices(&mut self, cx: &mut Context<Self>) {
@@ -303,7 +310,7 @@ impl Render for DeviceSettings {
                 })
                 .collect();
         let format = capture_format(&device_fields(&shown), &profiles, devices, &snap);
-        let eq = super::media_eq::media_eq_settings(&self.device, cx).into_any_element();
+        let eq = super::media_eq::media_eq_button(&self.device, cx);
         let (source_icon, _) = capture_text(&shown);
         let control = div()
             .flex()
@@ -324,31 +331,35 @@ impl Render for DeviceSettings {
                 super::icon_button("capture-refresh", IconName::ArrowSync, t("capture.app_refresh"))
                     .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
             );
-        // What the capture source does, below it (one line per line of the text)
-        let about = div()
-            .flex()
-            .flex_col()
-            .gap(theme::S2)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .children(capture_hint(&mode).split('\n').map(|l| super::hint(l.to_owned(), cx))),
-            )
+        // What the capture source does, in line with its label
+        let about =
+            capture_hint(&mode).split('\n').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+        let head = super::label_hint(t("capture.mode"), about, cx);
+        // Output on the left, input on the right, line by line, so that the
+        // two halves of a line are as high; one under the other in a narrow
+        // window. Each half pads its own text, so a line reaching past the
+        // text (`mx(-S4)`) ends at its edges.
+        let half = |right: bool| {
+            div()
+                .flex_1()
+                .min_w(px(COLUMN_MIN))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(theme::S3)
+                .px(theme::S4)
+                .py(theme::S3)
+                .when(right, |d| d.border_l_1().border_color(p.border))
+        };
+        let line = |left: gpui_kit::Div, right: gpui_kit::Div| {
+            div().flex().flex_wrap().border_t_1().border_color(p.border).child(left).child(right)
+        };
+        let output = half(false)
+            .child(head)
+            .child(control)
             .when(mode == "app" && self.app_support == AppCaptureSupport::Unknown, |d| {
                 d.child(super::hint(t("ui.profile.app_capture_requirement"), cx))
-            });
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S3)
-            .px(theme::S4)
-            .pt(theme::S3)
-            .pb(theme::S4)
-            .border_t_1()
-            .border_color(p.border)
-            .child(super::field_stacked(t("capture.mode"), None, None, control, cx))
-            .child(about)
+            })
             .when_some(format.as_ref().and_then(format_warning), |d, w| d.child(field_warn(w, true, cx)))
             // Whether this Windows can capture one app: only the core knows
             // for sure (it refuses the stream on an older Windows)
@@ -361,28 +372,38 @@ impl Render for DeviceSettings {
                     None,
                     cx,
                 ))
-            })
-            .when(
-                app::switchable_source(&self.f.capture_mode) && app::devices_switch_shown(Some(&snap.settings)),
-                |d| {
-                    d.child(super::toggle(
-                        "auto-switch",
-                        t("capture.auto_switch"),
-                        None,
-                        self.f.auto_switch_device,
-                        false,
-                        cx.listener(|this, v: &bool, _, cx| {
-                            let v = *v;
-                            this.apply(move |f| f.auto_switch_device = v, cx);
-                        }),
-                        cx,
-                    ))
-                },
-            )
-            // A line that opens a dialog reaches past the text on both sides (`.nav-row`)
+            });
+        let switches = app::devices_switch_shown(Some(&snap.settings));
+        let auto_switch = (switches && app::switchable_source(&self.f.capture_mode)).then(|| {
+            super::first_row(super::toggle(
+                "auto-switch",
+                t("capture.auto_switch"),
+                None,
+                self.f.auto_switch_device,
+                false,
+                cx.listener(|this, v: &bool, _, cx| {
+                    let v = *v;
+                    this.apply(move |f| f.auto_switch_device = v, cx);
+                }),
+                cx,
+            ))
+        });
+        // The equalizer and an earbud pair's channels in one line
+        let sound = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(theme::S6)
+            .gap_y(theme::S2)
             .child(eq)
-            .children(super::le_channels::le_channels(&self.device, cx))
-            .children(super::hearing_aid::beside(&self.device, cx))
-            .child(self.input_source.clone())
+            .children(super::le_channels::le_channels(&self.device, cx));
+        let [input_source, default_input, processing] = self.input.clone();
+        div()
+            .flex()
+            .flex_col()
+            .child(line(output, half(true).child(input_source)))
+            .when(switches, |d| d.child(line(half(false).children(auto_switch), half(true).child(default_input))))
+            .child(line(half(false).child(sound), half(true).child(processing)))
+            .children(super::hearing_aid::beside(&self.device, cx).map(|h| line(half(false).child(h), half(true))))
     }
 }

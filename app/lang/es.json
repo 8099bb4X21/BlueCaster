@@ -1492,6 +1492,8 @@
   "ui.codecs.moved": "%s: posición %d de %d",
   "ui.devices.none_saved": "Aún no hay dispositivos de audio. Busque el suyo o escriba su dirección abajo.",
   "ui.devices.add_title": "Añadir un dispositivo de audio",
+  "ui.devices.show_saved": "Mostrar los añadidos",
+  "ui.devices.tag_added": "Ya añadido",
   "ui.devices.scan_disconnect": "Para buscar nuevos dispositivos de audio, hay que desconectar %s.",
   "ui.pairing.title": "Emparejamiento",
   "ui.pairing.link_key": "Link Key",

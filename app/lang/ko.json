@@ -1492,6 +1492,8 @@
   "ui.codecs.moved": "%s: %d번째 (전체 %d개)",
   "ui.devices.none_saved": "아직 오디오 장치가 없습니다. 장치를 검색하거나 아래에 주소를 입력하세요.",
   "ui.devices.add_title": "오디오 장치 추가",
+  "ui.devices.show_saved": "추가된 기기 표시",
+  "ui.devices.tag_added": "추가됨",
   "ui.devices.scan_disconnect": "새 오디오 장치를 검색하려면 %s의 연결을 끊어야 합니다.",
   "ui.pairing.title": "페어링",
   "ui.pairing.link_key": "링크 키",

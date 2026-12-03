@@ -1492,6 +1492,8 @@
   "ui.codecs.moved": "%s：第 %d 位，共 %d 個",
   "ui.devices.none_saved": "尚無音訊裝置。請掃描您的裝置，或在下方輸入位址。",
   "ui.devices.add_title": "新增音訊裝置",
+  "ui.devices.show_saved": "顯示已新增的裝置",
+  "ui.devices.tag_added": "已新增",
   "ui.devices.scan_disconnect": "若要掃描新的音訊裝置，需要先中斷 %s 的連線。",
   "ui.pairing.title": "配對",
   "ui.pairing.link_key": "Link Key",

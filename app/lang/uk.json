@@ -1493,6 +1493,8 @@
   "ui.codecs.moved": "%s: місце %d з %d",
   "ui.devices.none_saved": "Аудіопристроїв ще немає. Знайдіть свій пошуком або введіть його адресу нижче.",
   "ui.devices.add_title": "Додавання аудіопристрою",
+  "ui.devices.show_saved": "Показувати додані",
+  "ui.devices.tag_added": "Уже додано",
   "ui.devices.scan_disconnect": "Щоб шукати нові аудіопристрої, потрібно відключити %s.",
   "ui.pairing.title": "Сполучення",
   "ui.pairing.link_key": "Ключ зв'язку",
