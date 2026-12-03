@@ -8,6 +8,7 @@
 //! without restarting.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use ipc::{AuracastMix, AuracastMixPreset, AuracastMixState, AuracastSub};
@@ -138,9 +139,19 @@ fn live(target: Target) -> Option<Live> {
     *live_slot(target).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Developer mode as the last stream to a device found it
+static DEVELOPER: AtomicBool = AtomicBool::new(false);
+
+/// Developer mode is on or off, told as a stream to a device starts: the
+/// TWS mixer stays out of the streams started outside it
+pub fn set_developer(on: bool) {
+    DEVELOPER.store(on, Ordering::Relaxed);
+}
+
 /// TWS: the mixer for a stream to a device starting now, when turned on
+/// and in developer mode (where its settings are)
 pub fn tws_for_stream(dir: &Path) -> Option<MixHandle> {
-    load(Target::Tws, dir).enabled.then(|| handle(Target::Tws))
+    (DEVELOPER.load(Ordering::Relaxed) && load(Target::Tws, dir).enabled).then(|| handle(Target::Tws))
 }
 
 /// A file that cannot be read is put aside as <name>.json.bad, so the next
@@ -500,10 +511,15 @@ mod tests {
         let st = state(Target::Tws, &dir, Some(2), None, None);
         assert!(!st.enabled && !st.rear);
         assert!(st.presets.iter().any(|p| p.name == "mono"));
+        set_developer(true);
         assert!(tws_for_stream(&dir).is_none());
         set_tws_enabled(&dir, true).unwrap();
         assert!(state(Target::Tws, &dir, None, None, None).enabled);
         assert!(tws_for_stream(&dir).is_some());
+        // Outside developer mode no stream takes it, turned on or not
+        set_developer(false);
+        assert!(tws_for_stream(&dir).is_none());
+        set_developer(true);
         save_preset(Target::Tws, &dir, "Mine", &to_ipc(&MixSettings::default())).unwrap();
         // In its own file: the Auracast mixer keeps its own
         assert!(crate::paths::tws_mix_file(&dir).exists());

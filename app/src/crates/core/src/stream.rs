@@ -2390,7 +2390,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         host.disconnect();
         return inner.notify(StreamState::Error, Msg::new("error.encode_thread"));
     };
-    // What the TWS mixer shows of the capture goes when the stream does
+    // The TWS mixer in developer mode only; what it shows of the capture
+    // goes when the stream does
+    crate::matrix_mix::set_developer(inner.developer());
     let _tws_live = TwsLive;
     let (pipeline, input) = start_pipeline(encoder, format, channels, mtu, sink, &host);
     let input = SharedInput(Arc::new(Mutex::new(input)));
