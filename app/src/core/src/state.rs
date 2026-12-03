@@ -442,6 +442,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         mute_output: s.mute_output,
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
+        crossfeed: s.crossfeed,
         developer_mode: s.debug_mode,
         shared_radio_enabled: s.shared_radio_enabled,
         shared_radio_adapter: s.shared_radio_adapter.clone(),
@@ -636,6 +637,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.mute_output = s.mute_output;
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
+    c.crossfeed = s.crossfeed;
     c.debug_mode = s.developer_mode;
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
@@ -3142,6 +3144,7 @@ impl CoreState {
     pub(crate) fn reload_from_disk(&self) {
         let settings = self.service.reload_saved();
         crate::logging::set_dev(&settings.log());
+        bluecaster_core::crossfeed::apply(settings.crossfeed());
         self.publish(Event::Settings(to_ipc_settings(&settings)));
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> =
@@ -3363,6 +3366,7 @@ impl CoreState {
     fn save_settings(&self, s: CoreSettings) -> Result<(), ErrorInfo> {
         s.save(&self.config_dir()).map_err(|_| err("settings.save_failed", "error.settings_save"))?;
         crate::logging::set_dev(&s.log());
+        bluecaster_core::crossfeed::apply(s.crossfeed());
         let ui = to_ipc_settings(&s);
         let hid_on = s.hid_host();
         self.service.set_settings(s);
@@ -3740,6 +3744,7 @@ impl CoreState {
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(saved.as_ref().map(|p| &p.media_eq));
+        bluecaster_core::crossfeed::apply(self.service.settings().crossfeed());
         bluecaster_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,

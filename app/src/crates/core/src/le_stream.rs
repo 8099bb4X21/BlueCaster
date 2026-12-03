@@ -244,6 +244,7 @@ impl LeAudioPath {
                 channel_mask,
                 buffer: BufferPreset::Standard,
                 media_eq: Some(crate::media_eq::handle()),
+                crossfeed: Some(crate::crossfeed::handle()),
                 mix,
                 gain,
                 channels,

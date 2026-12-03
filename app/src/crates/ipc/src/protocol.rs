@@ -1520,6 +1520,22 @@ impl Default for DevLog {
     }
 }
 
+/// Developer > Crossfeed (issue #699): how much of each channel the other
+/// ear hears, for headphones. The presets are bs2b's: the cut frequency and
+/// how far under the channel's own the other one arrives below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Crossfeed {
+    #[default]
+    Off,
+    /// 700 Hz, 4.5 dB
+    Default,
+    /// 700 Hz, 6 dB
+    ChuMoy,
+    /// 650 Hz, 9.5 dB
+    JanMeier,
+}
+
 /// Application settings the UI edits
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
@@ -1602,6 +1618,10 @@ pub struct Settings {
     /// is on
     #[serde(default)]
     pub all_audio_devices: bool,
+    /// Developer > Crossfeed for stereo streams (off by default), in force
+    /// while developer_mode is on; a change applies to the stream running
+    #[serde(default)]
+    pub crossfeed: Crossfeed,
     /// Developer mode: receiver test, HCI capture, debug details
     pub developer_mode: bool,
     /// Adapter > Share with Windows (experimental): sharing is on. In
