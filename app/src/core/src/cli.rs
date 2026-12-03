@@ -265,6 +265,9 @@ Development / testing:
                         offer it
   --restart-on-link     start the session again as soon as its link is up, as
                         a setting changed while connecting does
+  --restart-streaming <s>
+                        start the first session again <s> seconds after it
+                        started streaming, as a codec switch does
   --restart             with --sessions: between sessions restart Bluetooth
                         as the Adapters page does, which connects again
   --le-sim-volume <level>[,<s>:<level>...]
@@ -352,6 +355,9 @@ struct Args {
     restart: bool,
     /// --restart-on-link: the first session starts again once its link is up
     restart_on_link: bool,
+    /// --restart-streaming: the first session starts again this many
+    /// seconds into its stream, on the link it kept
+    restart_streaming: Option<u64>,
     /// --wait-off: headphones turned off do not end the run
     wait_off: bool,
     le: LeArgs,
@@ -505,6 +511,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         sessions: 1,
         restart: false,
         restart_on_link: false,
+        restart_streaming: None,
         wait_off: false,
         le: LeArgs::default(),
         hid: HidArgs::default(),
@@ -678,6 +685,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--restart" => a.restart = true,
             "--restart-on-link" => a.restart_on_link = true,
+            "--restart-streaming" => {
+                a.restart_streaming =
+                    Some(value(&mut it, "--restart-streaming")?.parse().map_err(|_| "bad --restart-streaming")?);
+            }
             "--wait-off" => a.wait_off = true,
             "--le-audio" => a.le.on = true,
             "--asha" => {
@@ -1273,7 +1284,8 @@ pub fn run(args: &[String]) -> i32 {
             outln!("Starting again while connecting");
             service.start_streaming(request.clone());
         }
-        let duration_reached = stream_session(&a, &service, &rx, &running, &receiver, &mut code);
+        let restart = (session == 1).then_some(&request);
+        let duration_reached = stream_session(&a, &service, &rx, &running, &receiver, restart, &mut code);
         if !duration_reached || code != 0 {
             break;
         }
@@ -1309,15 +1321,28 @@ fn stream_session(
     rx: &mpsc::Receiver<ServiceEvent>,
     running: &AtomicBool,
     receiver: &bluecaster_core::receiver::ReceiverClient,
+    restart: Option<&StreamRequest>,
     code: &mut i32,
 ) -> bool {
     let mut streaming_since: Option<Instant> = None;
+    // --restart-streaming: when the stream starts again
+    let mut restart_at = a.restart_streaming.filter(|_| restart.is_some());
     let mut last_summary = Instant::now();
     let mut noise_asked = false;
     // --headset-mic-toggle: the steps still to take
     let mut toggles: Vec<(u64, HeadsetMic)> =
         a.headset_mic_toggle.map_or(Vec::new(), |(on, off)| vec![(on, HeadsetMic::On), (off, HeadsetMic::Off)]);
     loop {
+        if let Some(since) = streaming_since
+            && let (Some(at), Some(request)) = (restart_at, restart)
+            && since.elapsed() >= Duration::from_secs(at)
+        {
+            // The stream in use ends and the next one starts on its link
+            restart_at = None;
+            streaming_since = None;
+            outln!("Starting again while streaming");
+            service.start_streaming(request.clone());
+        }
         if let Some(since) = streaming_since
             && let Some(&(at, mode)) = toggles.first()
             && since.elapsed() >= Duration::from_secs(at)
@@ -2136,7 +2161,7 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         }
     }
     let receiver = bluecaster_core::receiver::ReceiverClient::new();
-    stream_session(a, service, rx, running, &receiver, &mut code);
+    stream_session(a, service, rx, running, &receiver, None, &mut code);
     if let Some(a) = assistants {
         a.stop();
     }

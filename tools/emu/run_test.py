@@ -1506,6 +1506,15 @@ LINK_CASES = {
         ('sink.log', r'paged the PC after its disconnect.*A2DP opened', True),
         ('sink.log', r'ending the link', False),
     ]),
+    # Headphones that end the link when the PC opens A2DP again on it after
+    # releasing A2DP (Sennheiser MOMENTUM, issue #671): a codec switch right
+    # after connecting keeps that link, and the connection pages them again
+    # once they have ended it
+    'switch-link-ended': (['--ends-link-on-reopen'], ['--duration', '8', '--restart-streaming', '3'], [
+        ('bluecaster.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
+        ('sink.log', r'ending the link: the PC opened A2DP again', True),
+        ('bluecaster.log', r'state Error', False),
+    ]),
     # The link details: the remote chip and the readings the virtual
     # controller answers; the failed contact counter it refuses is left
     # out without holding up the other commands or the stream

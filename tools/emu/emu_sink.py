@@ -33,6 +33,7 @@ from bumble.a2dp import (
     make_audio_sink_service_sdp_records,
 )
 from bumble.avdtp import (
+    AVDTP_PSM,
     AVDTP_AUDIO_MEDIA_TYPE,
     AVDTP_BAD_STATE_ERROR,
     AVDTP_DELAY_REPORTING_SERVICE_CATEGORY,
@@ -1114,6 +1115,8 @@ async def main(args):
 
     # Links whose A2DP connection the sink opened and the PC closed
     replaced_a2dp = set()
+    # --ends-link-on-reopen: links (not handles, which come back) whose A2DP connection the PC released
+    released_a2dp = set()
 
     def on_pc_avdtp_connection(server):
         connection = server.l2cap_channel.connection
@@ -1123,10 +1126,27 @@ async def main(args):
             print('ending the link: the PC replaced our A2DP connection', flush=True)
             asyncio.ensure_future(connection.disconnect(hci.HCI_REMOTE_USER_TERMINATED_CONNECTION_ERROR))
             return
+        if args.ends_link_on_reopen:
+            server.l2cap_channel.once('close', lambda c=connection: released_a2dp.add(c))
         on_avdtp_connection(server)
 
     listener = Listener.for_device(device)
     listener.on('connection', on_pc_avdtp_connection)
+
+    if args.ends_link_on_reopen:
+        # As Sennheiser MOMENTUM headphones (issue #671): the PC released
+        # A2DP, and its next A2DP connection request on the same link meets
+        # the sink ending that link before it answers
+        manager = device.l2cap_channel_manager
+        answer_request = manager.on_l2cap_connection_request
+
+        def on_l2cap_connection_request(connection, cid, request):
+            if request.psm == AVDTP_PSM and connection in released_a2dp:
+                print('ending the link: the PC opened A2DP again on the link it released', flush=True)
+                asyncio.ensure_future(connection.disconnect(hci.HCI_REMOTE_USER_TERMINATED_CONNECTION_ERROR))
+                return
+            answer_request(connection, cid, request)
+        manager.on_l2cap_connection_request = on_l2cap_connection_request
 
     async def turn_off_and_on(connection):
         """Headphones switched off and on: they drop the link and page the PC,
@@ -1299,6 +1319,8 @@ if __name__ == '__main__':
                         help='S seconds after the PC ends the first link, page it and open A2DP')
     parser.add_argument('--ends-link-on-a2dp-close', action='store_true',
                         help='end the link when the PC replaces an A2DP connection the sink opened with its own')
+    parser.add_argument('--ends-link-on-reopen', action='store_true',
+                        help='end the link when the PC opens A2DP again on a link where it released A2DP')
     parser.add_argument('--disconnect-delay', type=float, default=0, metavar='S',
                         help="seconds until an HCI Disconnect from BlueCaster takes effect")
     parser.add_argument('--encryption-change-delay', type=float, default=0, metavar='S',
