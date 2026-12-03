@@ -2468,10 +2468,17 @@ pub enum Method {
         #[serde(default)]
         code: Option<String>,
         quality: String,
-        /// A matrix layout's rear (RL RR): "hq" or "sq"; None: `quality`
+        /// A matrix layout's rear (RL RR): as `quality`; None: `quality`
         #[ts(optional = nullable)]
         #[serde(default)]
         rear_quality: Option<String>,
+        /// "normal" (presentation delay 40 ms, the configuration's
+        /// transport latency and RTN), "low" (20 ms, 20 ms, RTN 2) or
+        /// "lowest" (10 ms, 10 ms, RTN 1); absent: normal. Another:
+        /// stream.bad_latency
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        latency: Option<String>,
         #[ts(optional = nullable)]
         #[serde(default)]
         mono: Option<bool>,
@@ -2705,6 +2712,22 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         source_name: Option<String>,
+    },
+    /// -> bool: the running broadcast takes another quality and latency in
+    /// place (`quality`, `rear_quality`, `latency` as for
+    /// stream.start_broadcast): its advertising stays, its BIGs are set up
+    /// again with the new configuration (receivers synchronized to it pick
+    /// the new BIG up); false: none streams. Errors stream.bad_quality,
+    /// stream.bad_latency.
+    #[serde(rename = "auracast.set_quality")]
+    AuracastSetQuality {
+        quality: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        rear_quality: Option<String>,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        latency: Option<String>,
     },
     /// -> bool: the broadcast's level follows the Windows volume of the
     /// device its audio comes from, and moves it (`follow`), or no longer
