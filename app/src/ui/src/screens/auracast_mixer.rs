@@ -222,6 +222,11 @@ impl AuracastMixer {
         cx.notify();
     }
 
+    /// The mixer's state as last read (None until then)
+    pub fn state(&self) -> Option<&AuracastMixState> {
+        self.state.as_ref()
+    }
+
     fn mix(&self) -> Option<&AuracastMix> {
         self.state.as_ref().map(|s| &s.mix)
     }
