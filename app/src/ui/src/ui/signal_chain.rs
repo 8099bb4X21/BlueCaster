@@ -12,6 +12,7 @@
 //! level over frequency with its EQ and crossover, and the front and the
 //! subwoofer together. A click on a block opens its settings in a dialog.
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::WeakEntity;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -106,6 +107,7 @@ fn clickable(
         .cursor_pointer()
         .hover(move |s| s.border_color(hover).opacity(1.0))
         .on_click(move |_, window, cx| open(window, cx))
+        .test_support()
         .into_any_element()
 }
 
@@ -392,76 +394,124 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, p
     }
     let names = output_names(st.sub);
     let used: Vec<&str> = groups.iter().flat_map(|g| g.lanes.iter().map(|l| l.1)).collect();
-    let arrow = || {
-        div().flex_none().w(px(ARROW_PX)).self_center().text_center().text_color(p.text_2).child("→").into_any_element()
-    };
-    // The rows' blocks stand in columns: EQ, the crossover (2.1, 3.1), the
-    // width (a pass-through where a group has none) and the outputs. The
-    // matrix takes the first column, the result the others with the arrows
-    // between them.
-    let columns = if st.sub == AuracastSub::None { 3 } else { 4 };
-    let between = (px(ARROW_PX) + theme::S2 * 2.) * (columns - 2) as f32;
-    // Without a matrix: one row (EQ, width, result), no matrix or outputs
-    let top = plain.is_none().then(|| {
+    // Without a matrix: one row (EQ, width, result)
+    if plain.is_some() {
+        let gr = &groups[0];
+        let arrow = || {
+            div()
+                .flex_none()
+                .w(px(ARROW_PX))
+                .self_center()
+                .text_center()
+                .text_color(p.text_2)
+                .child("→")
+                .into_any_element()
+        };
+        let m = mixer.clone();
+        let mut blocks: Vec<AnyElement> =
+            vec![clickable("chain-mix-eq", group_eq_block(gr, st, &p), &p, move |window, cx| {
+                let _ = m.update(cx, |m, cx| m.open_eq(MixEq::Front, window, cx));
+            })];
+        if let Some((w, split)) = gr.width {
+            blocks.push(arrow());
+            blocks.push(clickable(
+                "chain-mix-width",
+                pair_width_block(w, split, true, &p),
+                &p,
+                opens(&mixer, MixPart::Width { rear: false }),
+            ));
+        }
+        blocks.push(arrow());
+        blocks.push(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)).into_any_element());
+        return div().flex().flex_wrap().gap(theme::S2).children(blocks);
+    }
+    // A grid of equal columns: EQ, the crossover (2.1, 3.1), the width (a
+    // pass-through where a group has none) and the outputs; above them the
+    // matrix in the first column and the result over the others. The
+    // arrows sit in the gaps between the columns.
+    let columns: u16 = if st.sub == AuracastSub::None { 3 } else { 4 };
+    let gap = px(ARROW_PX + 8.0);
+    let slot = |b: AnyElement, arrow: bool, span: u16| -> AnyElement {
         div()
+            .relative()
             .flex()
-            .flex_wrap()
-            .gap(theme::S2)
-            .child(clickable(
+            .min_w_0()
+            .col_span(span)
+            .child(b)
+            .when(arrow, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(-gap)
+                        .w(gap)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(p.text_2)
+                        .child("→"),
+                )
+            })
+            .into_any_element()
+    };
+    let mut cells: Vec<AnyElement> = vec![
+        slot(
+            clickable(
                 "chain-mix-matrix",
                 matrix_block(Some(st), true, names.len(), &used.join(" "), &p),
                 &p,
                 opens(&mixer, MixPart::Matrix),
-            ))
-            .child(arrow())
-            .child(result_block(&groups, &p).flex_grow((columns - 1) as f32).flex_basis(between))
-    });
-    let rows = groups.iter().map(|gr| {
-        let mut blocks: Vec<AnyElement> = Vec::new();
+            ),
+            false,
+            1,
+        ),
+        slot(result_block(&groups, &p).into_any_element(), true, columns - 1),
+    ];
+    for gr in &groups {
         let g = gr.g;
         let id = g as usize;
         let m = mixer.clone();
-        blocks.push(clickable(("chain-mix-eq", id), group_eq_block(gr, st, &p), &p, move |window, cx| {
-            let _ = m.update(cx, |m, cx| m.open_eq(g, window, cx));
-        }));
-        if st.sub != AuracastSub::None {
-            blocks.push(arrow());
-            blocks.push(clickable(
-                ("chain-mix-crossover", id),
-                crossover_block(gr, &p),
-                &p,
-                opens(&mixer, MixPart::Crossover),
-            ));
-        }
-        if let Some((w, split)) = gr.width {
-            blocks.push(arrow());
-            let rear = g == MixEq::Rear;
-            blocks.push(clickable(
-                ("chain-mix-width", id),
-                pair_width_block(w, split, true, &p),
-                &p,
-                opens(&mixer, MixPart::Width { rear }),
-            ));
-        } else if plain.is_none() {
-            // The width's column: the audio goes through as it is
-            blocks.push(arrow());
-            blocks.push(passthrough(&p).into_any_element());
-        }
-        if plain.is_some() {
-            blocks.push(arrow());
-            blocks.push(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)).into_any_element());
-            return div().flex().flex_wrap().gap(theme::S2).children(blocks);
-        }
-        blocks.push(arrow());
-        blocks.push(clickable(
-            ("chain-mix-output", id),
-            output_block(Some(st), true, &gr.lanes, &p),
-            &p,
-            opens(&mixer, MixPart::Outputs(gr.lanes.iter().map(|l| l.0).collect())),
+        cells.push(slot(
+            clickable(("chain-mix-eq", id), group_eq_block(gr, st, &p), &p, move |window, cx| {
+                let _ = m.update(cx, |m, cx| m.open_eq(g, window, cx));
+            }),
+            false,
+            1,
         ));
-        div().flex().flex_wrap().gap(theme::S2).children(blocks)
-    });
-    div().flex().flex_col().gap(theme::S3).children(top).children(rows)
+        if st.sub != AuracastSub::None {
+            cells.push(slot(
+                clickable(("chain-mix-crossover", id), crossover_block(gr, &p), &p, opens(&mixer, MixPart::Crossover)),
+                true,
+                1,
+            ));
+        }
+        cells.push(match gr.width {
+            Some((w, split)) => slot(
+                clickable(
+                    ("chain-mix-width", id),
+                    pair_width_block(w, split, true, &p),
+                    &p,
+                    opens(&mixer, MixPart::Width { rear: g == MixEq::Rear }),
+                ),
+                true,
+                1,
+            ),
+            // The audio goes through as it is
+            None => slot(passthrough(&p).into_any_element(), true, 1),
+        });
+        cells.push(slot(
+            clickable(
+                ("chain-mix-output", id),
+                output_block(Some(st), true, &gr.lanes, &p),
+                &p,
+                opens(&mixer, MixPart::Outputs(gr.lanes.iter().map(|l| l.0).collect())),
+            ),
+            true,
+            1,
+        ));
+    }
+    div().grid().grid_cols(columns).gap_x(gap).gap_y(theme::S3).children(cells)
 }
 
 fn db_frame(p: &Palette) -> Vec<Mark> {
