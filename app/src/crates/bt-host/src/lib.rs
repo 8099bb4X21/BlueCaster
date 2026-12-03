@@ -2271,6 +2271,7 @@ impl BtHost {
             for e in &entries {
                 s.le_delete_bonding(e.addr_type, &e.addr);
             }
+            app.forget_le_bond_in_other_files(&addr);
             if let Some(le) = app.le.as_mut().filter(|le| le.initialized()) {
                 le.run(s, |ctx| le::modules::csip::forget_stored(ctx, addr));
             }

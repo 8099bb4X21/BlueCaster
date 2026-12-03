@@ -123,7 +123,8 @@ Files](architecture#settings-and-files) lists the paths.
 
 | File | Holds |
 |------|-------|
-| `pairing\le_audio_bonds.tlv` | LE bonds and the GATT server's persistent CCC values |
+| `pairing\le_audio_bonds_<adapter address>.tlv` | LE bonds and the GATT server's persistent CCC values, one file per adapter |
+| `pairing\le_audio_bonds.tlv` | The shared bonds file of earlier builds: an adapter without its own file starts from a copy |
 | `pairing\le_audio_csip.txt` | Coordinated sets |
 | `pairing\le_gatt_cache.txt` | Each bonded device's GATT services with its Database Hash (`le/gatt_cache.rs`); also what the Services tag lists |
 | `devices\le_audio_devices.txt` | LE Audio entries of the device list |

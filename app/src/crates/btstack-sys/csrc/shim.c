@@ -1418,6 +1418,12 @@ int bluecaster_le_init(void) {
     return 1;
 }
 
+/* The LE TLV was replaced (the adapter's own bonds): le_device_db reads its
+ * entries again */
+void bluecaster_le_rescan_bonds(void) {
+    le_device_db_tlv_configure(&le_tlv_rust, NULL);
+}
+
 void bluecaster_le_deinit(int att_server_started) {
     for (int i = 0; i < BLUECASTER_LE_SLOTS; i++)
         if (le_slots[i].con != HCI_CON_HANDLE_INVALID) le_slot_release(le_slots[i].con);

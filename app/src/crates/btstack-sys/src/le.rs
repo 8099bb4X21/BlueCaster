@@ -175,6 +175,19 @@ impl Stack {
         mark(INIT_LE);
     }
 
+    /// After le_init, before any LE link: the LE TLV becomes `store` and
+    /// le_device_db reads its bonds from it anew (the bonds of the adapter
+    /// whose address HCI init has just read)
+    pub fn le_replace_store(&self, store: Box<dyn crate::TlvStore>) {
+        if !self.le_initialized() {
+            return;
+        }
+        crate::TLV.with(|t| *t.borrow_mut() = Some(store));
+        // SAFETY: on the BTstack thread after le_init; the TLV callbacks
+        // find the store set above.
+        unsafe { ffi::bluecaster_le_rescan_bonds() };
+    }
+
     pub fn le_initialized(&self) -> bool {
         initialized(INIT_LE)
     }

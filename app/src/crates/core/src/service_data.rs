@@ -93,6 +93,9 @@ pub const CLASSIFICATION: &[DataFile] = &[
     f("devices/hid_descriptors/", Place::Machine, Moved::NeedsConsent),
     f("pairing/link_keys.txt", Place::Machine, Moved::Yes),
     f("pairing/le_audio_bonds.tlv", Place::Machine, Moved::Yes),
+    // Each adapter's own bonds (le_audio_bonds_<address>.tlv): not taken,
+    // an adapter without one starts from a copy of le_audio_bonds.tlv
+    f("pairing/le_audio_bonds_", Place::Machine, Moved::No),
     f("pairing/le_audio_csip.txt", Place::Machine, Moved::Yes),
     f("pairing/windows_le_keys.txt", Place::Machine, Moved::Yes),
     // A cache, read again at the next connection
@@ -426,6 +429,7 @@ mod tests {
             crate::hid::descriptors_dir(r).join("x.bin"),
             paths::link_keys_file(r),
             paths::le_bonds_file(r),
+            bt_host::le_bond_file::adapter_file(&paths::le_bonds_file(r), &[0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6]),
             paths::pairing_dir(r).join("le_audio_csip.txt"),
             paths::pairing_dir(r).join(bt_host::le_gatt_cache::FILE_NAME),
             paths::windows_le_keys_file(r),
