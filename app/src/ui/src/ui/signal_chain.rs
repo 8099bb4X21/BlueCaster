@@ -168,7 +168,9 @@ fn block(title: String, marks: Vec<Mark>, caption: impl IntoElement, active: boo
         .min_w(px(160.))
         .p(theme::S2)
         .border_1()
-        .border_color(if active { p.accent_fill } else { p.border })
+        // One frame for all: the accent only under the pointer (a block that
+        // opens its settings); one that changes nothing is greyed
+        .border_color(p.border)
         .rounded(theme::RADIUS)
         .bg(p.surface)
         .when(!active, |d| d.opacity(0.55))
