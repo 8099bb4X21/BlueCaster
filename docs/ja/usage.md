@@ -112,7 +112,6 @@ LHDC V5 の **低遅延**:
 
 - 音がヘッドホンに早く届きます。
 - ABR がオフのときは、接続が追いつかない間はビットレートを下げます（1000、900、500 kbps の順）。問題のない状態が 1 分続くと、ビットレートを元に戻します。
-- 送信キューのパケットは、350 ms ではなく 100 ms で破棄されます。そのため接続が不安定なときも、遅延が長引かず、音が短く途切れるだけで済みます。
 
 開発者モードでは、SBC のフレーム設定などのコーデックのオプションが加わります（[コーデックのオプション](advanced#developer-codec-options)を参照）。
 
@@ -333,6 +332,7 @@ BlueCaster が使えないアダプター（一部の MediaTek と Qualcomm）�
 |:-----|:-----|
 | 表示 | 言語、テーマ（システム / ライト / ダーク） |
 | 起動 | **Windows 起動時に開始** と **トレイに最小化して起動**（[Windows 起動時に開始](#autostart)を参照）、**システムトレイに最小化** と **トレイウィンドウを開く場所**（[トレイとフライアウト](#tray)を参照） |
+| キーボード ショートカット | **音声の遅延をリセット**: **なし**（既定）、**Ctrl+Alt+R**、**Ctrl+Alt+S**、**Ctrl+Shift+F9**、**Ctrl+Alt+F12**。ショートカットは、ゲームを含むすべてのアプリで使えます（[増えていく遅延](#growing-delay)を参照） |
 | 通知 | **デバイスの接続時に通知する**（既定でオン）。**バッテリー残量が少ないときに通知**: **20% 未満**（既定）、**10% 未満**、**5% 未満**、**通知しない**。通知は 1 回の接続につき 1 回です |
 | 更新 | **アップデートを確認**、**起動時にアップデートを確認**、**アップデート確認にプレリリースを含める**、**今すぐ更新**（[更新](#updates)を参照） |
 | 詳細 | **開発者モード**（[詳細設定と開発者モード](advanced#developer-mode)を参照）、**設定フォルダーを開く**、**セットアップを実行** |
@@ -421,6 +421,7 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus（48 kHz、256 kbps）
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire の Opus 05（相手が PipeWire のとき）
+bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC（Galaxy Buds 向けの Samsung のコーデック）
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive（48 kHz。96 kHz は --rate 96000）
 ```
 
@@ -708,7 +709,7 @@ flowchart TD
 ヘッドホンに接続し、**診断** を開いて、ログの絞り込みに `remote` と入力します:
 
 ```
-capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false FastStream=false)
+capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false SSC=false FastStream=false)
 ```
 
 - `aptX=true`: クラシック aptX を使えます（`aptX Adaptive=true` の場合も同じです）。
@@ -763,6 +764,14 @@ PC の音に対して聞こえる音が遅れるのは、いくつかの遅延�
 - Android と Windows 標準の Bluetooth は、この値の分だけ映像を遅らせます。BlueCaster では、アプリは仮想ケーブルなどの出力デバイスに音を出し、そのデバイスはヘッドホンの遅延を知りません。そのため動画プレーヤーでは、映像が音より先に進みます。
 - 動画プレーヤーでは、音声の遅延（音声オフセット）を報告された値にするか、口の動きが合うまで値を調整してください。
 - ゲームではこの方法は使えません。低めのビットレートにすると、ためる量を減らすデバイスもあります: LDAC の中音質・低音質、aptX Adaptive LL、aptX LL。
+
+### 増えていく遅延 {#growing-delay}
+
+ヘッドホンによっては、接続が不安定になったあと、再接続するまで余分な遅延が残ります。
+
+- BlueCaster は、100 ms 以内にヘッドホンへ届けられなかった音を破棄します。そのため音が遅れても、遅延が長引かず、音が短く途切れるだけで済みます。
+- 接続が不安定で音が大きく欠けたときは、接続が回復したところで BlueCaster がストリームを自動的に再起動します。音が一瞬止まり、その後ヘッドホンは通常の遅延で再生を続けます。
+- PC との接続が良好でも、遅延が増えることがあります。たとえば、左右のイヤホンが離れているときです。この遅延をなくすには、**設定 > キーボード ショートカット > 音声の遅延をリセット** で設定したショートカットを押してください。
 
 ### 送信キューの上限 {#send-queue-limit}
 

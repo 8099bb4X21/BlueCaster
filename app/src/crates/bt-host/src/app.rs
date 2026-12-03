@@ -220,6 +220,8 @@ pub(crate) struct HostApp {
     playback_prev_frames: u64,
     playback_idle_ticks: u32,
     playback_hold_until: Instant,
+    /// The controller's flush count last added to stats.controller_flushes
+    flushes_seen: u32,
 
     // ---- AFH ----
     afh_sent_map: Option<[u8; 10]>,
@@ -228,6 +230,9 @@ pub(crate) struct HostApp {
     /// The controller's recent AFH maps ("blend") and the link they are of
     afh_history: crate::afh::ControllerHistory,
     afh_history_handle: Option<u16>,
+    /// The adapter whose own LE bonds file this run uses (set once HCI init
+    /// read its address)
+    le_bonds_adapter: Option<[u8; 6]>,
     /// The next radio reading is RSSI (else the AFH map). Its own toggle: a
     /// classification sent on a tick must not always skip the same reading
     read_rssi_next: bool,
@@ -363,11 +368,13 @@ impl HostApp {
             playback_prev_frames: 0,
             playback_idle_ticks: 0,
             playback_hold_until: Instant::now(),
+            flushes_seen: 0,
             afh_sent_map: None,
             afh_policy_version_seen: None,
             afh_ticks: 0,
             afh_history: Default::default(),
             afh_history_handle: None,
+            le_bonds_adapter: None,
             read_rssi_next: true,
             link: LinkTracker::default(),
             media_acl: None,
@@ -711,6 +718,14 @@ impl HostApp {
         // L2CAP before any profile: it registers with HCI for Connection
         // Complete events
         stack.l2cap_init();
+        // Before any link opens: the flush timeout is written when one does
+        let flush_ms = crate::stats::media_flush_ms();
+        stack.enable_media_flush(flush_ms);
+        if flush_ms > 0 {
+            tracing::info!("A2DP media: the controller drops audio it could not deliver within {flush_ms} ms");
+        } else {
+            tracing::info!("A2DP media: controller flush off (BLUECASTER_MEDIA_FLUSH_MS=0)");
+        }
         stack.sdp_init();
         stack.add_hci_event_handler();
         stack.a2dp_source_init();
@@ -736,14 +751,14 @@ impl HostApp {
         // LE Audio (developer mode): SM, GATT client / server, ISO. Without
         // it only SM and the bonds file, for the LE keys of classic devices
         // (issue #86); nothing of LE Audio runs then.
+        // The bonds of the adapter itself follow once its address is read
+        // (use_adapter_bonds), with the LE keys taken from Windows
+        self.le_bonds_adapter = None;
         if let Some(le) = self.le.as_mut() {
             le.stack_init(stack);
         } else if let Some(keys) = self.setup.le_keys.as_ref().filter(|_| !stack.le_initialized()) {
             tracing::info!("LE keys: initializing (SM, bonds)");
             stack.le_init(Box::new(crate::le_bond_file::TlvFile::open(&keys.bonds_file)));
-            if let Some(imported) = keys.imported_bonds_file.as_deref() {
-                crate::le_import::apply(stack, imported);
-            }
         }
         // The Realtek driver sends vendor commands before HCI Reset (reading
         // the LMP subversion); without custom pre-init that step runs in the
@@ -1457,6 +1472,12 @@ impl HostApp {
                 }
                 _ => {}
             },
+            // The transport finished writing a packet. Over USB a Command
+            // Complete can arrive before the write of its command finished,
+            // and BTstack takes no command until then: a link reading queued
+            // at that moment (the piconet clock a source-timed stream waits
+            // for, issue #671) goes out now.
+            HCI_EVENT_TRANSPORT_PACKET_SENT => self.send_link_reads(stack),
             HCI_EVENT_COMMAND_STATUS => {
                 if let (Some(status), Some(opcode)) = (u8_at(p, 2), le16(p, 4))
                     && self.debug_command_sent == Some(opcode)
@@ -1510,6 +1531,11 @@ impl HostApp {
                         let addr = a.join(":");
                         tracing::debug!("controller address {addr}");
                         self.shared.update(|s| s.local_address = Some(addr));
+                        let mut local = [0u8; 6];
+                        for (o, b) in local.iter_mut().zip(p[6..12].iter().rev()) {
+                            *o = *b;
+                        }
+                        self.use_adapter_bonds(stack, local);
                     }
                     self.shared.update(|s| {
                         if s.probe_pending {
@@ -1902,11 +1928,10 @@ impl HostApp {
             tracing::info!("shared radio: observing LE advertisements during classic audio");
         }
         self.completed_by_handle.clear();
-        // Developer > Debug: MediaTek controllers only
+        // MediaTek controllers: the ISO setup command, or Developer > Debug's
+        // (set to go before reset, the MediaTek loader sent that already)
         self.debug_command_sent = None;
-        // (set to go before reset, the MediaTek loader sent it already)
-        self.debug_command = crate::debug_command::get()
-            .filter(|_| self.controller_company == Some(0x0046) && !crate::debug_command::before_reset());
+        self.debug_command = crate::debug_command::after_init(self.controller_company == Some(0x0046));
         crate::le::iso_send::depth_for_controller(self.controller_company == Some(0x0046));
         self.send_debug_command(stack);
         let le_audio_capable = stack.controller_iso() == Some(true);
@@ -1930,6 +1955,44 @@ impl HostApp {
         self.afh_history.clear();
         self.afh_history_handle = None;
         stack.timer_start(TIMER_AFH, 200);
+    }
+
+    /// Drops `addr`'s LE bonds from the bonds files the running stack does
+    /// not hold: the shared one and the other adapters' ones
+    pub(crate) fn forget_le_bond_in_other_files(&self, addr: &[u8; 6]) {
+        let shared = match self.le.as_ref() {
+            Some(le) => le.shared_bonds_file().map(std::path::Path::to_path_buf),
+            None => self.setup.le_keys.as_ref().map(|k| k.bonds_file.clone()),
+        };
+        let Some(shared) = shared else { return };
+        // Until the adapter's address is read the stack holds the shared file
+        let held = match self.le_bonds_adapter {
+            Some(local) => crate::le_bond_file::adapter_file(&shared, &local),
+            None => shared.clone(),
+        };
+        match crate::le_bond_file::forget_except(&shared, Some(&held), addr) {
+            Ok(n) => tracing::debug!("LE bond forgotten: {n} more in the other adapters' files"),
+            Err(e) => {
+                tracing::warn!("LE bond forgotten: another adapter's bonds file cannot be changed ({})", e.kind())
+            }
+        }
+    }
+
+    /// HCI init read the adapter's address: LE uses that adapter's own
+    /// bonds from now on (once per run; a later Read BD_ADDR is a probe)
+    fn use_adapter_bonds(&mut self, stack: &Stack, local: [u8; 6]) {
+        if self.le_bonds_adapter.is_some() || !stack.le_initialized() {
+            return;
+        }
+        self.le_bonds_adapter = Some(local);
+        if let Some(le) = self.le.as_mut() {
+            le.use_adapter_bonds(stack, &local);
+        } else if let Some(keys) = self.setup.le_keys.as_ref() {
+            stack.le_replace_store(Box::new(crate::le_bond_file::TlvFile::open_for_adapter(&keys.bonds_file, &local)));
+            if let Some(imported) = keys.imported_bonds_file.as_deref() {
+                crate::le_import::apply(stack, imported);
+            }
+        }
     }
 
     fn on_local_version(&mut self, stack: &Stack, p: &[u8]) {
@@ -2202,7 +2265,7 @@ impl HostApp {
                 let c = &self.caps;
                 tracing::info!(
                     "capability discovery complete (LDAC={} aptX HD={} aptX LL={} aptX={} aptX Adaptive={}{} \
-                     SBC={} SBC XQ={} AAC={} LHDC V5={} Opus={} Opus 05={} FastStream={}{})",
+                     SBC={} SBC XQ={} AAC={} LHDC V5={} Opus={} Opus 05={} SSC={} FastStream={}{})",
                     c.ldac.is_some(),
                     c.aptx_hd.is_some(),
                     c.aptx_ll.is_some(),
@@ -2215,6 +2278,7 @@ impl HostApp {
                     c.lhdcv5.is_some(),
                     c.opus.is_some(),
                     c.opus05.is_some(),
+                    c.ssc.is_some(),
                     c.faststream.is_some(),
                     if c.audio_sinks_in_use > 0 {
                         format!(", {} of {} audio sink SEP(s) in use", c.audio_sinks_in_use, c.audio_sinks)
@@ -2393,6 +2457,16 @@ impl HostApp {
                 self.stats.queue_depth.store(0, Ordering::Relaxed);
                 self.stats.set_sink_delay(None);
                 self.shared.update(|s| {
+                    // Released before the capability discovery finished (the
+                    // device ended the link right after accepting the
+                    // channel, #671): the connect fails now instead of at its
+                    // timeout. BtHost::connect learns from the link's
+                    // disconnection reason whether the device ended it.
+                    if s.connect_done.is_none() && !s.connected {
+                        tracing::debug!("signaling released before the capability discovery finished");
+                        s.last_connect_failure.get_or_insert(ConnectFailure::LinkLost);
+                        s.connect_done = Some(false);
+                    }
                     s.connected = false;
                     s.streaming = false;
                     s.disconnect_occurred = true;
@@ -2717,7 +2791,20 @@ impl HostApp {
         stack.avrcp_target_set_playback_status(self.avrcp_cid, status);
     }
 
+    /// Adds the media packets the controller dropped since the last call to
+    /// stats.controller_flushes (core's loss resync reads it)
+    fn count_flushes(&mut self, stack: &Stack) {
+        let flushes = stack.flush_occurred_count();
+        // The count starts again with a new stack (enable_media_flush)
+        let new = if flushes >= self.flushes_seen { flushes - self.flushes_seen } else { flushes };
+        self.flushes_seen = flushes;
+        if new > 0 {
+            self.stats.controller_flushes.fetch_add(u64::from(new), Ordering::Relaxed);
+        }
+    }
+
     fn playback_tick(&mut self, stack: &Stack) {
+        self.count_flushes(stack);
         // Loopback capture gets no audio while nothing plays: audio arriving
         // means playing, none for a while means paused
         let frames = self.stats.capture_frames.load(Ordering::Relaxed);
@@ -2779,7 +2866,11 @@ impl HostApp {
         let Some(packet) = self.debug_command.take() else { return };
         let opcode = u16::from_le_bytes([packet[0], packet[1]]);
         let status = stack.cmd_raw(&packet);
-        tracing::info!("debug command {packet:02X?} sent (MediaTek controller): 0x{status:02X}");
+        if packet == crate::debug_command::ISO_SETUP {
+            tracing::info!("MediaTek controller: ISO setup command (FD98 56 01) sent: 0x{status:02X}");
+        } else {
+            tracing::info!("debug command {packet:02X?} sent (MediaTek controller): 0x{status:02X}");
+        }
         if status == ERROR_CODE_SUCCESS {
             self.debug_command_sent = Some(opcode);
         }

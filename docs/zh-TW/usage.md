@@ -112,7 +112,6 @@ LHDC V5 的 **低延遲**：
 
 - 聲音更快傳到耳機。
 - ABR 關閉時，如果連線跟不上，位元率會逐級降低（1000、900、再到 500 kbps）。連續一分鐘沒有問題後，位元率會再調回。
-- 封包在傳送佇列中等待 100 ms（而非 350 ms）就會被捨棄。因此連線不穩定時只會短暫斷音，不會持續延遲。
 
 開發人員模式會加入更多編解碼器選項，例如 SBC 的訊框結構（請參閱 [編解碼器選項](advanced#developer-codec-options)）。
 
@@ -333,6 +332,7 @@ BlueCaster 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會�
 |:--------|:---------|
 | 外觀 | 語言、佈景主題（系統 / 淺色 / 深色） |
 | 啟動 | **隨 Windows 啟動** 與 **在系統匣中啟動**（請參閱 [隨 Windows 啟動](#autostart)）、**最小化至系統匣** 與 **系統匣視窗的開啟位置**（請參閱 [系統匣與快顯視窗](#tray)） |
+| 鍵盤快速鍵 | **重設音訊延遲**：**無**（預設）、**Ctrl+Alt+R**、**Ctrl+Alt+S**、**Ctrl+Shift+F9** 或 **Ctrl+Alt+F12**。快速鍵在所有應用程式中都能使用，包括遊戲（請參閱 [逐漸增加的延遲](#growing-delay)） |
 | 通知 | **裝置連線時通知**（預設開啟）；**電池電量低時通知**：**低於 20%**（預設）、**低於 10%**、**低於 5%** 或 **永不**，每次連線只通知一次 |
 | 更新 | **檢查更新**、**啟動時檢查更新**、**檢查更新時包含搶先版**、**立即更新**（請參閱 [更新](#updates)） |
 | 進階 | **開發人員模式**（請參閱 [進階與開發人員模式](advanced#developer-mode)）、**開啟設定資料夾**、**執行設定精靈** |
@@ -421,6 +421,7 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
+bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
 ```
 
@@ -708,7 +709,7 @@ flowchart TD
 連線到耳機後，開啟 **診斷**，在記錄篩選欄位中輸入 `remote`：
 
 ```
-capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false FastStream=false)
+capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false SSC=false FastStream=false)
 ```
 
 - `aptX=true`：可使用傳統 aptX，即使同時為 `aptX Adaptive=true`。
@@ -763,6 +764,14 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 - Android 與 Windows 內建的藍牙會依這段時間延後影像。使用 BlueCaster 時，應用程式會播放到虛擬線材或其他輸出裝置，而這些裝置並不知道耳機的延遲。因此影片播放器的畫面會比聲音早出現。
 - 請在影片播放器中將音訊延遲或音訊偏移設為回報的延遲，或嘗試不同的值，直到口型對上為止。
 - 遊戲無法用這種方式解決。較低的位元率可讓部分裝置減少緩衝：LDAC 中或低、aptX Adaptive LL、aptX LL。
+
+### 逐漸增加的延遲 {#growing-delay}
+
+有些耳機在連線不穩定之後會保留額外的延遲，直到重新連線為止。
+
+- BlueCaster 會捨棄未能在 100 ms 內送達耳機的音訊。因此音訊延遲送達時只會短暫斷音，不會持續延遲。
+- 如果連線不穩定導致大量音訊遺失，BlueCaster 會在連線恢復後自動重新啟動串流。聲音會短暫中斷，之後耳機會以正常的延遲繼續播放。
+- 即使與電腦的連線良好，延遲也可能增加，例如左右耳機相距較遠時。若要消除這種延遲，請按下 **設定 > 鍵盤快速鍵 > 重設音訊延遲** 中設定的快速鍵。
 
 ### 傳送佇列上限 {#send-queue-limit}
 

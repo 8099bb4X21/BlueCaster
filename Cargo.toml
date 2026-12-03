@@ -8,6 +8,7 @@ members = [
     "app/src/crates/fdkaac-sys",
     "app/src/crates/lhdcv5-sys",
     "app/src/crates/opus-sys",
+    "app/src/crates/ssc-sys",
     "app/src/crates/lc3-sys",
     "app/src/crates/win-sys",
     "app/src/crates/hci-transport",
@@ -38,7 +39,7 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb"]
 
 [workspace.package]
-version = "3.0.5-beta.10"
+version = "3.0.5-beta.11"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0 OR MIT"

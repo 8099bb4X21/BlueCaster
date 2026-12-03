@@ -112,7 +112,6 @@ Die Bitraten von AAC und LHDC V5 bleiben innerhalb des Maximums, das das Gerät 
 
 - Der Ton kommt früher bei den Kopfhörern an.
 - Ist ABR ausgeschaltet, sinkt die Bitrate, solange die Verbindung nicht mithält (1000, 900, dann 500 kbps). Nach einer Minute ohne Probleme steigt sie wieder.
-- Pakete werden nach 100 ms in der Sendewarteschlange verworfen statt nach 350 ms. Eine schwache Verbindung verursacht so einen kurzen Aussetzer statt einer anhaltenden Verzögerung.
 
 Der Entwicklermodus fügt weitere Codec-Optionen hinzu, etwa den Frame-Aufbau von SBC (siehe [Codec-Optionen](advanced#developer-codec-options)).
 
@@ -333,6 +332,7 @@ Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek un
 |:----------|:--------------|
 | Darstellung | Sprache, Design (System / Hell / Dunkel) |
 | Start | **Mit Windows starten** und **Im Infobereich starten** (siehe [Mit Windows starten](#autostart)), **In den Infobereich minimieren** und **Kleines Fenster öffnen über** (siehe [Infobereich und Flyout](#tray)) |
+| Tastenkombinationen | **Audioverzögerung zurücksetzen**: **Keine** (Standard), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** oder **Ctrl+Alt+F12**. Die Tastenkombination funktioniert in jeder App, auch in Spielen (siehe [Wachsende Verzögerung](#growing-delay)) |
 | Benachrichtigungen | **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an); **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, einmal pro Verbindung |
 | Updates | **Nach Updates suchen**, **Beim Start nach Updates suchen**, **Vorabversionen bei der Updatesuche einbeziehen**, **Jetzt aktualisieren** (siehe [Updates](#updates)) |
 | Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen** |
@@ -421,6 +421,7 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # Opus 05 von PipeWire (zu PipeWire-Senken)
+bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, der Codec von Samsung für Galaxy Buds
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 für 96 kHz)
 ```
 
@@ -708,7 +709,7 @@ Ein Codec kann fehlen, weil die Kopfhörer zusätzlich mit einem Smartphone oder
 Verbinden Sie sich mit den Kopfhörern, öffnen Sie **Diagnose** und geben Sie `remote` in den Protokollfilter ein:
 
 ```
-capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false FastStream=false)
+capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false SSC=false FastStream=false)
 ```
 
 - `aptX=true`: Klassisches aptX ist verfügbar, auch wenn zusätzlich `aptX Adaptive=true` gilt.
@@ -763,6 +764,14 @@ Was Sie hören, hinkt dem PC um die Summe mehrerer Verzögerungen hinterher. Der
 - Android und das integrierte Bluetooth von Windows verzögern das Video um diesen Betrag. Mit BlueCaster geben Apps den Ton an ein Kabel oder ein anderes Ausgabegerät aus, das die Verzögerung der Kopfhörer nicht kennt. Ein Videoplayer zeigt das Bild daher vor dem Ton.
 - Stellen Sie im Videoplayer die Audioverzögerung oder den Audio-Offset auf die gemeldete Verzögerung ein, oder probieren Sie Werte, bis die Lippensynchronität stimmt.
 - Bei Spielen hilft das nicht. Eine niedrigere Bitrate lässt manche Geräte weniger puffern: LDAC Mittel oder Niedrig, aptX Adaptive LL, aptX LL.
+
+### Wachsende Verzögerung {#growing-delay}
+
+Manche Kopfhörer behalten nach einer schwachen Verbindung eine zusätzliche Verzögerung, bis sie sich neu verbinden.
+
+- BlueCaster verwirft Audio, das die Kopfhörer nicht innerhalb von 100 ms erreicht hat. Verspätetes Audio verursacht so einen kurzen Aussetzer statt einer anhaltenden Verzögerung.
+- Geht bei einer schwachen Verbindung viel Audio verloren, startet BlueCaster den Stream automatisch neu, sobald sich die Verbindung erholt hat. Der Ton setzt kurz aus, danach spielen die Kopfhörer mit ihrer normalen Verzögerung weiter.
+- Die Verzögerung kann auch bei guter Verbindung zum PC wachsen, etwa wenn ein Ohrhörer weit vom anderen entfernt ist. Um diese Verzögerung zu beseitigen, drücken Sie die Tastenkombination, die unter **Einstellungen > Tastenkombinationen > Audioverzögerung zurücksetzen** eingestellt ist.
 
 ### Limit der Sendewarteschlange {#send-queue-limit}
 

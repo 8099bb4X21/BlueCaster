@@ -111,7 +111,6 @@ LHDC V5's **Low latency**:
 
 - Sound reaches the headphones sooner.
 - With ABR off, the bit rate steps down while the connection can't keep up (1000, 900, then 500 kbps), and back up after a minute without trouble.
-- Packets are dropped after 100 ms in the send queue instead of 350 ms. A weak connection then causes a short dropout instead of a lasting delay.
 
 Developer mode adds more codec options, such as the SBC frame setup (see [Codec Options](advanced#developer-codec-options)).
 
@@ -332,6 +331,7 @@ An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its d
 |:--------|:---------|
 | Appearance | Language, theme (System / Light / Dark) |
 | Startup | **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray)) |
+| Keyboard shortcuts | **Reset audio delay**: **None** (the default), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** or **Ctrl+Alt+F12**. The shortcut works in every app, including games (see [Delay that grows](#growing-delay)) |
 | Notifications | **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
 | Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup** |
@@ -420,6 +420,7 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
+bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
 ```
 
@@ -707,7 +708,7 @@ A codec can be missing because the headphones are also connected to a phone or a
 Connect to the headphones, open **Diagnostics** and type `remote` into the log filter:
 
 ```
-capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false FastStream=false)
+capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false SSC=false FastStream=false)
 ```
 
 - `aptX=true`: classic aptX is available, even if `aptX Adaptive=true` too.
@@ -762,6 +763,14 @@ What you hear lags behind the PC by the sum of several delays. The largest part 
 - Android and Windows' own Bluetooth delay video by that amount. With BlueCaster, apps play into a cable or another output device that doesn't know the headphones' delay. A video player therefore shows the picture ahead of the sound.
 - In a video player, set the audio delay or audio offset to the reported delay, or try values until lip sync is right.
 - Games cannot be fixed that way. A lower bit rate lets some devices buffer less: LDAC Medium or Low, aptX Adaptive LL, aptX LL.
+
+### Delay that grows {#growing-delay}
+
+Some headphones keep extra delay after a weak connection, until they reconnect.
+
+- BlueCaster drops audio that could not reach the headphones within 100 ms. Late audio then causes a short dropout instead of a lasting delay.
+- If a weak connection loses much of the audio, BlueCaster restarts the stream automatically once the connection recovers. The sound stops for a moment, then the headphones resume with their normal delay.
+- The delay can also grow while the connection to the PC is good, for example when one earbud is far from the other. To remove that delay, press the shortcut set in **Settings > Keyboard shortcuts > Reset audio delay**.
 
 ### Send queue limit {#send-queue-limit}
 

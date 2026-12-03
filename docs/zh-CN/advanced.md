@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [开发者](#developer)页面
 - 编解码器设置中的 SBC **帧结构**（请参阅[编解码器选项](#developer-codec-options)）
-- **Opus (PipeWire)** 编解码器
+- **Opus (PipeWire)** 和 **SSC (Samsung)** 编解码器
 - **音频设备**上**服务**标记中的配对密钥（请参阅[服务与配对密钥](#shared-pairing)）
 - **适配器**上的**读取芯片信息**（请参阅[芯片](#developer-chip)）
 - LE Audio（请参阅 [LE Audio](usage#le-audio)）
@@ -42,6 +42,7 @@ nav_order: 2.3
 | 设置 | 作用 | 默认 |
 |:--------|:-------------|:--------|
 | **使用音量合成器** | 开启**音量合成器**页面、浮出窗口中的应用列表和输出静音（请参阅[音量合成器与输出静音](#volume-mixer)）。不推荐使用：要让电脑不发声，VB-CABLE 是更好的办法 | 关 |
+| **交叉馈送 (Crossfeed)** | 让耳机听起来更像音箱：在预设频率以下，每只耳朵也会听到少量另一声道的声音。预设取自 bs2b：默认 (700 Hz, 4.5 dB)、Chu Moy (700 Hz, 6 dB)、Jan Meier (650 Hz, 9.5 dB)。仅用于立体声串流。更改会立即生效 | 关闭 |
 | **在源列表中显示所有音频设备** | **音频设备**页面上的**输出源**和**输入源**会列出所有设备，包括不适用的设备（请参阅[在源列表中显示所有音频设备](#every-audio-device)） | 关 |
 | **隐藏虚拟音频设备警告** | 隐藏缺少 VB-Audio 线缆的警告（请参阅[虚拟线缆](usage#virtual-cables)） | 关 |
 | **检查更新时包括 Alpha 版本** | 也会提示 Alpha 版本：在两个 beta 版本之间发布的构建（例如带有新的芯片支持），发布更频繁，测试较少 | Alpha 版本中开启 |
@@ -162,6 +163,25 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 
 作为 A2DP 接收端，PipeWire 自 0.3.57 起可以解码 Opus 05，自 1.2.0 起可以解码 Android 的 Opus（`opus_g`）。这两种编解码器都尚未与 BlueCaster 一起测试过。
 
+### SSC (Samsung) {#ssc}
+
+- **SSC (Samsung)** 卡片是三星用于 Galaxy Buds 的编解码器。SSC 是 Samsung Scalable Codec 的缩写。三星把 24 位模式称为 Samsung Seamless Codec。
+- 该卡片仅在开发者模式下显示。
+- SSC 无论排在哪里，都只在被选择时使用。关闭开发者模式后，即使已选择 SSC 也不会使用。
+- SSC 尚未在 Galaxy Buds 上测试过。SSC 通过了针对虚拟接收端的端到端测试：解码出的音频与测试音一致。
+
+| 采样率 | 位深度 | 比特率 | 开启 ABR 时 |
+|:--|:--|:--|:--|
+| 44.1 kHz | 16 位 | 192 kbps | 先降到 128 kbps，再降到 88 kbps |
+| 48 kHz | 16 位或 24 位 | 192 kbps | 先降到 128 kbps，再降到 88 kbps |
+| 96 kHz | 24 位 | 584 kbps | 先降到 291 kbps，再降到 152 kbps |
+
+- 设为**自动**时，SSC 以 48 kHz 运行。如果耳塞列出了 24 位模式，SSC 就使用 24 位。
+- 在 44.1 kHz 和 48 kHz 下，如果耳塞没有列出 192 kbps，SSC 以 128 kbps 运行。
+- **ABR** 会在连接拥塞时降低比特率，并在连接恢复后重新提高比特率。Galaxy 手机也是这样做的。
+- 在命令行中，使用 `-c ssc`。需要 96 kHz 时，再加上 `--rate 96000`。
+- BlueCaster 与三星没有关联，BlueCaster 的 SSC 支持也未经三星认证。
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已请求的记录，下次连接时会再次请求（请参阅 [OPPO Hi-Res](usage#oppo-hi-res)）。
@@ -219,10 +239,17 @@ LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已�
 
 ## 发送队列上限 {#send-queue-limit}
 
-**开发者 > 编解码器设置 > 发送队列上限**设置媒体数据包在发送队列中最多可等待多久，超时即被丢弃：50 到 2000 ms（留空 = 350 ms）。
+**开发者 > 编解码器设置 > 发送队列上限**设置媒体数据包在发送队列中最多可等待多久，超时即被丢弃：50 到 2000 ms（留空 = 100 ms）。
 
 - 该上限本身不会增加延迟。链路良好时，也没有数据包会接近这个上限，因此该上限不会降低延迟（请参阅[延迟](usage#latency)）。
 - 该上限只在无线停滞时起作用。上限较短时，会以一段声音中断换取之后更少的延迟。
+
+## 过时音频与音频流重启 {#stale-audio}
+
+- 适配器会丢弃未能在 100 ms 内送达的媒体数据包。只有音频会被丢弃：控制消息、AVRCP 和通话始终会送达。不支持此功能的适配器会保留所有数据包。
+- 环境变量 `BLUECASTER_MEDIA_FLUSH_MS` 可设置其他上限，最大 1279 ms。设为 `0` 则不再丢弃，发送队列上限恢复为 350 ms（LHDC V5 低延迟时为 100 ms）。
+- 如果 10 秒内丢失 40% 或更多的音频，链路连续 5 秒无丢失后，音频流会自动重启。重启最多每 30 秒一次。`BLUECASTER_RESYNC_LOSS_PCT` 可设置其他阈值，设为 `0` 则不再重启。
+- **诊断 > 链路质量**中的**丢弃的数据包**也包含适配器丢弃的数据包。
 
 ## 验证媒体流（bluecaster_decode） {#verify-stream}
 
@@ -252,7 +279,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 | 编解码器 | 检查内容 | 输出 |
 |:------|:----------------|:-------|
-| SBC、SBC XQ、FastStream、AAC、aptX、aptX HD、aptX LL、Opus、Opus 05 | 使用参考解码器完整解码；帧参数与配置是否一致；媒体负载标头中的帧数 | 可供试听的 `<prefix>.<n>.<codec>.wav` |
+| SBC、SBC XQ、FastStream、AAC、aptX、aptX HD、aptX LL、Opus、Opus 05、SSC | 使用参考解码器完整解码；帧参数与配置是否一致；媒体负载标头中的帧数 | 可供试听的 `<prefix>.<n>.<codec>.wav` |
 | LDAC | 仅检查帧头（同步字、采样率、声道模式、帧长度）、帧数和比特率。不存在开源的 LDAC 解码器 | 仅报告 |
 | LHDC V5 | 仅检查帧头（媒体负载标头中的帧数、序列号）和比特率。不存在开源解码器 | 仅报告 |
 | aptX Adaptive | 仅检查其自身的 RTP 标头（采样计数时间戳、延迟模式）和编解码器数据包标头。不存在开源解码器 | 仅报告 |
@@ -348,8 +375,8 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 ### 解读结果 {#receiver-results}
 
 - 双方都从音频流的第一个数据包开始计数，因此可以比较发送和接收的数据包数：两者应当相等。
-- 蓝牙会在控制器内部重传丢失的无线数据包，而且只要链路未断开，BlueCaster 就不会放弃任何数据包。因此无线链路较差时，接收端表现为间隔、抖动和断音，而不是丢包。
-- 链路跟不上时，发送端会在发送前丢弃数据包。
+- 蓝牙会在控制器内部重传丢失的无线数据包。适配器会丢弃未能在 100 ms 内送达的音频（请参阅[过时音频与音频流重启](#stale-audio)）。
+- 因此无线链路较差时，接收端表现为间隔、抖动和断音，发送端则表现为丢弃的数据包。
 - 双方都看不到控制器重传的次数。
 - 适配器的“放弃发送次数”只统计它放弃的数据包。由于 BlueCaster 不会放弃数据包，该值通常保持为 0。
 
@@ -458,7 +485,7 @@ LE 密钥的来源：
 | `--noise-control <mode>` | AirPods：耳机支持此噪声控制模式（`off`、`anc`、`transparency`、`adaptive`）后即切换到该模式 |
 | `-l` | 列出与 Windows 配对的蓝牙设备并退出 |
 | `-u <adapter>` | 有多个使用 WinUSB 的适配器时要使用的 USB 适配器：实例 ID、设备路径或 `VID:PID`（例如 `0bda:8771`） |
-| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`faststream`、`auto`（默认：`auto`） |
+| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`ssc`、`faststream`、`auto`（默认：`auto`） |
 | `-q <mode>` | 音质：`hq`（高，默认）；LDAC 和 LHDC V5 另有 `sq`（中）和 `mq`（低），LHDC V5 另有 `mhq`（中高）；aptX Adaptive 另有 `ll`（低延迟）。其他编解码器的任何级别都以 `hq` 运行 |
 | `-a` | ABR（LDAC、LHDC V5 和 aptX Adaptive；SBC / SBC XQ：自适应 bitpool） |
 | `--fallback` | 耳机不提供 `-c` 指定的编解码器时，像应用那样回退到耳机提供的最佳编解码器，而不是报错停止 |
@@ -516,6 +543,7 @@ LE 密钥的来源：
 - 不带 `--cli` 时，`bluecaster-core.exe` 作为常驻程序运行，并会启动窗口。
 - `--background` 只启动托盘图标。开启**在托盘中启动**时，**随 Windows 启动**会使用此选项。
 - `bluecaster-core.exe --quit` 会请求正在运行的 BlueCaster 停止串流并退出。安装程序会使用此选项。
+- `bluecaster-core.exe --resync` 会重启正在运行的 BlueCaster 的音频流，效果与**重置音频延迟**相同。
 
 ## 设置文件 {#settings-files}
 

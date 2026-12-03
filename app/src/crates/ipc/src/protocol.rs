@@ -32,7 +32,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// profile.set_mic_muted, profile.set_media_eq and stream.volume_step
 /// (after 3.0.3), "hid-host" for the hid.* methods and the
 /// [`Event::HidDevices`] events (experimental, issue #413)
-pub const FEATURES: &[&str] = &["rfcomm", "media_button", "tool_controls", "hid-host"];
+pub const FEATURES: &[&str] = &["rfcomm", "media_button", "tool_controls", "hid-host", "stream_resync"];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
 /// range (0..127)
@@ -1085,7 +1085,7 @@ pub struct Profile {
     pub name: String,
     pub device_address: String,
     pub device_name: String,
-    /// auto, ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, faststream
+    /// auto, ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, ssc, faststream
     pub codec: String,
     /// hq, sq, mq; mhq for LHDC V5; ll for aptX Adaptive
     pub quality: String,
@@ -1369,6 +1369,10 @@ fn yes() -> bool {
     true
 }
 
+fn device_order_by_name() -> String {
+    "name".into()
+}
+
 fn headset_mic_off() -> String {
     "off".into()
 }
@@ -1457,8 +1461,6 @@ pub struct DevDebug {
     pub mtk_iso_queue: u8,
     /// The command goes before HCI init instead of after it
     pub mtk_command_before_reset: bool,
-    /// MediaTek's ISO setup command when no command is typed in
-    pub mtk_iso_setup: bool,
     /// Register write after the firmware download, in hex ("40 02
     /// 12345678 9ABCDEF0": request type, request, register, value); empty:
     /// none
@@ -1518,6 +1520,22 @@ impl Default for DevLog {
     }
 }
 
+/// Developer > Crossfeed (issue #699): how much of each channel the other
+/// ear hears, for headphones. The presets are bs2b's: the cut frequency and
+/// how far under the channel's own the other one arrives below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Crossfeed {
+    #[default]
+    Off,
+    /// 700 Hz, 4.5 dB
+    Default,
+    /// 700 Hz, 6 dB
+    ChuMoy,
+    /// 650 Hz, 9.5 dB
+    JanMeier,
+}
+
 /// Application settings the UI edits
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
@@ -1535,6 +1553,10 @@ pub struct Settings {
     /// and a click on the tray icon opens the main window, not the flyout
     #[serde(default)]
     pub flyout_with_quick_settings: bool,
+    /// The order of the saved devices on Home, in the side list and in
+    /// Audio Devices: "name" (by name) or "added" (as they were added)
+    #[serde(default = "device_order_by_name")]
+    pub device_order: String,
     /// A notification when a device connects: its codec, what the codec
     /// runs with, the battery (on by default)
     #[serde(default = "yes")]
@@ -1542,6 +1564,10 @@ pub struct Settings {
     /// The low-battery notification: below this level (percent), 0: never
     #[serde(default = "battery_low")]
     pub battery_low_percent: u8,
+    /// The system-wide key that restarts the A2DP stream (stream.resync),
+    /// as "ctrl+alt+r"; empty: none (an older core has none)
+    #[serde(default)]
+    pub resync_hotkey: String,
     /// The first-run setup was finished or skipped: the window opens it by
     /// itself only before that (a client that sends none: true)
     #[serde(default = "yes")]
@@ -1592,6 +1618,10 @@ pub struct Settings {
     /// is on
     #[serde(default)]
     pub all_audio_devices: bool,
+    /// Developer > Crossfeed for stereo streams (off by default), in force
+    /// while developer_mode is on; a change applies to the stream running
+    #[serde(default)]
+    pub crossfeed: Crossfeed,
     /// Developer mode: receiver test, HCI capture, debug details
     pub developer_mode: bool,
     /// Adapter > Share with Windows (experimental): sharing is on. In
@@ -2458,10 +2488,17 @@ pub enum Method {
         #[serde(default)]
         code: Option<String>,
         quality: String,
-        /// A matrix layout's rear (RL RR): "hq" or "sq"; None: `quality`
+        /// A matrix layout's rear (RL RR): as `quality`; None: `quality`
         #[ts(optional = nullable)]
         #[serde(default)]
         rear_quality: Option<String>,
+        /// "normal" (presentation delay 40 ms, the configuration's
+        /// transport latency and RTN), "low" (20 ms, 20 ms, RTN 2) or
+        /// "lowest" (10 ms, 10 ms, RTN 1); absent: normal. Another:
+        /// stream.bad_latency
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        latency: Option<String>,
         #[ts(optional = nullable)]
         #[serde(default)]
         mono: Option<bool>,
@@ -2516,6 +2553,13 @@ pub enum Method {
     /// not that mode).
     #[serde(rename = "stream.set_noise_control")]
     StreamSetNoiseControl { mode: NoiseMode },
+    /// Restarts the A2DP stream that streams (AVDTP Suspend and Start, about
+    /// 50 ms of silence): headphones that grew their playout buffer start it
+    /// from scratch, without the delay they added -> null. Error
+    /// stream.not_streaming when no A2DP stream streams. Feature
+    /// "stream_resync".
+    #[serde(rename = "stream.resync")]
+    StreamResync,
     /// -> Device[] (also as an event). `seconds` from 3 to
     /// [`MAX_SCAN_SECONDS`] (the setup looks until a device is added)
     #[serde(rename = "device.scan")]
@@ -2688,6 +2732,22 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         source_name: Option<String>,
+    },
+    /// -> bool: the running broadcast takes another quality and latency in
+    /// place (`quality`, `rear_quality`, `latency` as for
+    /// stream.start_broadcast): its advertising stays, its BIGs are set up
+    /// again with the new configuration (receivers synchronized to it pick
+    /// the new BIG up); false: none streams. Errors stream.bad_quality,
+    /// stream.bad_latency.
+    #[serde(rename = "auracast.set_quality")]
+    AuracastSetQuality {
+        quality: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        rear_quality: Option<String>,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        latency: Option<String>,
     },
     /// -> bool: the broadcast's level follows the Windows volume of the
     /// device its audio comes from, and moves it (`follow`), or no longer

@@ -758,6 +758,9 @@ pub(crate) struct Inner {
     turned_off: AtomicBool,
     /// The source the running A2DP session changes to at its next tick
     source_change: Mutex<Option<SourceRequest>>,
+    /// The LE request (another quality or latency) the running broadcast
+    /// changes to at its next tick ([`Service::change_broadcast`])
+    broadcast_change: Mutex<Option<bt_host::LeRequest>>,
     /// The source a broadcast went on with after the one it was changed to
     /// could not be captured: the request is put back to it
     /// ([`Service::change_source`], [`Service::restart_adapter`])
@@ -765,6 +768,8 @@ pub(crate) struct Inner {
     /// Other bitpools for the session to take in place
     /// ([`Service::change_bitpools`])
     bitpool_change: Mutex<Option<stream::Bitpools>>,
+    /// The user asked to restart the A2DP stream ([`Service::request_resync`])
+    resync_request: AtomicBool,
     /// The running A2DP stream would be set up the same with "Show only
     /// options it supports" off / on ([`Service::change_unlisted`]); None
     /// while none is set up
@@ -813,6 +818,17 @@ impl Inner {
         self.source_change.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
+    pub fn take_broadcast_change(&self) -> Option<bt_host::LeRequest> {
+        self.broadcast_change.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// A change taken with [`Inner::take_broadcast_change`] that has to wait
+    /// (the BIGs are being set up again): back for the next tick, unless a
+    /// newer one was asked for meanwhile
+    pub fn defer_broadcast_change(&self, le: bt_host::LeRequest) {
+        self.broadcast_change.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(le);
+    }
+
     /// The session could not capture the source it was changed to and plays
     /// `source` again
     pub fn keep_source(&self, source: SourceRequest) {
@@ -821,6 +837,11 @@ impl Inner {
 
     pub fn take_bitpool_change(&self) -> Option<stream::Bitpools> {
         self.bitpool_change.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// A restart of the A2DP stream asked for since the last call
+    pub fn take_resync_request(&self) -> bool {
+        self.resync_request.swap(false, Ordering::AcqRel)
     }
 
     pub fn take_voice_change(&self) -> Option<VoiceChange> {
@@ -1772,8 +1793,6 @@ fn apply_dev_overrides(settings: &Settings) {
         tracing::warn!("Developer > Debug: command not sent: {e}");
         None
     });
-    // A typed command takes the ISO setup command's place
-    let command = command.or_else(|| debug.mtk_iso_setup.then(|| bt_host::debug_command::ISO_SETUP.to_vec()));
     bt_host::debug_command::set(command);
     bt_host::debug_command::set_iso_queue(debug.mtk_iso_queue);
     bt_host::debug_command::set_before_reset(debug.mtk_command_before_reset);
@@ -1852,8 +1871,10 @@ impl Service {
             waiting: AtomicBool::new(false),
             turned_off: AtomicBool::new(false),
             source_change: Mutex::new(None),
+            broadcast_change: Mutex::new(None),
             source_kept: Mutex::new(None),
             bitpool_change: Mutex::new(None),
+            resync_request: AtomicBool::new(false),
             unlisted_keeps: Mutex::new(None),
         });
         // Without a window, also while only the tray runs
@@ -2126,6 +2147,27 @@ impl Service {
         true
     }
 
+    /// The running broadcast at another quality or latency (`change` sets
+    /// them in its LE request): its advertising stays, the BIGs are set up
+    /// again. False when no broadcast is streaming (it starts, reconnects or
+    /// stops): the caller starts it again instead.
+    pub fn change_broadcast(&self, change: impl FnOnce(&mut bt_host::LeRequest)) -> bool {
+        let Ok(_control) = self.control.try_lock() else { return false };
+        if !self.is_running() || self.state() != StreamState::Streaming {
+            return false;
+        }
+        let le = match self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            Some(StreamRequest { le: Some(le), .. }) if le.broadcast.is_some() => {
+                change(le);
+                le.clone()
+            }
+            _ => return false,
+        };
+        *self.inner.broadcast_change.lock().unwrap_or_else(|e| e.into_inner()) = Some(le);
+        self.inner.tick.1.notify_all();
+        true
+    }
+
     /// A change of source the session could not make
     /// ([`Inner::keep_source`]): the request names the source that plays
     fn follow_kept_source(&self) {
@@ -2249,6 +2291,22 @@ impl Service {
             _ => return false,
         }
         *self.inner.bitpool_change.lock().unwrap_or_else(|e| e.into_inner()) = Some(bitpools);
+        self.inner.tick.1.notify_all();
+        true
+    }
+
+    /// Restarts the A2DP stream that streams (AVDTP Suspend and Start, the
+    /// session's next tick): headphones that grew their playout buffer on
+    /// their own start it from scratch. False when no A2DP stream streams.
+    pub fn request_resync(&self) -> bool {
+        if !self.is_running() || self.state() != StreamState::Streaming {
+            return false;
+        }
+        match self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(req) if req.le.is_none() => {}
+            _ => return false,
+        }
+        self.inner.resync_request.store(true, Ordering::Release);
         self.inner.tick.1.notify_all();
         true
     }
@@ -2498,6 +2556,7 @@ impl Service {
         // Saved in the profile, so in `req` too: left over from a session
         // that ended before it took it
         self.inner.take_source_change();
+        self.inner.take_broadcast_change();
         self.inner.take_bitpool_change();
         self.inner.take_voice_change();
         self.inner.take_voice_events();
@@ -3256,6 +3315,35 @@ mod tests {
         assert!(s.change_source(tone()));
         assert_eq!(s.inner.take_source_change(), Some(tone()));
         assert_eq!(s.last_request.lock().unwrap().as_ref().unwrap().source, tone());
+    }
+
+    #[test]
+    fn a_broadcast_takes_another_quality_in_place_only_while_it_streams() {
+        let s = service();
+        let b = |preset: &str| bt_host::LeRequest {
+            preset: Some(preset.into()),
+            broadcast: Some(bt_host::LeBroadcast::default()),
+            ..Default::default()
+        };
+        let to_24 = |le: &mut bt_host::LeRequest| le.preset = Some("24_2_2".into());
+        // No session
+        *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(b("48_4_2")), ..request() });
+        assert!(!s.change_broadcast(to_24));
+        // A broadcast coming up
+        s.inner.running.store(true, Ordering::Release);
+        s.inner.notify(StreamState::Connecting, Msg::new("status.initializing"));
+        assert!(!s.change_broadcast(to_24));
+        // A unicast stream: not a broadcast
+        s.inner.notify(StreamState::Streaming, Msg::new("status.broadcasting"));
+        *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(bt_host::LeRequest::default()), ..request() });
+        assert!(!s.change_broadcast(to_24));
+        assert_eq!(s.inner.take_broadcast_change(), None);
+        // The broadcast streaming: taken, and the request says the new one
+        *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(b("48_4_2")), ..request() });
+        assert!(s.change_broadcast(to_24));
+        assert_eq!(s.inner.take_broadcast_change(), Some(b("24_2_2")));
+        let now = s.last_request.lock().unwrap().as_ref().and_then(|r| r.le.clone()).and_then(|l| l.preset);
+        assert_eq!(now.as_deref(), Some("24_2_2"));
     }
 
     #[test]

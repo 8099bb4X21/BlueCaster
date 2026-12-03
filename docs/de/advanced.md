@@ -27,7 +27,7 @@ Werkzeuge, um Geräte zu testen, die Verbindung abzustimmen und zu prüfen, was 
 
 - die Seite [Entwickler](#developer)
 - den SBC-**Frame-Aufbau** in den Codec-Einstellungen (siehe [Codec-Optionen](#developer-codec-options))
-- den Codec **Opus (PipeWire)**
+- die Codecs **Opus (PipeWire)** und **SSC (Samsung)**
 - die Kopplungsschlüssel unter der Markierung **Dienste** bei **Audiogeräte** (siehe [Dienste und Kopplungsschlüssel](#shared-pairing))
 - **Chip-Infos lesen** unter **Adapter** (siehe [Chip](#developer-chip))
 - LE Audio (siehe [LE Audio](usage#le-audio))
@@ -42,6 +42,7 @@ Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manc
 | Einstellung | Funktion | Standard |
 |:------------|:---------|:---------|
 | **Lautstärkemixer verwenden** | Schaltet die Seite **Lautstärkemixer**, die App-Liste im Flyout und die Stummschaltung der Ausgabe ein (siehe [Lautstärkemixer und Stummschaltung der Ausgabe](#volume-mixer)). Nicht empfohlen: Mit VB-CABLE bleibt der PC zuverlässiger stumm | Aus |
+| **Crossfeed** | Kopfhörer klingen mehr nach Lautsprechern: Unterhalb der Frequenz der Voreinstellung hört jedes Ohr auch etwas vom anderen Kanal. Die Voreinstellungen stammen von bs2b: Standard (700 Hz, 4,5 dB), Chu Moy (700 Hz, 6 dB) und Jan Meier (650 Hz, 9,5 dB). Nur für Stereo-Streams. Eine Änderung wirkt sofort | Aus |
 | **Alle Audiogeräte in den Quelllisten anzeigen** | **Ausgabequelle** und **Eingangsquelle** unter **Audiogeräte** bieten jedes Gerät an, auch ungeeignete (siehe [Alle Audiogeräte in den Quelllisten](#every-audio-device)) | Aus |
 | **Warnung zu virtuellen Audiogeräten ausblenden** | Entfernt die Warnung, dass ein Kabel von VB-Audio fehlt (siehe [Virtuelle Kabel](usage#virtual-cables)) | Aus |
 | **Alphaversionen bei der Updatesuche einbeziehen** | Bietet auch Alphaversionen an: Builds zwischen zwei Betas, etwa mit neuer Chip-Unterstützung, die häufiger erscheinen und weniger getestet sind | In Alpha-Builds an |
@@ -162,6 +163,25 @@ Opus 05 ist der eigene A2DP-Opus-Herstellercodec von PipeWire (Vendor ID 0x00000
 
 Als A2DP-Senke dekodiert PipeWire Opus 05 seit 0.3.57 und das Opus von Android (`opus_g`) seit 1.2.0. Keiner der beiden Codecs wurde bisher mit BlueCaster getestet.
 
+### SSC (Samsung) {#ssc}
+
+- Die Karte **SSC (Samsung)** ist der Codec von Samsung für Galaxy Buds. SSC steht für Samsung Scalable Codec; Samsung nennt die 24-Bit-Modi Samsung Seamless Codec.
+- Die Karte erscheint nur im Entwicklermodus.
+- SSC verwendet BlueCaster nur, wenn Sie es wählen, egal wo seine Karte steht. Ohne Entwicklermodus wird SSC auch gewählt nicht verwendet.
+- SSC wurde noch nicht mit Galaxy Buds getestet. SSC besteht den End-to-End-Test gegen eine virtuelle Senke: Der dekodierte Stream entspricht dem Testton.
+
+| Abtastrate | Bittiefe | Bitrate | Mit ABR |
+|:--|:--|:--|:--|
+| 44,1 kHz | 16 Bit | 192 kbps | herunter auf 128, dann 88 kbps |
+| 48 kHz | 16 oder 24 Bit | 192 kbps | herunter auf 128, dann 88 kbps |
+| 96 kHz | 24 Bit | 584 kbps | herunter auf 291, dann 152 kbps |
+
+- Auf **Automatisch** läuft SSC mit 48 kHz. Führen die Ohrhörer den 24-Bit-Modus auf, läuft SSC mit 24 Bit.
+- Bei 44,1 und 48 kHz läuft SSC mit 128 kbps, wenn die Ohrhörer 192 kbps nicht aufführen.
+- **ABR** senkt die Bitrate, wenn die Verbindung überlastet ist, und erhöht sie wieder, sobald sich die Verbindung erholt. Galaxy-Smartphones machen es genauso.
+- In der Befehlszeile wählen Sie SSC mit `-c ssc`. Für 96 kHz fügen Sie `--rate 96000` hinzu.
+- BlueCaster steht in keiner Verbindung zu Samsung, und Samsung hat die SSC-Unterstützung von BlueCaster nicht zertifiziert.
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 **Erneut nach Hi-Res fragen** in den Einstellungen von LHDC V5 vergisst, was das Gerät aufgeführt hat und dass BlueCaster schon gefragt hat. Die nächste Verbindung fragt dann erneut (siehe [OPPO Hi-Res](usage#oppo-hi-res)).
@@ -219,10 +239,17 @@ Die **Max. Mediapaketgröße** legt die Obergrenze für die Audiodaten in jedem 
 
 ## Limit der Sendewarteschlange {#send-queue-limit}
 
-**Entwickler > Codec-Einstellungen > Limit der Sendewarteschlange** legt fest, wie lange ein Medienpaket in der Sendewarteschlange warten darf, bevor es verworfen wird: 50 bis 2000 ms (leer = 350 ms).
+**Entwickler > Codec-Einstellungen > Limit der Sendewarteschlange** legt fest, wie lange ein Medienpaket in der Sendewarteschlange warten darf, bevor es verworfen wird: 50 bis 2000 ms (leer = 100 ms).
 
 - Das Limit fügt selbst keine Verzögerung hinzu, und bei guter Verbindung kommt kein Paket auch nur in seine Nähe. Bei guter Verbindung verringert das Limit die Verzögerung nicht (siehe [Latenz](usage#latency)).
 - Das Limit zählt nur, wenn der Funk stockt. Dann tauscht ein kürzeres Limit eine Lücke im Ton gegen weniger Verzögerung danach.
+
+## Veraltetes Audio und Neustarts des Streams {#stale-audio}
+
+- Der Adapter verwirft ein Medienpaket, das er nicht innerhalb von 100 ms zustellen konnte. Verworfen wird nur Audio: Steuernachrichten, AVRCP und Anrufe kommen immer an. Ein Adapter ohne diese Funktion behält jedes Paket.
+- Die Umgebungsvariable `BLUECASTER_MEDIA_FLUSH_MS` legt ein anderes Limit fest, bis 1279 ms. `0` schaltet das Verwerfen aus, und das Limit der Sendewarteschlange liegt wieder bei 350 ms (100 ms bei LHDC V5 mit niedriger Latenz).
+- Gehen innerhalb von 10 s 40% oder mehr des Audios verloren, startet der Stream automatisch neu, sobald die Verbindung 5 s lang verlustfrei war. Das geschieht höchstens einmal alle 30 s. `BLUECASTER_RESYNC_LOSS_PCT` legt eine andere Schwelle fest, `0` schaltet den Neustart aus.
+- **Verworfene Pakete** unter **Diagnose > Verbindungsqualität** enthält auch die Pakete, die der Adapter verworfen hat.
 
 ## Den Medienstream prüfen (bluecaster_decode) {#verify-stream}
 
@@ -252,7 +279,7 @@ Das Werkzeug verfolgt die AVDTP-Signalisierung (SET_CONFIGURATION / RECONFIGURE 
 
 | Codec | Was geprüft wird | Ausgabe |
 |:------|:-----------------|:--------|
-| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05 | Vollständige Dekodierung mit den Referenzdecodern; Frame-Parameter gegen Konfiguration; Frame-Anzahl im Header der Mediennutzdaten | `<prefix>.<n>.<codec>.wav` zum Anhören |
+| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | Vollständige Dekodierung mit den Referenzdecodern; Frame-Parameter gegen Konfiguration; Frame-Anzahl im Header der Mediennutzdaten | `<prefix>.<n>.<codec>.wav` zum Anhören |
 | LDAC | Nur Frame-Header (Sync-Wort, Abtastrate, Kanalmodus, Frame-Länge), Frame-Anzahl, Bitrate. Es gibt keinen Open-Source-LDAC-Decoder | Nur Bericht |
 | LHDC V5 | Nur Frame-Header (Frame-Anzahl im Header der Mediennutzdaten, Sequenznummern), Bitrate. Es gibt keinen Open-Source-Decoder | Nur Bericht |
 | aptX Adaptive | Nur sein eigener RTP-Header (Zeitstempel als Sample-Zähler, Latenzmodus) und der Header der Codec-Pakete. Es gibt keinen Open-Source-Decoder | Nur Bericht |
@@ -348,8 +375,8 @@ Sie müssen vorher nichts beenden: Das Fenster verwendet das laufende BlueCaster
 ### Ergebnisse lesen {#receiver-results}
 
 - Beide Seiten zählen die Pakete eines Streams ab seinem ersten Paket, sodass sich gesendete und empfangene Pakete vergleichen lassen: Die Zahlen sollten übereinstimmen.
-- Bluetooth überträgt verlorene Funkpakete innerhalb der Controller erneut, und BlueCaster gibt ein Paket nicht auf, solange die Verbindung besteht. Eine schlechte Funkverbindung zeigt sich beim Empfänger daher als Lücken, Jitter und Aussetzer statt als verlorene Pakete.
-- Kommt die Verbindung nicht nach, verwirft die Sendeseite Pakete vor dem Senden.
+- Bluetooth überträgt verlorene Funkpakete innerhalb der Controller erneut. Der Adapter verwirft Audio, das er nicht innerhalb von 100 ms zustellen konnte (siehe [Veraltetes Audio und Neustarts des Streams](#stale-audio)).
+- Eine schlechte Funkverbindung zeigt sich daher beim Empfänger als Lücken, Jitter und Aussetzer und auf der Sendeseite als verworfene Pakete.
 - Keine der beiden Seiten sieht, wie oft die Controller neu übertragen.
 - Die aufgegebenen Übertragungen des Adapters zählen nur Pakete, die er aufgegeben hat. Sie bleiben normalerweise bei 0, da BlueCaster keine Pakete aufgibt.
 
@@ -458,7 +485,7 @@ Alle Optionen von `bluecaster-core.exe --cli` (Grundlagen: [CLI-Modus](usage#cli
 | `--noise-control <mode>` | AirPods: wechselt in diesen Modus der Geräuschkontrolle (`off`, `anc`, `transparency`, `adaptive`), sobald die Ohrhörer ihn unterstützen |
 | `-l` | Die mit Windows gekoppelten Bluetooth-Geräte auflisten und beenden |
 | `-u <adapter>` | Der zu verwendende USB-Adapter, wenn mehrere WinUSB haben: Instanz-ID, Gerätepfad oder `VID:PID` (z. B. `0bda:8771`) |
-| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `faststream`, `auto` (Standard: `auto`) |
+| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (Standard: `auto`) |
 | `-q <mode>` | Qualität: `hq` (Hoch, Standard); LDAC und LHDC V5 auch `sq` (Mittel) und `mq` (Niedrig), LHDC V5 auch `mhq` (Mittel-hoch); aptX Adaptive auch `ll` (Niedrige Latenz). Andere Codecs laufen bei jeder Stufe als `hq` |
 | `-a` | ABR (LDAC, LHDC V5 und aptX Adaptive; SBC / SBC XQ: adaptiver Bitpool) |
 | `--fallback` | Bieten die Kopfhörer den mit `-c` gewählten Codec nicht an, wie die App auf den besten angebotenen ausweichen, statt mit einem Fehler abzubrechen |
@@ -516,6 +543,7 @@ Siehe [Bauen](building#emu).
 - Ohne `--cli` läuft `bluecaster-core.exe` als residentes Programm und startet auch das Fenster.
 - `--background` startet nur das Symbol im Infobereich. **Mit Windows starten** verwendet diese Option, wenn **Im Infobereich starten** eingeschaltet ist.
 - `bluecaster-core.exe --quit` fordert ein laufendes BlueCaster auf, das Streaming zu beenden und sich zu schließen. Das Installationsprogramm nutzt das.
+- `bluecaster-core.exe --resync` startet bei einem laufenden BlueCaster den Stream neu, wie **Audioverzögerung zurücksetzen**.
 
 ## Einstellungsdateien {#settings-files}
 

@@ -151,6 +151,23 @@ impl Stack {
         mark(INIT_L2CAP);
     }
 
+    /// The controller drops an A2DP media packet it could not deliver
+    /// within `timeout_ms` (0: never, BTstack's default) instead of sending
+    /// it late; only the media channel's packets (build.rs
+    /// patch_hci_media_flush). Applies to the links opened afterwards.
+    pub fn enable_media_flush(&self, timeout_ms: u16) {
+        // SAFETY: on the BTstack thread, after hci_init; sets two statics
+        // of hci.c read when a link opens and when a packet is sent.
+        unsafe { ffi::bluecaster_enable_media_flush(timeout_ms) };
+    }
+
+    /// Media packets the controller dropped since [`Stack::enable_media_flush`]
+    /// (its Flush Occurred events; starts again at 0 there)
+    pub fn flush_occurred_count(&self) -> u32 {
+        // SAFETY: on the BTstack thread, which alone writes the counter.
+        unsafe { ffi::bluecaster_flush_occurred_count() }
+    }
+
     pub fn sdp_init(&self) {
         // SAFETY: on the BTstack thread, after l2cap_init.
         unsafe { ffi::sdp_init() };
@@ -990,6 +1007,18 @@ impl Stack {
                 s.put(addr, key, key_type);
             }
         });
+    }
+
+    /// Puts back the classic key an LE pairing replaced for `addr`
+    /// ([`LinkKeyStore::keep_replaced`]); false when none was kept
+    pub fn restore_replaced_link_key(&self, addr: &[u8; 6]) -> bool {
+        LINK_KEYS.with(|s| {
+            let mut s = s.borrow_mut();
+            let Some(s) = s.as_mut() else { return false };
+            let Some((key, key_type)) = s.take_replaced(addr) else { return false };
+            s.put(addr, &key, key_type);
+            true
+        })
     }
 
     // ---- A2DP source ----

@@ -1120,17 +1120,51 @@ const AUTO_SAMPLE_RATE: u32 = 48000;
 /// backed-up link costs a short gap instead of ~300 ms of delay that stays
 const LL_QUEUE_MAX_WAIT_MS: u32 = 100;
 
+/// How long a packet may wait in the send queue while the controller drops
+/// stale audio (bt_host::media_flush_ms): what waited longer would reach the
+/// headphones late and stay in their buffer as extra delay, as the
+/// controller's flush keeps it from doing
+const FLUSH_QUEUE_MAX_WAIT_MS: u32 = 100;
+
+/// Suspends the A2DP stream and starts it again (crate::loss_resync after
+/// heavy loss, or stream.resync by hand): the headphones start their buffer
+/// from scratch, without the delay they added. The pipeline goes on; its
+/// packets are dropped uncounted while the stream is suspended. A stream
+/// that does not start again drops the link, so the session connects again.
+fn resync_stream(host: &BtHost, why: &str) {
+    tracing::info!("stream: {why}; restarting the stream so the headphones drop the delay they added");
+    let t = Instant::now();
+    if host.restart_stream() {
+        tracing::info!("stream: restarted in {} ms", t.elapsed().as_millis());
+    } else {
+        tracing::warn!("stream: did not start again after the restart, dropping the link to connect again");
+        host.drop_acl_link(Duration::from_secs(2));
+    }
+}
+
 /// Sets how long a packet may wait in the send queue for an encoder set up
 /// with `peer`: developer mode's limit, else LL_QUEUE_MAX_WAIT_MS with LHDC
-/// V5 low latency, else the queue's default (0)
+/// V5 low latency, else FLUSH_QUEUE_MAX_WAIT_MS with media flush on, else the
+/// queue's default (0)
 fn set_queue_max_wait(host: &BtHost, peer: &PeerParams) {
     let dev = codec::dev::overrides().queue_max_wait_ms;
-    let wait = if dev == 0 && peer.lhdcv5_low_latency { LL_QUEUE_MAX_WAIT_MS } else { dev };
+    let flush = bt_host::media_flush_ms() > 0;
+    let wait = if dev > 0 {
+        dev
+    } else if peer.lhdcv5_low_latency {
+        LL_QUEUE_MAX_WAIT_MS
+    } else if flush {
+        FLUSH_QUEUE_MAX_WAIT_MS
+    } else {
+        0
+    };
     host.stats().queue_max_wait_ms.store(wait, std::sync::atomic::Ordering::Relaxed);
     if dev > 0 {
         tracing::info!("send queue: packets dropped after {wait} ms (developer mode)");
-    } else if wait > 0 {
+    } else if peer.lhdcv5_low_latency {
         tracing::info!("send queue: packets dropped after {wait} ms (LHDC V5 low latency)");
+    } else if wait > 0 {
+        tracing::info!("send queue: packets dropped after {wait} ms (stale audio dropped)");
     }
 }
 
@@ -1487,6 +1521,8 @@ fn peer_params(host: &BtHost, remote: &RemoteCaps, kind: CodecKind, channels: u3
         aptxad_r2: kind == CodecKind::AptxAdaptive && remote.aptxad_r2(),
         // As the SET_CONFIGURATION asked for it (configuration_with)
         lhdcv5_low_latency: kind == CodecKind::LhdcV5 && remote.lhdcv5_low_latency(asks(req, kind, remote)),
+        // As the SET_CONFIGURATION has it (configuration_with)
+        ssc_unlimited: kind == CodecKind::Ssc && remote.ssc_unlimited(),
     }
 }
 
@@ -1646,6 +1682,7 @@ fn start_pipeline(
                 move || zero() || crate::mute_output::key_silenced()
             })),
             media_eq: Some(crate::media_eq::handle()),
+            crossfeed: Some(crate::crossfeed::handle()),
         },
         sink,
         host.stats().clone(),
@@ -2071,8 +2108,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // aptX family, AAC: 44.1 / 48 kHz as the sink lists them; LHDC V5, LDAC:
     // their rates;
     // Opus, Opus 05: 48 kHz only; aptX Adaptive: 48 kHz, 96 kHz when the
-    // profile asks for it (HQ, an R2 sink that lists it). WASAPI resamples
-    // to the requested rate.
+    // profile asks for it (HQ, an R2 sink that lists it); SSC: 44.1 / 48 /
+    // 96 kHz as the sink lists its modes. WASAPI resamples to the requested
+    // rate.
     let picked = match kind {
         CodecKind::Aptx | CodecKind::AptxHd | CodecKind::AptxLl => remote.pick_aptx_sample_rate(kind, preferred),
         CodecKind::LhdcV5 => remote.pick_lhdcv5_sample_rate(preferred),
@@ -2080,6 +2118,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         CodecKind::FastStream => remote.pick_faststream_sample_rate(preferred),
         CodecKind::AptxAdaptive => remote.pick_aptxad_sample_rate(preferred, req.quality.for_codec(kind)),
         CodecKind::Opus | CodecKind::Opus05 => 48000,
+        CodecKind::Ssc => remote.pick_ssc_sample_rate(preferred),
         CodecKind::Aac => remote.pick_aac_sample_rate(preferred),
         CodecKind::Sbc | CodecKind::SbcXq if preferred != 44100 => 48000,
         _ => preferred,
@@ -2124,10 +2163,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     );
 
     // LDAC, aptX HD and LHDC V5 carry 24-bit unless the profile says 16
-    // (LHDC V5 only when the sink has 24-bit); aptX Adaptive always
+    // (LHDC V5 only when the sink has 24-bit); aptX Adaptive always; SSC by
+    // its mode (96 kHz 24-bit, 44.1 kHz 16-bit, 48 kHz either)
     let source_16bit = req.bit_depth.is_none() && mix.is_some_and(|m| m.bits <= 16);
     let bits: u8 = match (kind, req.bit_depth) {
         (CodecKind::AptxAdaptive, _) => 24,
+        (CodecKind::Ssc, depth) => remote.ssc_bits(format.sample_rate, depth == Some(16) || source_16bit),
         (_, Some(16)) => 16,
         // Matching a 16-bit source (developer mode)
         _ if source_16bit => 16,
@@ -2264,7 +2305,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         bits_per_sample: bits,
         // For AAC: variable bit rate, where the sink lists it
         abr: req.abr
-            && (matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive)
+            && (matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive | CodecKind::Ssc)
                 || (kind == CodecKind::Aac && vbr))
             || sbc_abr(&req, kind),
         peer: peer_params(&host, &remote, kind, channels, &req),
@@ -2389,6 +2430,15 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut discontinuities = DiscontinuityLog::default();
     set_queue_max_wait(&host, &encoder_config.peer);
     let mut health = StreamHealth::start(host.stats().clone(), format.sample_rate, active.health());
+    let mut resync = crate::loss_resync::LossResync::from_env();
+    if resync.pct() > 0 {
+        tracing::info!(
+            "stream: restarts after losing {}% of the audio over 10 s, once the link is clean",
+            resync.pct()
+        );
+    } else {
+        tracing::info!("stream: restart after heavy loss off (BLUECASTER_RESYNC_LOSS_PCT=0)");
+    }
     // Headset mode (developer mode): the voice link instead of A2DP
     let mut headset = crate::voice::HeadsetMode::new(req.headset_mic, req.mic_output.clone(), req.voice_codec)
         .with_waker({
@@ -2653,6 +2703,17 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 inner.notify(StreamState::Error, m);
                 lost_for_good = true;
                 break;
+            }
+            if !headset.active() {
+                let stats = host.stats();
+                let drops = stats.queue_drops.load(std::sync::atomic::Ordering::Relaxed);
+                let lost = drops + stats.controller_flushes.load(std::sync::atomic::Ordering::Relaxed);
+                let made = drops + stats.packets_sent.load(std::sync::atomic::Ordering::Relaxed);
+                if inner.take_resync_request() {
+                    resync_stream(&host, "asked for by hand");
+                } else if let Some(share) = resync.tick(Instant::now(), lost, made) {
+                    resync_stream(&host, &format!("the link is clean again after losing {share}% of the audio"));
+                }
             }
         } else if headset.link_lost(inner) {
             // A2DP's capture again, for the pipeline the reconnect starts

@@ -329,9 +329,6 @@ pub(crate) struct LeShared {
     pub low_latency: AtomicBool,
     /// Set once when a device or CIS of the running stream was lost
     pub stream_lost: AtomicBool,
-    /// Set when every CIS stalled on a MediaTek controller (taken by
-    /// `le_take_mediatek_stall`: the session's reconnects go low latency)
-    pub mediatek_stall: AtomicBool,
     /// Members of the stream's coordinated sets that were not found or
     /// went down: the stream plays on the others (CSIP prepare_group)
     pub set_members_missing: AtomicU32,
@@ -507,6 +504,9 @@ pub struct LeCore {
     /// `<bond_dir>\le_gatt_cache.txt` (crate::le::gatt_cache); None: no
     /// bond folder, every connection discovers
     gatt_cache_file: Option<PathBuf>,
+    /// The shared bonds file and the LE keys taken from Windows, for
+    /// [`LeCore::use_adapter_bonds`]; None: no bonds file configured
+    bonds_paths: Option<(PathBuf, Option<PathBuf>)>,
     /// Sink PAC records per characteristic (con, value handle): a device may
     /// have several
     pub(crate) sink_pacs_by_char: BTreeMap<(u16, u16), Vec<PacRecord>>,
@@ -1812,7 +1812,8 @@ impl<'a> LeCtx<'a> {
                         if ctx.device_on(id, con).is_none() {
                             return;
                         }
-                        if status == 0 && db.hash.is_some_and(|h| value == h) {
+                        let same = status == 0 && db.hash.is_some_and(|h| value == h);
+                        if same && !lacks_audio(&db.services) {
                             tracing::info!(
                                 "LE Audio: {}: services unchanged (Database Hash), discovery skipped",
                                 db.address
@@ -1822,7 +1823,13 @@ impl<'a> LeCtx<'a> {
                             tracing::info!(
                                 "LE Audio: {}: Database Hash {} (0x{status:02x}), discovering the services",
                                 db.address,
-                                if status == 0 { "changed" } else { "not read" }
+                                if status != 0 {
+                                    "not read"
+                                } else if same {
+                                    "unchanged, but the kept services have no audio service"
+                                } else {
+                                    "changed"
+                                }
                             );
                             ctx.discover(id, con, Some(file));
                         }
@@ -1949,7 +1956,12 @@ impl<'a> LeCtx<'a> {
         let Some(d) = self.device_on_mut(id, con) else { return };
         d.services = services;
         let chars: usize = d.services.iter().map(|s| s.chars.len()).sum();
-        tracing::info!("LE Audio: {}: {} services, {chars} characteristics", d.shown(), d.services.len());
+        tracing::info!(
+            "LE Audio: {}: {} services, {chars} characteristics ({})",
+            d.shown(),
+            d.services.len(),
+            service_list(&d.services)
+        );
         if d.bare {
             d.gatt_ready = true;
             d.ready = true;
@@ -2825,6 +2837,7 @@ impl LeCore {
             timers_changed: false,
             gatt_retry: None,
             gatt_cache_file: None,
+            bonds_paths: None,
             sink_pacs_by_char: BTreeMap::new(),
             source_pacs_by_char: BTreeMap::new(),
             rx_producer: None,
@@ -2878,8 +2891,10 @@ impl LeCore {
             .and_then(|c| c.bonds_file.clone())
             .unwrap_or_else(|| std::env::temp_dir().join("le_audio_bonds.tlv"));
         stack.le_init(Box::new(crate::le_bond_file::TlvFile::open(&path)));
-        if let Some(imported) = self.config.as_ref().and_then(|c| c.imported_bonds_file.as_deref()) {
-            crate::le_import::apply(stack, imported);
+        // The adapter's own bonds once HCI init has read its address
+        // (use_adapter_bonds); the keys taken from Windows go there too
+        if let Some(c) = self.config.as_ref() {
+            self.bonds_paths = c.bonds_file.clone().map(|f| (f, c.imported_bonds_file.clone()));
         }
 
         // The modules (once per BtHost)
@@ -2941,6 +2956,25 @@ impl LeCore {
         }
         self.server.start(stack);
         self.shared.initialized.store(true, Ordering::Release);
+    }
+
+    /// The shared bonds file (None: none configured)
+    pub(crate) fn shared_bonds_file(&self) -> Option<&std::path::Path> {
+        self.bonds_paths.as_ref().map(|(shared, _)| shared.as_path())
+    }
+
+    /// HCI init read the adapter's address `local` (display order), before
+    /// any LE link: the LE TLV becomes that adapter's own bonds file
+    /// ([`crate::le_bond_file::TlvFile::open_for_adapter`]), the keys taken
+    /// from Windows are added to it, and the GATT server checks its stored
+    /// client configurations against the database again
+    pub(crate) fn use_adapter_bonds(&mut self, stack: &Stack, local: &[u8; 6]) {
+        let Some((shared, imported)) = self.bonds_paths.clone() else { return };
+        stack.le_replace_store(Box::new(crate::le_bond_file::TlvFile::open_for_adapter(&shared, local)));
+        if let Some(imported) = imported.as_deref() {
+            crate::le_import::apply(stack, imported);
+        }
+        self.server.check_stored_client_configs(stack);
     }
 
     /// The run loop has stopped (v1 Core::stack_deinit): the modules'
@@ -3086,9 +3120,6 @@ impl LeCore {
         // No SDU completed on any CIS for a while: as a link lost (the
         // stream is set up again)
         if let Some(why) = self.iso.take_stall() {
-            if super::iso_send::is_mediatek() {
-                self.shared.mediatek_stall.store(true, Ordering::Release);
-            }
             self.run(stack, |ctx| ctx.stream_lost(&why));
         }
     }
@@ -3173,9 +3204,56 @@ impl LePoster {
 /// thread) and the ISO sender (BTstack thread)
 pub type SharedSduQueue = Arc<Mutex<SduQueue>>;
 
+/// Kept services without ASCS or ASHA are not trusted on their Database Hash
+/// alone: OnePlus Buds Pro 4 (issue #671) were discovered in pairing mode,
+/// with 9 services and no LE Audio, and then answered every later connection
+/// with the same Database Hash, so every stream to them failed on that kept
+/// list. A new discovery costs about a second, and only on devices that look
+/// like they cannot stream at all.
+fn lacks_audio(services: &[GattService]) -> bool {
+    !services.iter().any(|s| s.uuid16 == UUID_SERVICE_ASCS || s.uuid16 == super::modules::asha::UUID_SERVICE_ASHA)
+}
+
+/// The services' UUIDs for the log: 16-bit ones short (0x184E), 128-bit
+/// ones in full, secondary ones marked. Which services a device offers tells
+/// why LE Audio cannot start on it (no PACS / ASCS, issue #671).
+fn service_list(services: &[GattService]) -> String {
+    services
+        .iter()
+        .map(|s| {
+            let uuid = if s.uuid16 != 0 {
+                format!("0x{:04X}", s.uuid16)
+            } else {
+                super::gatt_cache::uuid_string(0, &s.uuid128)
+            };
+            if s.primary { uuid } else { format!("{uuid} secondary") }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_service_list_names_16_bit_uuids_short_and_128_bit_ones_in_full() {
+        let service = |uuid16: u16, uuid128: [u8; 16], primary: bool| GattService {
+            uuid16,
+            uuid128,
+            start_handle: 1,
+            end_handle: 2,
+            primary,
+            included_by: 0,
+            chars: Vec::new(),
+        };
+        let mut vendor = [0u8; 16];
+        vendor[0] = 0xDF;
+        vendor[15] = 0x7C;
+        let services = [service(0x1850, [0; 16], true), service(0, vendor, true), service(0x1843, [0; 16], false)];
+        assert_eq!(service_list(&services), "0x1850, df000000-0000-0000-0000-00000000007c, 0x1843 secondary");
+        assert_eq!(service_list(&[]), "");
+    }
 
     #[test]
     fn chained_extended_advertising_data_is_joined() {

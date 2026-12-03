@@ -79,8 +79,9 @@ pub use le::modules::asha::{
 };
 pub use le::modules::csip::{forget_stored_file as le_forget_stored_sirk, stored_sets as le_stored_sets};
 pub use le::{
-    BroadcastLayout, HearingAidAdvert, LeAddr, LeBroadcast, LeConfig, LeDeviceId, LeDeviceInfo, LeRequest,
-    LeScanResult, LeSduSink, LeStreamRequest, LeStreamStarted, LeStreamStats, LeStreamStatus, SingleMode,
+    BroadcastLatency, BroadcastLayout, HearingAidAdvert, LeAddr, LeBroadcast, LeConfig, LeDeviceId, LeDeviceInfo,
+    LeReconfigureError, LeRequest, LeScanResult, LeSduSink, LeStreamRequest, LeStreamStarted, LeStreamStats,
+    LeStreamStatus, SingleMode,
 };
 pub use media::{MediaPacket, MediaSink};
 pub use rfcomm::{
@@ -91,7 +92,7 @@ pub use sdp_services::{DeviceId, ID_SOURCE_BLUETOOTH, ID_SOURCE_USB, SdpRecord, 
 use shared::{CLOSING_SUSPEND, Shared, Wait};
 pub use stats::{
     EncodeTiming, EncodeTotals, LinkDetails, LinkMode, LinkRadio, LinkStats, LiveCodec, MaxGauge, RemoteFeatures,
-    RemoteVersion, StreamTiming,
+    RemoteVersion, StreamTiming, media_flush_ms,
 };
 pub use voice::{HeadsetMic, HostError, VoiceEvent, VoiceRx, VoiceTx};
 
@@ -1775,8 +1776,13 @@ impl BtHost {
         let mut repaired = false;
         let mut collided = false;
         let mut crossed = false;
+        let mut paged_again = false;
+        let mut older_key_tried = false;
         let mut attempt = 1;
         loop {
+            // A link already up: the one a codec switch kept, which the
+            // device may still be closing
+            let reused = self.shared.lock().acl_link_to(&addr).is_some();
             let err = match self.connect(addr) {
                 Ok(caps) => return Ok(caps),
                 Err(e) => e,
@@ -1827,6 +1833,30 @@ impl BtHost {
                     }
                     continue;
                 }
+                // Issue #671: an LE pairing replaced the classic key with
+                // one derived from it, and the device (OnePlus Buds Pro 4)
+                // kept using its older one. That key comes back once
+                // before pairing again, which needs pairing mode.
+                if !older_key_tried {
+                    older_key_tried = true;
+                    let restored = self
+                        .call(Duration::from_secs(2), move |_, s| s.restore_replaced_link_key(&addr))
+                        .unwrap_or(false);
+                    if restored {
+                        tracing::warn!(
+                            "authentication failed with the link key an LE pairing gave: trying the older one again"
+                        );
+                        on_retry(attempt + 1, CONNECT_ATTEMPTS);
+                        self.drop_acl_link(Duration::from_secs(5));
+                        for _ in 0..10 {
+                            if cancelled() {
+                                return Err(ConnectFailure::Cancelled);
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        continue;
+                    }
+                }
                 repaired = true;
                 tracing::warn!("authentication failed, dropping the stored link key and pairing again");
                 tracing::debug!("authentication status {status:02X?}");
@@ -1839,6 +1869,23 @@ impl BtHost {
                     .flatten();
                 on_retry(attempt + 1, CONNECT_ATTEMPTS);
                 self.drop_acl_link(Duration::from_secs(5));
+                continue;
+            }
+            if err == ConnectFailure::Refused && reused && !paged_again {
+                // Issue #671: after a codec switch kept the link, Sennheiser
+                // MOMENTUM headphones ended it as the new connection began
+                // (the profiles of the stream before had just closed). A new
+                // page a moment later connects.
+                paged_again = true;
+                tracing::info!("the device ended the link that was already up: connecting again with a new link");
+                on_retry(attempt + 1, CONNECT_ATTEMPTS);
+                self.drop_acl_link(Duration::from_secs(5));
+                for _ in 0..10 {
+                    if cancelled() {
+                        return Err(ConnectFailure::Cancelled);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 continue;
             }
             if err == ConnectFailure::Crossed && !crossed {
@@ -2043,6 +2090,24 @@ impl BtHost {
         let done = self.shared.lock().start_done;
         tracing::debug!("start stream: {done:?}");
         done == Some(true)
+    }
+
+    /// AVDTP Suspend, then AVDTP Start once the Suspend is answered
+    /// ([`CLOSING_SUSPEND`], as [`BtHost::disconnect`] waits for it): a Start
+    /// sent while the Suspend is pending never goes out, BTstack's initiator
+    /// has one command in flight. The headphones start their buffer from
+    /// scratch. False if either step failed.
+    pub fn restart_stream(&self) -> bool {
+        if !self.shared.lock().streaming {
+            tracing::debug!("restart stream: not streaming");
+            return false;
+        }
+        self.stop_stream();
+        if self.shared.wait(PROFILE_CLOSE_WAIT, false, |s| s.profiles_closing & CLOSING_SUSPEND == 0) != Wait::Done {
+            tracing::warn!("restart stream: the suspend was not answered");
+            return false;
+        }
+        self.start_stream()
     }
 
     /// AVDTP Suspend
@@ -2253,6 +2318,7 @@ impl BtHost {
             for e in &entries {
                 s.le_delete_bonding(e.addr_type, &e.addr);
             }
+            app.forget_le_bond_in_other_files(&addr);
             if let Some(le) = app.le.as_mut().filter(|le| le.initialized()) {
                 le.run(s, |ctx| le::modules::csip::forget_stored(ctx, addr));
             }

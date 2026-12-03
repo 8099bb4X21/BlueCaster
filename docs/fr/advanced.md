@@ -27,7 +27,7 @@ Des outils pour tester des appareils, régler la liaison et vérifier ce que Blu
 
 - l'écran [Développeur](#developer)
 - la **Structure des trames** SBC dans les réglages du codec (voir [Options des codecs](#developer-codec-options))
-- le codec **Opus (PipeWire)**
+- les codecs **Opus (PipeWire)** et **SSC (Samsung)**
 - les clés d'association de l'étiquette **Services** dans **Périphériques audio** (voir [Services et clés d'association](#shared-pairing))
 - **Lire les infos de la puce** dans **Adaptateur** (voir [Puce](#developer-chip))
 - LE Audio (voir [LE Audio](usage#le-audio))
@@ -42,6 +42,7 @@ L'écran **Développeur** sert à tester des appareils et à résoudre des probl
 | Réglage | Rôle | Par défaut |
 |:--------|:-----|:-----------|
 | **Utiliser le mélangeur de volume** | Active l'écran **Mélangeur de volume**, la liste des applications du volet et la coupure de la sortie (voir [Mélangeur de volume et coupure de la sortie](#volume-mixer)). Déconseillé : VB-CABLE est un meilleur moyen de garder le PC silencieux | Désactivé |
+| **Crossfeed** | Le casque sonne davantage comme des enceintes : sous la fréquence du préréglage, chaque oreille entend aussi un peu de l'autre canal. Les préréglages sont ceux de bs2b : Par défaut (700 Hz, 4,5 dB), Chu Moy (700 Hz, 6 dB) et Jan Meier (650 Hz, 9,5 dB). Flux stéréo uniquement. Un changement s'applique immédiatement | Désactivé |
 | **Afficher tous les appareils audio dans les listes de sources** | **Source de sortie** et **Source d'entrée** dans **Périphériques audio** proposent tous les périphériques, y compris ceux qui ne conviennent pas (voir [Tous les appareils audio dans les listes de sources](#every-audio-device)) | Désactivé |
 | **Masquer l'avertissement sur les périphériques audio virtuels** | Retire l'avertissement signalant qu'un câble de VB-Audio manque (voir [Câbles virtuels](usage#virtual-cables)) | Désactivé |
 | **Inclure les versions alpha dans les mises à jour** | Propose aussi les versions alpha : des builds publiées entre deux bêtas, par exemple avec la prise en charge d'une nouvelle puce, plus fréquentes et moins testées | Activé dans les versions alpha |
@@ -162,6 +163,25 @@ Opus 05 est le codec propriétaire Opus A2DP propre à PipeWire (identifiant fab
 
 En tant que récepteur A2DP, PipeWire décode Opus 05 depuis la 0.3.57 et l'Opus d'Android (`opus_g`) depuis la 1.2.0. Aucun des deux codecs n'a encore été testé avec BlueCaster.
 
+### SSC (Samsung) {#ssc}
+
+- La carte **SSC (Samsung)** correspond au codec de Samsung pour les Galaxy Buds. SSC signifie Samsung Scalable Codec ; Samsung appelle les modes 24 bits Samsung Seamless Codec.
+- La carte ne s'affiche qu'en mode développeur.
+- BlueCaster n'utilise SSC que si vous le choisissez, quelle que soit la place de sa carte. Sans le mode développeur, SSC n'est pas utilisé, même s'il est choisi.
+- SSC n'a pas encore été testé avec des Galaxy Buds. SSC réussit le test de bout en bout avec un récepteur virtuel : le flux décodé correspond au signal de test.
+
+| Fréquence d'échantillonnage | Profondeur de bits | Débit | Avec ABR |
+|:--|:--|:--|:--|
+| 44,1 kHz | 16 bits | 192 kbps | descend à 128, puis à 88 kbps |
+| 48 kHz | 16 ou 24 bits | 192 kbps | descend à 128, puis à 88 kbps |
+| 96 kHz | 24 bits | 584 kbps | descend à 291, puis à 152 kbps |
+
+- Sur **Auto**, SSC fonctionne en 48 kHz, et en 24 bits si les écouteurs annoncent ce mode.
+- En 44,1 et 48 kHz, SSC fonctionne à 128 kbps si les écouteurs n'annoncent pas 192 kbps.
+- L'**ABR** baisse le débit quand la liaison est encombrée et le remonte dès que la liaison se rétablit. Les téléphones Galaxy font de même.
+- En ligne de commande, utilisez `-c ssc`. Ajoutez `--rate 96000` pour le 96 kHz.
+- BlueCaster n'est pas affilié à Samsung, et Samsung n'a pas certifié la prise en charge de SSC par BlueCaster.
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 **Redemander le Hi-Res**, dans les réglages de LHDC V5, oublie ce que l'appareil a annoncé et le fait que BlueCaster a déjà fait la demande. La connexion suivante refait la demande (voir [OPPO Hi-Res](usage#oppo-hi-res)).
@@ -219,10 +239,17 @@ Si BlueCaster se ferme de manière inattendue, le périphérique reste coupé. R
 
 ## Limite de la file d'envoi {#send-queue-limit}
 
-**Développeur > Réglages des codecs > Limite de la file d'envoi** fixe la durée pendant laquelle un paquet média peut attendre dans la file d'envoi avant d'être abandonné : de 50 à 2000 ms (vide = 350 ms).
+**Développeur > Réglages des codecs > Limite de la file d'envoi** fixe la durée pendant laquelle un paquet média peut attendre dans la file d'envoi avant d'être abandonné : de 50 à 2000 ms (vide = 100 ms).
 
 - Cette limite n'ajoute elle-même aucun délai, et sur une bonne liaison, aucun paquet ne s'en approche. La limite ne réduit pas le délai sur une bonne liaison (voir [Latence](usage#latency)).
 - La limite ne compte que lorsque la radio se bloque. Une limite plus courte échange alors une coupure dans le son contre moins de délai ensuite.
+
+## Audio périmé et redémarrages du flux {#stale-audio}
+
+- L'adaptateur abandonne un paquet média qu'il n'a pas pu livrer en 100 ms. Seul l'audio est abandonné : les messages de contrôle, l'AVRCP et les appels arrivent toujours. Un adaptateur sans cette fonction garde tous les paquets.
+- La variable d'environnement `BLUECASTER_MEDIA_FLUSH_MS` fixe une autre limite, jusqu'à 1279 ms. `0` désactive l'abandon, et la limite de la file d'envoi revient à 350 ms (100 ms avec la faible latence LHDC V5).
+- Si 40% ou plus de l'audio est perdu en 10 s, le flux redémarre automatiquement dès que la liaison est restée 5 s sans perte. Cela se produit au plus une fois toutes les 30 s. `BLUECASTER_RESYNC_LOSS_PCT` fixe un autre seuil, et `0` désactive le redémarrage.
+- **Paquets abandonnés** dans **Diagnostic > Qualité de liaison** inclut les paquets abandonnés par l'adaptateur.
 
 ## Vérifier le flux média (bluecaster_decode) {#verify-stream}
 
@@ -252,7 +279,7 @@ L'outil suit la signalisation AVDTP (SET_CONFIGURATION / RECONFIGURE, et son acc
 
 | Codec | Ce qui est vérifié | Sortie |
 |:------|:-------------------|:-------|
-| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05 | Décodage complet avec les décodeurs de référence ; paramètres des trames par rapport à la configuration ; nombre de trames dans l'en-tête de charge utile média | `<prefix>.<n>.<codec>.wav` à écouter |
+| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | Décodage complet avec les décodeurs de référence ; paramètres des trames par rapport à la configuration ; nombre de trames dans l'en-tête de charge utile média | `<prefix>.<n>.<codec>.wav` à écouter |
 | LDAC | En-têtes de trame uniquement (mot de synchronisation, fréquence d'échantillonnage, mode de canal, longueur de trame), nombre de trames, débit. Il n'existe aucun décodeur LDAC open source | Rapport uniquement |
 | LHDC V5 | En-têtes de trame uniquement (nombre de trames dans l'en-tête de charge utile média, numéros de séquence), débit. Il n'existe aucun décodeur open source | Rapport uniquement |
 | aptX Adaptive | Son propre en-tête RTP (horodatage en nombre d'échantillons, mode de latence) et l'en-tête de paquet du codec uniquement. Il n'existe aucun décodeur open source | Rapport uniquement |
@@ -348,8 +375,8 @@ Inutile de quitter quoi que ce soit au préalable : la fenêtre utilise le BlueC
 ### Lire les résultats {#receiver-results}
 
 - Les deux côtés comptent les paquets d'un flux à partir de son premier paquet, ce qui permet de comparer les paquets envoyés et reçus : les deux nombres doivent être égaux.
-- Le Bluetooth retransmet les paquets radio perdus à l'intérieur des contrôleurs, et BlueCaster n'abandonne pas un paquet tant que la liaison est active. Une mauvaise liaison radio se traduit donc par des trous, de la gigue et des coupures au niveau du récepteur, plutôt que par des paquets perdus.
-- Lorsque la liaison ne suit pas, le côté émetteur abandonne des paquets avant l'envoi.
+- Le Bluetooth retransmet les paquets radio perdus à l'intérieur des contrôleurs. L'adaptateur abandonne l'audio qu'il n'a pas pu livrer en 100 ms (voir [Audio périmé et redémarrages du flux](#stale-audio)).
+- Une mauvaise liaison radio se traduit donc par des trous, de la gigue et des coupures au niveau du récepteur, et par des paquets abandonnés du côté émetteur.
 - Aucun des deux côtés ne voit combien de fois les contrôleurs retransmettent.
 - Les transmissions abandonnées de l'adaptateur ne comptent que les paquets qu'il a abandonnés. Elles restent normalement à 0, puisque BlueCaster n'abandonne pas de paquets.
 
@@ -458,7 +485,7 @@ Toutes les options de `bluecaster-core.exe --cli` (utilisation de base : [Mode C
 | `--noise-control <mode>` | AirPods : passe à ce mode de contrôle du bruit (`off`, `anc`, `transparency`, `adaptive`) dès que les écouteurs le prennent en charge |
 | `-l` | Lister les appareils Bluetooth associés à Windows et quitter |
 | `-u <adapter>` | L'adaptateur USB à utiliser lorsque plusieurs ont WinUSB : ID d'instance, chemin du périphérique ou `VID:PID` (p. ex. `0bda:8771`) |
-| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `faststream`, `auto` (par défaut : `auto`) |
+| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (par défaut : `auto`) |
 | `-q <mode>` | Qualité : `hq` (Haute, par défaut) ; LDAC et LHDC V5 aussi `sq` (Moyenne) et `mq` (Basse), LHDC V5 aussi `mhq` (Moyenne-haute) ; aptX Adaptive aussi `ll` (Faible latence). Les autres codecs traitent tout niveau comme `hq` |
 | `-a` | ABR (LDAC, LHDC V5 et aptX Adaptive ; SBC / SBC XQ : bitpool adaptatif) |
 | `--fallback` | Si le casque ne propose pas le codec `-c`, se replier sur le meilleur codec qu'il propose, comme l'application, au lieu de s'arrêter avec une erreur |
@@ -516,6 +543,7 @@ Voir [Compilation](building#emu).
 - Sans `--cli`, `bluecaster-core.exe` s'exécute comme programme résident et lance aussi la fenêtre.
 - `--background` ne lance que l'icône de la zone de notification. **Démarrer avec Windows** l'utilise lorsque **Démarrer dans la zone de notification** est activé.
 - `bluecaster-core.exe --quit` demande à un BlueCaster en cours d'exécution d'arrêter la diffusion et de quitter. Le programme d'installation l'utilise.
+- `bluecaster-core.exe --resync` redémarre le flux d'un BlueCaster en cours d'exécution, comme **Réinitialiser le retard audio**.
 
 ## Fichiers de paramètres {#settings-files}
 

@@ -26,7 +26,7 @@ Tools for testing devices, tuning the link and checking what BlueCaster sends. M
 
 - the [Developer](#developer) screen
 - the SBC **Frame setup** in the codec settings (see [Codec options](#developer-codec-options))
-- the **Opus (PipeWire)** codec
+- the **Opus (PipeWire)** and **SSC (Samsung)** codecs
 - the pairing keys under the **Services** tag on **Audio Devices** (see [Services and Pairing Keys](#shared-pairing))
 - **Read chip info** on **Adapters** (see [Chip](#developer-chip))
 - LE Audio (see [LE Audio](usage#le-audio))
@@ -41,6 +41,7 @@ The **Developer** screen is for testing devices and troubleshooting. Some of its
 | Setting | What it does | Default |
 |:--------|:-------------|:--------|
 | **Use the Volume Mixer** | Turns on the **Volume Mixer** screen, the flyout's app list and the output mute (see [Volume Mixer and output mute](#volume-mixer)). Not recommended: VB-CABLE is a better way to keep the PC silent | Off |
+| **Crossfeed** | Headphones sound more like speakers: each ear also hears a little of the other channel, below the preset's frequency. The presets are bs2b's: Default (700 Hz, 4.5 dB), Chu Moy (700 Hz, 6 dB) and Jan Meier (650 Hz, 9.5 dB). Stereo streams only. A change applies at once | Off |
 | **Show every audio device in the source lists** | **Output Source** and **Input Source** on **Audio Devices** offer every device, including unsuitable ones (see [Every audio device in the source lists](#every-audio-device)) | Off |
 | **Hide the virtual audio device warning** | Removes the warning about a missing VB-Audio cable (see [Virtual cables](usage#virtual-cables)) | Off |
 | **Include Alphas in Update Checks** | Also offers alpha releases: builds between betas, for example with new chip support, released more often and tested less | On in alpha builds |
@@ -161,6 +162,25 @@ Opus 05 is PipeWire's own A2DP Opus vendor codec (vendor ID 0x000005F1, codec 0x
 
 As an A2DP sink, PipeWire has decoded Opus 05 since 0.3.57 and Android's Opus (`opus_g`) since 1.2.0. Neither codec has been tested with BlueCaster yet.
 
+### SSC (Samsung) {#ssc}
+
+- The **SSC (Samsung)** card is Samsung's codec for Galaxy Buds. SSC stands for Samsung Scalable Codec; Samsung calls the 24-bit modes Samsung Seamless Codec.
+- The card appears in developer mode only.
+- BlueCaster uses SSC only when you choose it, wherever its card is. Without developer mode, SSC is not used even when chosen.
+- SSC has not been tested with Galaxy Buds yet. SSC passes the end-to-end test against a virtual sink: the decoded stream matches the test tone.
+
+| Sample rate | Bit depth | Bit rate | With ABR |
+|:--|:--|:--|:--|
+| 44.1 kHz | 16 bit | 192 kbps | down to 128, then 88 kbps |
+| 48 kHz | 16 or 24 bit | 192 kbps | down to 128, then 88 kbps |
+| 96 kHz | 24 bit | 584 kbps | down to 291, then 152 kbps |
+
+- On **Auto**, SSC runs at 48 kHz, and at 24 bit if the earbuds list that mode.
+- At 44.1 and 48 kHz, SSC runs at 128 kbps if the earbuds do not list 192 kbps.
+- **ABR** lowers the bit rate when the link is congested and raises it again once the link recovers. Galaxy phones do the same.
+- On the command line, use `-c ssc`. Add `--rate 96000` for 96 kHz.
+- BlueCaster is not affiliated with Samsung, and Samsung has not certified BlueCaster's SSC support.
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 **Ask for Hi-Res again**, in LHDC V5's settings, forgets what the device listed and that BlueCaster already asked. The next connection then asks again (see [OPPO Hi-Res](usage#oppo-hi-res)).
@@ -218,10 +238,17 @@ If BlueCaster exits unexpectedly, the device stays muted. Unmute it in Windows.
 
 ## Send Queue Limit {#send-queue-limit}
 
-**Developer > Codec settings > Send queue limit** sets how long a media packet may wait in the send queue before it is dropped: 50 to 2000 ms (empty = 350 ms).
+**Developer > Codec settings > Send queue limit** sets how long a media packet may wait in the send queue before it is dropped: 50 to 2000 ms (empty = 100 ms).
 
 - The limit adds no delay itself, and on a good link no packet comes close to it. The limit does not reduce the delay on a good link (see [Latency](usage#latency)).
 - The limit matters only when the radio stalls. A shorter limit then trades a gap in the sound for less delay afterwards.
+
+## Stale Audio and Stream Restarts {#stale-audio}
+
+- The adapter drops a media packet it could not deliver within 100 ms. Only the audio is dropped: control messages, AVRCP and calls always arrive. An adapter without this feature keeps every packet.
+- The environment variable `BLUECASTER_MEDIA_FLUSH_MS` sets a different limit, up to 1279 ms. `0` turns dropping off, and the send queue limit goes back to 350 ms (100 ms with LHDC V5 low latency).
+- If 40% or more of the audio is lost within 10 s, the stream restarts automatically once the link has been loss-free for 5 s. This happens at most once every 30 s. `BLUECASTER_RESYNC_LOSS_PCT` sets a different threshold, and `0` turns the restart off.
+- **Packets dropped** in **Diagnostics > Link Quality** includes the packets the adapter dropped.
 
 ## Verifying the Media Stream (bluecaster_decode) {#verify-stream}
 
@@ -251,7 +278,7 @@ The tool follows the AVDTP signaling (SET_CONFIGURATION / RECONFIGURE, and wheth
 
 | Codec | What is checked | Output |
 |:------|:----------------|:-------|
-| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05 | Full decode with the reference decoders; frame parameters vs configuration; media payload header frame count | `<prefix>.<n>.<codec>.wav` to listen to |
+| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | Full decode with the reference decoders; frame parameters vs configuration; media payload header frame count | `<prefix>.<n>.<codec>.wav` to listen to |
 | LDAC | Frame headers only (sync word, sampling rate, channel mode, frame length), frame count, bitrate. No open-source LDAC decoder exists | Report only |
 | LHDC V5 | Frame headers only (media payload header frame count, sequence numbers), bitrate. No open-source decoder exists | Report only |
 | aptX Adaptive | Its own RTP header (sample count timestamp, latency mode) and the codec packet header only. No open-source decoder exists | Report only |
@@ -347,8 +374,8 @@ You do not need to quit anything first: the window uses the running BlueCaster.
 ### Reading the results {#receiver-results}
 
 - Both sides count a stream's packets from its first packet, so the packets sent and received can be compared: the counts should match.
-- Bluetooth retransmits lost radio packets inside the controllers, and BlueCaster does not give up on a packet while the link is up. A poor radio link therefore shows up as gaps, jitter and dropouts at the receiver, rather than as lost packets.
-- When the link cannot keep up, the sending side drops packets before sending.
+- Bluetooth retransmits lost radio packets inside the controllers. The adapter drops audio it could not deliver within 100 ms (see [Stale Audio and Stream Restarts](#stale-audio)).
+- A poor radio link therefore shows up as gaps, jitter and dropouts at the receiver, and as packets dropped on the sending side.
 - Neither side sees how often the controllers retransmit.
 - The adapter's failed contacts count only packets it gave up on. They normally stay at 0, since BlueCaster does not give up on packets.
 
@@ -457,7 +484,7 @@ All options of `bluecaster-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode
 | `--noise-control <mode>` | AirPods: switches to this noise control mode (`off`, `anc`, `transparency`, `adaptive`) once the earbuds support it |
 | `-l` | List the Bluetooth devices paired with Windows and exit |
 | `-u <adapter>` | The USB adapter to use when several have WinUSB: instance ID, device path or `VID:PID` (e.g. `0bda:8771`) |
-| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `faststream`, `auto` (default: `auto`) |
+| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (default: `auto`) |
 | `-q <mode>` | Quality: `hq` (High, default); LDAC and LHDC V5 also `sq` (Medium) and `mq` (Low), LHDC V5 also `mhq` (Medium-High); aptX Adaptive also `ll` (Low Latency). Other codecs run any level as `hq` |
 | `-a` | ABR (LDAC, LHDC V5 and aptX Adaptive; SBC / SBC XQ: adaptive bitpool) |
 | `--fallback` | If the headphones do not offer the `-c` codec, fall back to the best one they offer, as the app does, instead of stopping with an error |
@@ -515,6 +542,7 @@ See [Building](building#emu).
 - Without `--cli`, `bluecaster-core.exe` runs as the resident program and also starts the window.
 - `--background` starts only the tray icon. **Start with Windows** uses it when **Start in the tray** is on.
 - `bluecaster-core.exe --quit` asks a running BlueCaster to stop streaming and exit. The installer uses this.
+- `bluecaster-core.exe --resync` restarts the stream of a running BlueCaster, as **Reset audio delay** does.
 
 ## Settings Files {#settings-files}
 
