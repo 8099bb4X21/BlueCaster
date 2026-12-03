@@ -67,19 +67,21 @@ pub fn media_eq_settings<'a>(device: &Device, cx: &'a App) -> impl IntoElement +
         t("eq.title"),
         t(if on { "ui.state_on" } else { "ui.state_off" }),
         false,
-        move |_, window, cx| {
-            let key = key.clone();
-            let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
-            dialog::ask(
-                dialog::Question::new(t("eq.title")),
-                move |_, _| editor.clone().into_any_element(),
-                |_, _| {},
-                window,
-                cx,
-            );
-        },
+        move |_, window, cx| open_editor(key.clone(), window, cx),
         cx,
     )
+}
+
+/// The editor of the device's EQ (its key) in a dialog
+pub fn open_editor(key: String, window: &mut Window, cx: &mut App) {
+    let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
+    dialog::ask(
+        dialog::Question::new(t("eq.title")),
+        move |_, _| editor.clone().into_any_element(),
+        |_, _| {},
+        window,
+        cx,
+    );
 }
 
 /// A stable number for an element id from a device key

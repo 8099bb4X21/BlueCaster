@@ -2,18 +2,25 @@
 //! blocks in the order the audio goes through them (matrix, crossfeed,
 //! playback EQ, stereo width, delay and polarity), each with a small
 //! drawing of what its settings in force do. A block that changes nothing
-//! is greyed.
+//! is greyed. A click on the EQ opens its editor (the streaming device's),
+//! one on the crossfeed a dialog to choose its preset.
 
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
 use ipc::{AuracastMixState, Crossfeed, Snapshot, StreamState};
 use ui_model::eq::{GRAPH_RATE, response_curve};
 use ui_model::i18n::t;
+use ui_model::profile::audio_entries;
 use ui_model::view::auracast::{width_pair, width_split_choice};
 use ui_model::view::chain::{crossfeed_as_width, crossfeed_key, freq_pos, freqs, ms, percent, side_gain};
 
+use crate::app;
 use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, plot};
+use crate::ui::{self, dialog, media_eq};
 
 /// The drawing's size (its units)
 const W: f64 = 100.0;
@@ -39,18 +46,81 @@ pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: 
     let p = *cx.palette();
     let mixer_on = st.is_some_and(|s| s.enabled);
     let mut blocks: Vec<AnyElement> = Vec::new();
-    let mut push = |b: Div| {
+    let mut push = |b: AnyElement| {
         if !blocks.is_empty() {
             blocks.push(div().self_center().text_color(p.text_2).child("→").into_any_element());
         }
-        blocks.push(b.into_any_element());
+        blocks.push(b);
     };
-    push(matrix_block(st, mixer_on, &p));
-    push(crossfeed_block(snap.map_or(Crossfeed::Off, |s| s.settings.crossfeed), &p));
-    push(eq_block(snap, &p));
-    push(width_block(st, mixer_on, &p));
-    push(output_block(st, mixer_on, &p));
+    push(matrix_block(st, mixer_on, &p).into_any_element());
+    push(clickable(
+        "chain-crossfeed",
+        crossfeed_block(snap.map_or(Crossfeed::Off, |s| s.settings.crossfeed), &p),
+        &p,
+        open_crossfeed,
+    ));
+    let eq = eq_block(snap, &p);
+    push(match streaming_key(snap) {
+        Some(key) => clickable("chain-eq", eq, &p, move |window, cx| media_eq::open_editor(key.clone(), window, cx)),
+        None => eq.into_any_element(),
+    });
+    push(width_block(st, mixer_on, &p).into_any_element());
+    push(output_block(st, mixer_on, &p).into_any_element());
     div().flex().flex_wrap().gap(theme::S2).children(blocks)
+}
+
+/// A block that opens its settings when clicked (its border lit under the
+/// pointer)
+fn clickable(
+    id: impl Into<ElementId>,
+    b: Div,
+    p: &Palette,
+    open: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let hover = p.accent_fill;
+    b.id(id)
+        .cursor_pointer()
+        .hover(move |s| s.border_color(hover).opacity(1.0))
+        .on_click(move |_, window, cx| open(window, cx))
+        .into_any_element()
+}
+
+/// The device key of the entry whose profile streams now
+fn streaming_key(snap: Option<&Snapshot>) -> Option<String> {
+    let snap = snap.filter(|s| s.stream.state == StreamState::Streaming)?;
+    let name = snap.stream.profile.as_ref()?;
+    audio_entries(snap).into_iter().find(|e| e.profile.as_ref().is_some_and(|pr| &pr.name == name)).map(|e| e.key)
+}
+
+/// The crossfeed's preset to choose, in a dialog (the same setting as on
+/// Developer > App)
+fn open_crossfeed(window: &mut Window, cx: &mut App) {
+    dialog::ask(
+        dialog::Question::new(t("ui.dev.crossfeed")),
+        |_, cx| {
+            let now = app::core(cx).read(cx).snap().map_or(Crossfeed::Off, |s| s.settings.crossfeed);
+            ui::field(
+                t("ui.dev.crossfeed"),
+                Some(t("ui.dev.crossfeed_hint").into()),
+                None,
+                ui::select(
+                    "chain-crossfeed-select",
+                    &now,
+                    crate::screens::developer::crossfeed_choices(),
+                    false,
+                    |v: &Crossfeed, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.crossfeed = v, cx);
+                    },
+                ),
+                cx,
+            )
+            .into_any_element()
+        },
+        |_, _| {},
+        window,
+        cx,
+    );
 }
 
 /// One block: its title, drawing and caption; greyed when `active` is not
