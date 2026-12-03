@@ -1472,6 +1472,12 @@ impl HostApp {
                 }
                 _ => {}
             },
+            // The transport finished writing a packet. Over USB a Command
+            // Complete can arrive before the write of its command finished,
+            // and BTstack takes no command until then: a link reading queued
+            // at that moment (the piconet clock a source-timed stream waits
+            // for, issue #671) goes out now.
+            HCI_EVENT_TRANSPORT_PACKET_SENT => self.send_link_reads(stack),
             HCI_EVENT_COMMAND_STATUS => {
                 if let (Some(status), Some(opcode)) = (u8_at(p, 2), le16(p, 4))
                     && self.debug_command_sent == Some(opcode)
