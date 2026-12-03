@@ -568,9 +568,8 @@ impl Render for Auracast {
         let adapters = &snap.adapter.adapters;
         let adapter = show_adapter(adapters, &chosen).then(|| {
             let (value, options) = auracast_adapter_choices(adapters, &chosen);
-            ui::field(
+            ui::cell(
                 t("ui.dev.auracast_adapter"),
-                Some(t("ui.dev.auracast_adapter_hint").into()),
                 None,
                 ui::select(
                     "auracast-adapter",
@@ -617,127 +616,163 @@ impl Render for Auracast {
         let this = cx.entity().downgrade();
         let this_follow = this.clone();
         let form = ui::section(t("ui.dev.auracast"), Some(start.into_any_element()), cx)
-            .children(adapter)
-            .child(ui::field(
-                t("ui.dev.auracast_name"),
-                None,
-                name_error.map(Into::into),
-                Input::new(&self.name).aria_label(t("ui.dev.auracast_name")).disabled(locked).w(px(260.)),
-                cx,
-            ))
-            .child(ui::field(
-                t("ui.dev.auracast_code"),
-                None,
-                code_error.map(Into::into),
-                Input::new(&self.code).aria_label(t("ui.dev.auracast_code")).disabled(locked).w(px(260.)),
-                cx,
-            ))
-            .child(ui::row().child(div().child(t("ui.dev.auracast_quality"))).child(ui::select_labelled(
-                "auracast-quality",
-                t("ui.dev.auracast_quality"),
-                &c.quality,
-                quality_choices(),
-                quality_locked || c.matrix(),
-                move |v: &Quality, _, cx| {
-                    let v = *v;
-                    let _ = this_q.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.quality = v), cx));
-                },
-            )))
-            .child(ui::field(
-                t("ui.dev.auracast_latency"),
-                Some(t("ui.dev.auracast_latency_hint").into()),
-                None,
-                ui::select_labelled(
-                    "auracast-latency",
-                    t("ui.dev.auracast_latency"),
-                    &c.latency,
-                    latency_choices(),
-                    quality_locked,
-                    move |v: &Latency, _, cx| {
-                        let v = *v;
-                        let _ = this_l.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.latency = v), cx));
-                    },
-                ),
-                cx,
-            ))
-            .child(choice(
-                "auracast-channels",
-                t("ui.dev.auracast_channels"),
-                &c.channels,
-                locked,
-                vec![
-                    (Channels::Stereo, t("ui.dev.auracast_stereo")),
-                    (Channels::Mono, t("ui.dev.auracast_mono")),
-                    (Channels::Split, t("ui.dev.auracast_split")),
-                    (Channels::Matrix, t("ui.dev.auracast_matrix")),
-                    (Channels::Single, t("ui.dev.auracast_single")),
-                ],
-                move |v: &Channels, _, cx| {
-                    let v = *v;
-                    set_ch(Box::new(move |c| c.set_channels(v)), cx);
-                },
-            ))
-            .when(c.channels == Channels::Split, |d| {
-                let set_located = set.clone();
-                d.child(ui::toggle(
-                    "auracast-split-located",
-                    t("ui.dev.auracast_split_located"),
-                    Some(t("ui.dev.auracast_split_located_hint").into()),
-                    c.split_located,
-                    locked,
-                    move |v: &bool, _, cx| {
-                        let v = *v;
-                        set_located(Box::new(move |c| c.split_located = v), cx);
-                    },
-                    cx,
-                ))
-            })
-            .when(c.channels == Channels::Single, |d| {
-                let set_single = set.clone();
-                d.child(ui::field(
-                    t("ui.dev.auracast_single_layout"),
-                    Some(t("ui.dev.auracast_single_layout_hint").into()),
-                    None,
-                    ui::select(
-                        "auracast-single",
-                        &c.single,
-                        SingleLayout::ALL.into_iter().map(|v| Choice::new(v, t(v.label_key()))).collect(),
-                        locked,
-                        move |v: &SingleLayout, _, cx| {
-                            let v = *v;
-                            set_single(Box::new(move |c| c.single = v), cx);
-                        },
-                    ),
-                    cx,
-                ))
-            })
-            .child(ui::field(
-                t("receiver.source"),
-                None,
-                None,
-                ui::select("auracast-source", &c.source, sources, s.source_locked(&st), move |v: &Source, _, cx| {
-                    let v = v.clone();
-                    let _ = this.update(cx, |this, cx| this.change_source(v, cx));
-                }),
-                cx,
-            ))
+            // Where it goes: the adapter, the name and the password
             .child(
-                ui::row()
-                    .child(div().child(t("ui.dev.auracast_volume")))
-                    .child(div().w(px(260.)).child(self.volume.clone())),
+                ui::setting_cells(cx)
+                    .children(adapter)
+                    .child(ui::cell(
+                        t("ui.dev.auracast_name"),
+                        name_error.map(Into::into),
+                        Input::new(&self.name).aria_label(t("ui.dev.auracast_name")).disabled(locked).w(px(220.)),
+                        cx,
+                    ))
+                    .child(ui::cell(
+                        t("ui.dev.auracast_code"),
+                        code_error.map(Into::into),
+                        Input::new(&self.code).aria_label(t("ui.dev.auracast_code")).disabled(locked).w(px(220.)),
+                        cx,
+                    )),
             )
-            .child(ui::toggle(
-                "auracast-follow",
-                t("ui.dev.auracast_follow"),
-                Some(t("ui.dev.auracast_follow_hint").into()),
-                c.follow && followable(&c.source),
-                !followable(&c.source),
-                move |v: &bool, _, cx| {
-                    let v = *v;
-                    let _ = this_follow.update(cx, |this, cx| this.change_follow(v, cx));
-                },
-                cx,
-            ))
+            // How it sounds: the quality, the latency and the channels
+            .child(
+                ui::setting_cells(cx)
+                    .child(ui::cell(
+                        t("ui.dev.auracast_quality"),
+                        None,
+                        ui::select_labelled(
+                            "auracast-quality",
+                            t("ui.dev.auracast_quality"),
+                            &c.quality,
+                            quality_choices(),
+                            quality_locked || c.matrix(),
+                            move |v: &Quality, _, cx| {
+                                let v = *v;
+                                let _ = this_q
+                                    .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.quality = v), cx));
+                            },
+                        ),
+                        cx,
+                    ))
+                    .child(ui::cell(
+                        t("ui.dev.auracast_latency"),
+                        None,
+                        ui::select_labelled(
+                            "auracast-latency",
+                            t("ui.dev.auracast_latency"),
+                            &c.latency,
+                            latency_choices(),
+                            quality_locked,
+                            move |v: &Latency, _, cx| {
+                                let v = *v;
+                                let _ = this_l
+                                    .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.latency = v), cx));
+                            },
+                        ),
+                        cx,
+                    ))
+                    .child(ui::cell(
+                        t("ui.dev.auracast_channels"),
+                        None,
+                        ui::segmented(
+                            "auracast-channels",
+                            &c.channels,
+                            [
+                                (Channels::Stereo, t("ui.dev.auracast_stereo")),
+                                (Channels::Mono, t("ui.dev.auracast_mono")),
+                                (Channels::Split, t("ui.dev.auracast_split")),
+                                (Channels::Matrix, t("ui.dev.auracast_matrix")),
+                                (Channels::Single, t("ui.dev.auracast_single")),
+                            ]
+                            .into_iter()
+                            .map(|(v, l)| Choice::new(v, l).disabled(locked))
+                            .collect(),
+                            move |v: &Channels, _, cx| {
+                                let v = *v;
+                                set_ch(Box::new(move |c| c.set_channels(v)), cx);
+                            },
+                        ),
+                        cx,
+                    ))
+                    .when(c.channels == Channels::Single, |d| {
+                        let set_single = set.clone();
+                        d.child(ui::cell(
+                            t("ui.dev.auracast_single_layout"),
+                            None,
+                            ui::select_labelled(
+                                "auracast-single",
+                                t("ui.dev.auracast_single_layout"),
+                                &c.single,
+                                SingleLayout::ALL.into_iter().map(|v| Choice::new(v, t(v.label_key()))).collect(),
+                                locked,
+                                move |v: &SingleLayout, _, cx| {
+                                    let v = *v;
+                                    set_single(Box::new(move |c| c.single = v), cx);
+                                },
+                            ),
+                            cx,
+                        ))
+                    })
+                    .when(c.channels == Channels::Split, |d| {
+                        let set_located = set.clone();
+                        d.child(ui::cell(
+                            t("ui.dev.auracast_split_located"),
+                            None,
+                            ui::check(
+                                "auracast-split-located",
+                                t("ui.state_on"),
+                                c.split_located,
+                                locked,
+                                move |v: &bool, _, cx| {
+                                    let v = *v;
+                                    set_located(Box::new(move |c| c.split_located = v), cx);
+                                },
+                            ),
+                            cx,
+                        ))
+                    }),
+            )
+            // What it plays and how loud
+            .child(
+                ui::setting_cells(cx)
+                    .child(ui::cell(
+                        t("receiver.source"),
+                        None,
+                        ui::select_labelled(
+                            "auracast-source",
+                            t("receiver.source"),
+                            &c.source,
+                            sources,
+                            s.source_locked(&st),
+                            move |v: &Source, _, cx| {
+                                let v = v.clone();
+                                let _ = this.update(cx, |this, cx| this.change_source(v, cx));
+                            },
+                        ),
+                        cx,
+                    ))
+                    .child(ui::cell(
+                        t("ui.dev.auracast_volume"),
+                        None,
+                        div().w(px(260.)).child(self.volume.clone()),
+                        cx,
+                    ))
+                    .child(ui::cell(
+                        t("ui.dev.auracast_follow"),
+                        None,
+                        ui::check(
+                            "auracast-follow",
+                            t("ui.state_on"),
+                            c.follow && followable(&c.source),
+                            !followable(&c.source),
+                            move |v: &bool, _, cx| {
+                                let v = *v;
+                                let _ = this_follow.update(cx, |this, cx| this.change_follow(v, cx));
+                            },
+                        )
+                        .tooltip(t("ui.dev.auracast_follow_hint")),
+                        cx,
+                    )),
+            )
             .children(status);
 
         let receivers = self.receivers_section(&c, locked, &set, cx);

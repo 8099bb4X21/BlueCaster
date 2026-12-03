@@ -456,6 +456,34 @@ pub fn field_stacked(
         .when_some(error, |d, e| d.child(field_error(e, cx)))
 }
 
+/// Several settings side by side in one line of a card (a hairline above
+/// it, as a [`setting_row`]): each a [`cell`], wrapping on a narrow window
+pub fn setting_cells(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap_x(theme::S6)
+        .gap_y(theme::S3)
+        .mx(-theme::S4)
+        .px(theme::S4)
+        .pt(theme::S3)
+        .border_t_1()
+        .border_color(cx.palette().border)
+}
+
+/// One setting of [`setting_cells`]: its label above its control, an error
+/// under it
+pub fn cell(label: impl Into<SharedString>, error: Option<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .child(div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(label.into()))
+        .child(div().flex().items_center().min_h(px(32.)).child(control))
+        .when_some(error, |d, e| d.child(field_error(e, cx)))
+}
+
 /// A field's error, told at once by a screen reader as it appears
 fn field_error(message: SharedString, cx: &App) -> Stateful<Div> {
     alert(child_id("field-error", &message), message.clone(), true)

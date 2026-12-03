@@ -419,7 +419,7 @@ impl AuracastMixer {
         let mix = &st.mix;
         let d = div().flex().flex_col().gap(theme::S3);
         match part {
-            MixPart::Matrix => d.child(self.matrix_part(&st, cx)).child(self.unit_row(cx)),
+            MixPart::Matrix => d.child(self.matrix_part(&st, cx)),
             MixPart::Width { rear: false } => {
                 d.child(self.width_front_rows(mix, cx)).child(ui::hint(t("ui.dev.mix_width_hint"), cx))
             }
@@ -576,25 +576,14 @@ impl AuracastMixer {
                 t(if g.get(mix).enabled { "ui.state_on" } else { "ui.state_off" })
             };
             let this = cx.entity().downgrade();
-            ui::nav_row(
-                ("mix-eq", g as usize),
-                t(g.key()),
-                value,
-                false,
-                move |_, window, cx| {
+            let open = ui::button(("mix-eq", g as usize), value, ButtonKind::Default)
+                .icon(icon(IconName::ChevronRight))
+                .on_click(move |_, window, cx| {
                     let _ = this.update(cx, |m, cx| m.open_eq(g, window, cx));
-                },
-                cx,
-            )
-            .into_any_element()
+                });
+            ui::cell(format!("{}: {}", t("ui.dev.mix_eq"), t(g.key())), None, open, cx)
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S1)
-            .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(t("ui.dev.mix_eq")))
-            .children(rows)
-            .child(ui::hint(t("ui.dev.mix_eq_hint"), cx))
+        ui::setting_cells(cx).children(rows.collect::<Vec<_>>())
     }
 
     /// TWS: turned on or off, from the next connection (a change on its way
@@ -735,10 +724,9 @@ impl AuracastMixer {
                 });
             },
         );
-        let full_range = ui::toggle(
+        let full_range = ui::check(
             "mix-mains-full-range",
-            t("ui.dev.auracast_mix_mains_full_range"),
-            Some(t("ui.dev.auracast_mix_mains_full_range_hint").into()),
+            t("ui.state_on"),
             mix.mains_full_range,
             false,
             cx.listener(|this, v: &bool, window, cx| {
@@ -746,27 +734,14 @@ impl AuracastMixer {
                     this.change(AuracastMix { mains_full_range: *v, ..mix }, window, cx);
                 }
             }),
+        )
+        .tooltip(t("ui.dev.auracast_mix_mains_full_range_hint"));
+        ui::setting_cells(cx).child(ui::cell(t("ui.dev.auracast_mix_crossover"), None, freq, cx)).child(ui::cell(
+            t("ui.dev.auracast_mix_mains_full_range"),
+            None,
+            full_range,
             cx,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S2)
-            .child(
-                ui::row()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(t("ui.dev.auracast_mix_crossover"))
-                            .child(ui::hint(t("ui.dev.auracast_mix_crossover_hint"), cx)),
-                    )
-                    .child(freq),
-            )
-            .child(full_range)
+        ))
     }
 
     /// The stereo width after the matrix: the front pair's, and the rear's
@@ -831,13 +806,10 @@ impl AuracastMixer {
                 });
             },
         );
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S2)
-            .child(labelled_row(t("ui.dev.mix_width_low").into(), low))
-            .child(labelled_row(t("ui.dev.mix_width_high").into(), high))
-            .child(labelled_row(t("ui.dev.mix_width_split").into(), split))
+        ui::setting_cells(cx)
+            .child(ui::cell(t("ui.dev.mix_width_low"), None, low, cx))
+            .child(ui::cell(t("ui.dev.mix_width_high"), None, high, cx))
+            .child(ui::cell(t("ui.dev.mix_width_split"), None, split, cx))
     }
 
     /// The rear pair's width: as the front's, or its own below and above a
@@ -859,10 +831,9 @@ impl AuracastMixer {
                 });
             }
         };
-        let toggle = ui::toggle(
+        let toggle = ui::check(
             "mix-width-rear-as-front",
-            t("ui.dev.mix_width_rear_as_front"),
-            None,
+            t("ui.state_on"),
             rear_as_front,
             false,
             cx.listener(|this, v: &bool, _, cx| {
@@ -872,7 +843,6 @@ impl AuracastMixer {
                     this.send(AuracastMix { width_rear: w, width_rear_split_hz: split, ..mix }, cx);
                 }
             }),
-            cx,
         );
         let low = ui::select_labelled(
             "mix-width-rear-low",
@@ -906,11 +876,14 @@ impl AuracastMixer {
                 });
             },
         );
-        div().flex().flex_col().gap(theme::S2).child(toggle).when(!rear_as_front, |d| {
-            d.child(labelled_row(t("ui.dev.mix_width_rear_low").into(), low))
-                .child(labelled_row(t("ui.dev.mix_width_rear_high").into(), high))
-                .child(labelled_row(t("ui.dev.mix_width_rear_split").into(), split))
-        })
+        ui::setting_cells(cx).child(ui::cell(t("ui.dev.mix_width_rear_as_front"), None, toggle, cx)).when(
+            !rear_as_front,
+            |d| {
+                d.child(ui::cell(t("ui.dev.mix_width_rear_low"), None, low, cx))
+                    .child(ui::cell(t("ui.dev.mix_width_rear_high"), None, high, cx))
+                    .child(ui::cell(t("ui.dev.mix_width_rear_split"), None, split, cx))
+            },
+        )
     }
 
     fn input(&self, kind: MixField) -> Entity<InputState> {
@@ -1111,18 +1084,12 @@ impl AuracastMixer {
                 )
             }));
 
-        let level = |label: String, kind: MixField| {
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::S2)
-                .child(label.clone())
-                .child(Input::new(&self.input(kind)).aria_label(label).w(px(80.)))
+        let level = |label: String, kind: MixField, cx: &gpui_kit::App| {
+            ui::cell(label.clone(), None, Input::new(&self.input(kind)).aria_label(label).w(px(80.)), cx)
         };
-        let auto_row = ui::toggle(
+        let auto = ui::check(
             "mix-auto",
-            t("ui.dev.auracast_mix_auto"),
-            Some(t("ui.dev.auracast_mix_auto_hint").into()),
+            t("ui.state_on"),
             mix.auto,
             false,
             cx.listener(|this, v: &bool, window, cx| {
@@ -1134,27 +1101,19 @@ impl AuracastMixer {
                     this.manual(window, cx);
                 }
             }),
-            cx,
-        );
+        )
+        .tooltip(t("ui.dev.auracast_mix_auto_hint"));
         div()
             .flex()
             .flex_col()
             .gap(theme::S2)
-            .child(auto_row)
-            .when(mix.auto, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(theme::S4)
-                        .py(theme::S2)
-                        .child(level(t("ui.dev.auracast_mix_center"), MixField::Center))
-                        .child(level(t("ui.dev.auracast_mix_lfe"), MixField::Lfe))
-                        .child(level(t("ui.dev.auracast_mix_surround"), MixField::Surround))
-                        .child(ui::check(
+            .child(
+                ui::setting_cells(cx)
+                    .child(ui::cell(t("ui.dev.auracast_mix_auto"), None, auto, cx))
+                    .when(mix.auto, |d| {
+                        let normalize = ui::check(
                             "mix-normalize",
-                            t("ui.dev.auracast_mix_normalize"),
+                            t("ui.state_on"),
                             mix.normalize,
                             false,
                             cx.listener(|this, v: &bool, window, cx| {
@@ -1162,46 +1121,57 @@ impl AuracastMixer {
                                     this.change(AuracastMix { normalize: *v, ..mix }, window, cx);
                                 }
                             }),
-                        )),
-                )
-            })
+                        );
+                        d.child(level(t("ui.dev.auracast_mix_center"), MixField::Center, cx))
+                            .child(level(t("ui.dev.auracast_mix_lfe"), MixField::Lfe, cx))
+                            .child(level(t("ui.dev.auracast_mix_surround"), MixField::Surround, cx))
+                            .child(ui::cell(t("ui.dev.auracast_mix_normalize"), None, normalize, cx))
+                    })
+                    .child(self.unit_row(cx)),
+            )
             .child(div().id("mix-scroll").py(theme::S2).child(grid).overflow_x_scrollbar())
             .child(ui::hint(t("ui.dev.auracast_mix_solo_hint"), cx))
             .when(show_full, |d| d.child(ui::hint(t("ui.dev.auracast_mix_full_range_hint"), cx)))
     }
 
+    /// The new preset's name, Save, and Delete for a preset of one's own
+    fn preset_tools(&self, can_save: bool, selected_mine: bool, cx: &mut Context<Self>) -> Div {
+        ui::inline()
+            .w_full()
+            .flex_nowrap()
+            .child(Input::new(&self.preset_name).aria_label(t("ui.dev.auracast_mix_preset_name")).flex_1())
+            .child(
+                ui::button("mix-save", t("ui.dev.auracast_mix_save"), ButtonKind::Default)
+                    .icon(icon(IconName::Checkmark))
+                    .disabled(!can_save)
+                    .on_click(cx.listener(|this, _, window, cx| this.save_preset(window, cx))),
+            )
+            .when(selected_mine, |d| {
+                d.child(
+                    ui::button("mix-delete", t("ui.dev.auracast_mix_delete"), ButtonKind::Danger)
+                        .icon(icon(IconName::Delete))
+                        .on_click(cx.listener(|this, _, window, cx| this.delete_preset(window, cx))),
+                )
+            })
+    }
+
     /// The delays' unit
     fn unit_row(&self, cx: &mut Context<Self>) -> Div {
-        ui::row()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(t("ui.dev.auracast_mix_unit"))
-                    .child(ui::hint(t("ui.dev.auracast_mix_delay_hint"), cx)),
-            )
-            .child(ui::segmented(
-                "mix-unit",
-                &self.unit,
-                vec![
-                    Choice::new(Unit::Ms, t("ui.dev.auracast_mix_ms")),
-                    Choice::new(Unit::M, t("ui.dev.auracast_mix_m")),
-                ],
-                {
-                    let this = cx.entity().downgrade();
-                    move |v: &Unit, window, cx| {
-                        let v = *v;
-                        let _ = this.update(cx, |m, cx| {
-                            m.unit = v;
-                            m.sync_fields(window, cx);
-                            cx.notify();
-                        });
-                    }
-                },
-            ))
+        let this = cx.entity().downgrade();
+        let unit = ui::segmented(
+            "mix-unit",
+            &self.unit,
+            vec![Choice::new(Unit::Ms, t("ui.dev.auracast_mix_ms")), Choice::new(Unit::M, t("ui.dev.auracast_mix_m"))],
+            move |v: &Unit, window, cx| {
+                let v = *v;
+                let _ = this.update(cx, |m, cx| {
+                    m.unit = v;
+                    m.sync_fields(window, cx);
+                    cx.notify();
+                });
+            },
+        );
+        ui::cell(t("ui.dev.auracast_mix_unit"), None, unit, cx)
     }
 
     /// A broadcast without a matrix (stereo, mono, split): the fronts' EQ
@@ -1270,31 +1240,24 @@ impl AuracastMixer {
             .children(children)
             .children(enabled_row)
             .child(ui::hint(live_hint, cx))
-            .child(ui::row().child(div().child(t("ui.dev.auracast_mix_preset"))).child(preset_select))
             .child(
-                ui::row()
-                    .justify_start()
-                    .child(Input::new(&self.preset_name).aria_label(t("ui.dev.auracast_mix_preset_name")).flex_1())
-                    .child(
-                        ui::button("mix-save", t("ui.dev.auracast_mix_save"), ButtonKind::Default)
-                            .icon(icon(IconName::Checkmark))
-                            .disabled(!can_save)
-                            .on_click(cx.listener(|this, _, window, cx| this.save_preset(window, cx))),
+                ui::setting_cells(cx).child(ui::cell(t("ui.dev.auracast_mix_preset"), None, preset_select, cx)).child(
+                    ui::cell(
+                        t("ui.dev.auracast_mix_preset_name"),
+                        None,
+                        self.preset_tools(can_save, selected_mine, cx),
+                        cx,
                     )
-                    .when(selected_mine, |d| {
-                        d.child(
-                            ui::button("mix-delete", t("ui.dev.auracast_mix_delete"), ButtonKind::Danger)
-                                .icon(icon(IconName::Delete))
-                                .on_click(cx.listener(|this, _, window, cx| this.delete_preset(window, cx))),
-                        )
-                    }),
+                    // The name takes the rest of the line
+                    .flex_1()
+                    .min_w(px(320.)),
+                ),
             )
             .child(self.matrix_part(&st, cx))
             .child(self.width_rows(mix, st.rear && st.sub == AuracastSub::None && !tws, cx))
             .when(st.sub != AuracastSub::None, |d| d.child(self.crossover_rows(mix, cx)))
             .when(!tws, |d| d.child(self.eq_rows(&st, cx)))
-            .when(!st.rear && !tws, |d| d.child(ui::hint(t("ui.dev.auracast_mix_no_rear"), cx)))
-            .child(self.unit_row(cx));
+            .when(!st.rear && !tws, |d| d.child(ui::hint(t("ui.dev.auracast_mix_no_rear"), cx)));
         Some(section)
     }
 }
@@ -1311,11 +1274,6 @@ pub(crate) enum MixPart {
     Crossover,
     /// The delay and the polarity of these outputs
     Outputs(Vec<usize>),
-}
-
-/// A select's line: its name on the left
-fn labelled_row(label: SharedString, control: impl gpui_kit::IntoElement) -> Div {
-    ui::row().child(div().flex_1().min_w_0().child(label)).child(control)
 }
 
 fn width_percents() -> Vec<Choice<u32>> {
