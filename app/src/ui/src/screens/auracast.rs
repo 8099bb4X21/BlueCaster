@@ -814,7 +814,10 @@ impl Render for Auracast {
         // The signal chain above the mixer, while it shows
         let chain = self.mixer.read(cx).state().cloned().map(|st| {
             ui::section(t("ui.dev.chain"), None, cx)
-                .child(ui::hint(t("ui.dev.chain_auracast_hint"), cx))
+                .child(ui::hint(
+                    t(if plain_chain.is_some() { "ui.dev.chain_hint" } else { "ui.dev.chain_auracast_hint" }),
+                    cx,
+                ))
                 .child(ui::signal_chain::auracast_chain(&st, self.mixer.downgrade(), plain_chain, cx))
         });
 

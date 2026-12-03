@@ -376,8 +376,8 @@ impl Group {
 
 /// The broadcast's chain: the matrix and the result, then a row per group
 /// of outputs. `mixer`: its settings open from here. `plain`: a broadcast
-/// without a matrix (Some(true): mono): the usual downmix, then the fronts'
-/// EQ and (but for mono) width.
+/// without a matrix (Some(true): mono): one row of the fronts' EQ, (but
+/// for mono) width and the result.
 pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, plain: Option<bool>, cx: &App) -> Div {
     let p = *cx.palette();
     let mut groups: Vec<Group> = match plain {
@@ -390,32 +390,35 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, p
     let names = output_names(st.sub);
     let used: Vec<&str> = groups.iter().flat_map(|g| g.lanes.iter().map(|l| l.1)).collect();
     let arrow = || div().self_center().text_color(p.text_2).child("→").into_any_element();
-    let top = div()
-        .flex()
-        .flex_wrap()
-        .gap(theme::S2)
-        .child(match plain {
-            Some(_) => matrix_block(None, true, 2, "", &p).into_any_element(),
-            None => clickable(
+    // Without a matrix: one row (EQ, width, result), no matrix or outputs
+    let top = plain.is_none().then(|| {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(theme::S2)
+            .child(clickable(
                 "chain-mix-matrix",
                 matrix_block(Some(st), true, names.len(), &used.join(" "), &p),
                 &p,
                 opens(&mixer, MixPart::Matrix),
-            ),
-        })
-        .child(arrow())
-        .child(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)));
+            ))
+            .child(arrow())
+            .child(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)))
+    });
     let rows = groups.iter().map(|gr| {
-        let mut blocks: Vec<AnyElement> = vec![
-            div()
-                .w(px(80.))
-                .self_center()
-                .text_size(theme::FS_SMALL)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(gr.color)
-                .child(t(gr.g.key()))
-                .into_any_element(),
-        ];
+        let mut blocks: Vec<AnyElement> = Vec::new();
+        if plain.is_none() {
+            blocks.push(
+                div()
+                    .w(px(80.))
+                    .self_center()
+                    .text_size(theme::FS_SMALL)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(gr.color)
+                    .child(t(gr.g.key()))
+                    .into_any_element(),
+            );
+        }
         let g = gr.g;
         let id = g as usize;
         let m = mixer.clone();
@@ -442,6 +445,8 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, p
             ));
         }
         if plain.is_some() {
+            blocks.push(arrow());
+            blocks.push(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)).into_any_element());
             return div().flex().flex_wrap().gap(theme::S2).children(blocks);
         }
         blocks.push(arrow());
@@ -453,7 +458,7 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, p
         ));
         div().flex().flex_wrap().gap(theme::S2).children(blocks)
     });
-    div().flex().flex_col().gap(theme::S3).child(top).children(rows)
+    div().flex().flex_col().gap(theme::S3).children(top).children(rows)
 }
 
 fn db_frame(p: &Palette) -> Vec<Mark> {
