@@ -1120,7 +1120,8 @@ async def main(args):
 
     # Links whose A2DP connection the sink opened and the PC closed
     replaced_a2dp = set()
-    # --ends-link-on-reopen: links (not handles, which come back) whose A2DP connection the PC released
+    # --ends-link-on-reopen / --ends-link-after-reopen: links (not handles,
+    # which come back) whose A2DP connection the PC released
     released_a2dp = set()
 
     def on_pc_avdtp_connection(server):
@@ -1131,7 +1132,13 @@ async def main(args):
             print('ending the link: the PC replaced our A2DP connection', flush=True)
             asyncio.ensure_future(connection.disconnect(hci.HCI_REMOTE_USER_TERMINATED_CONNECTION_ERROR))
             return
-        if args.ends_link_on_reopen:
+        if args.ends_link_after_reopen and connection in released_a2dp:
+            # As --ends-link-on-reopen, a moment later: the channel opened,
+            # and the link ends before the capability discovery finishes
+            print('ending the link: the PC\'s A2DP channel opened again on the link it released', flush=True)
+            asyncio.ensure_future(connection.disconnect(hci.HCI_REMOTE_USER_TERMINATED_CONNECTION_ERROR))
+            return
+        if args.ends_link_on_reopen or args.ends_link_after_reopen:
             server.l2cap_channel.once('close', lambda c=connection: released_a2dp.add(c))
         on_avdtp_connection(server)
 
@@ -1326,6 +1333,8 @@ if __name__ == '__main__':
                         help='end the link when the PC replaces an A2DP connection the sink opened with its own')
     parser.add_argument('--ends-link-on-reopen', action='store_true',
                         help='end the link when the PC opens A2DP again on a link where it released A2DP')
+    parser.add_argument('--ends-link-after-reopen', action='store_true',
+                        help='as --ends-link-on-reopen, but after the PC\'s A2DP channel opened')
     parser.add_argument('--disconnect-delay', type=float, default=0, metavar='S',
                         help="seconds until an HCI Disconnect from BlueCaster takes effect")
     parser.add_argument('--encryption-change-delay', type=float, default=0, metavar='S',

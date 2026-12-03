@@ -1536,6 +1536,15 @@ LINK_CASES = {
         ('sink.log', r'ending the link: the PC opened A2DP again', True),
         ('bluecaster.log', r'state Error', False),
     ]),
+    # ...and the same headphones a moment later: the PC's A2DP channel
+    # opened, and the link ends before the capability discovery finishes.
+    # The connection fails at once and pages them again, rather than
+    # waiting for the connect timeout and restarting the stack.
+    'switch-link-ended-open': (['--ends-link-after-reopen'], ['--duration', '8', '--restart-streaming', '3'], [
+        ('bluecaster.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
+        ('sink.log', r'ending the link: the PC\'s A2DP channel opened again', True),
+        ('bluecaster.log', r'Bluetooth stack stalled|connection timed out|state Error', False),
+    ]),
     # The link details: the remote chip and the readings the virtual
     # controller answers; the failed contact counter it refuses is left
     # out without holding up the other commands or the stream
