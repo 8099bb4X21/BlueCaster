@@ -301,7 +301,6 @@ impl Auracast {
         } else {
             (false, ipc::AuracastSub::None, false)
         };
-        let props = Some(props);
         self.mixer.update(cx, |m, cx| m.set_props(props, window, cx));
         self.volume.update(cx, |v, cx| v.set_off(!live, cx));
         cx.notify();

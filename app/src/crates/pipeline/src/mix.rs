@@ -623,6 +623,11 @@ pub struct Mixer {
     eq: [Option<(EqGroup, EqHandle, EqProcessor)>; LANES],
     /// One lane's samples at a time for its equalizer
     eq_scratch: Vec<f32>,
+    /// The settings in force leave a stereo stream as the fronts are (see
+    /// [`Mixer::transparent`])
+    plain: bool,
+    /// The caller left the mixer out of the last round
+    bypassed: bool,
 }
 
 /// The samples a lane's equalizer takes at a time
@@ -792,6 +797,8 @@ impl Mixer {
                 })
             }),
             eq_scratch: vec![0.0; EQ_SCRATCH],
+            plain: false,
+            bypassed: false,
         };
         m.refresh();
         m
@@ -820,6 +827,17 @@ impl Mixer {
         for (g, h, _) in self.eq.iter().flatten() {
             h.set(s.eq_of(*g));
         }
+        // The first output is the first input and the second the second
+        // (a mono source's only one), neither delayed, inverted or widened
+        let right = 1.min(self.channels.saturating_sub(1));
+        self.plain = self.outputs == Outputs::Front
+            && [0, right]
+                .iter()
+                .zip(&self.gains)
+                .all(|(&from, lane)| lane.iter().enumerate().all(|(i, &g)| g == if i == from { 1.0 } else { 0.0 }))
+            && self.delay[..2] == [0.0; 2]
+            && self.sign[..2] == [1.0; 2]
+            && self.width.w[0] == [1.0; 2];
         tracing::debug!(
             "{}: {} matrix {:?}{}, delays {:?} ms, inverted {:?}{}{}",
             self.handle.name(),
@@ -924,6 +942,20 @@ impl Mixer {
         self.outputs
     }
 
+    /// Whether the two outputs are the source's fronts untouched now (the
+    /// matrix, the delays, the polarity and the width change nothing), so
+    /// that a stereo stream's caller can leave the mixer out of this round
+    /// and convert the samples directly (takes changed settings first: call
+    /// [`Mixer::refresh`] before). The delay lines are not written while it
+    /// is left out: they are emptied when it comes back in.
+    pub fn transparent(&mut self) -> bool {
+        if self.bypassed && !self.plain {
+            self.reset();
+        }
+        self.bypassed = self.plain;
+        self.plain
+    }
+
     /// Whether an output's equalizer changes the audio now (takes changed
     /// settings first: call [`Mixer::refresh`] before)
     pub fn eq_active(&mut self) -> bool {
@@ -1022,6 +1054,46 @@ mod tests {
         let wide = widened([2.0, 2.0], &left);
         let last = wide.last().unwrap();
         assert!(close(last[0], 1.0) && close(last[1], -1.0 / 3.0), "{last:?}");
+    }
+
+    /// A stereo mixer that changes nothing says so, and no longer once a
+    /// cell, a delay, the polarity or the width does; back in after having
+    /// been left out, it plays nothing of the audio from before
+    #[test]
+    fn a_mixer_that_changes_nothing_is_transparent() {
+        let h = MixHandle::default();
+        let mut m = Mixer::new(h.clone(), 2, 0x3, Outputs::Front, 48_000);
+        assert!(m.transparent());
+        // 5.1 folds the centre in: not the fronts alone
+        assert!(!Mixer::new(h.clone(), 6, 0x3f, Outputs::Front, 48_000).transparent());
+        let changes = [
+            MixSettings { width: [0.5, 1.0], ..MixSettings::default() },
+            MixSettings { invert: [false, true, false, false], ..MixSettings::default() },
+            MixSettings { delay_ms: [0.0, 1.0, 0.0, 0.0], ..MixSettings::default() },
+            MixSettings { mute_in: [false, true, false, false, false, false, false, false], ..MixSettings::default() },
+        ];
+        for s in changes {
+            h.set(s);
+            m.refresh();
+            assert!(!m.transparent(), "{s:?}");
+        }
+        // Delayed audio from before the mixer was left out is not heard
+        h.set(MixSettings { delay_ms: [10.0, 0.0, 0.0, 0.0], ..MixSettings::default() });
+        m.refresh();
+        assert!(!m.transparent());
+        for _ in 0..4800 {
+            let mut s = m.apply(&[0.5, 0.5]);
+            m.post(&mut s);
+        }
+        h.set(MixSettings::default());
+        m.refresh();
+        assert!(m.transparent());
+        h.set(MixSettings { delay_ms: [10.0, 0.0, 0.0, 0.0], ..MixSettings::default() });
+        m.refresh();
+        assert!(!m.transparent());
+        let mut s = m.apply(&[0.0, 0.0]);
+        m.post(&mut s);
+        assert_eq!(s[0], 0.0);
     }
 
     /// The rear pair takes a width of its own, the front as it is stays

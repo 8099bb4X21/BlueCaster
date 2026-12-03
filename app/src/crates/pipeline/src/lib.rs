@@ -627,10 +627,13 @@ fn encode_thread(
         }
         let eq_now = if eq_on { eq.as_mut() } else { None };
         let xf_now = if xf_on { xf.as_mut() } else { None };
-        if let Some(m) = mixer.as_mut() {
+        // A mixer that changes nothing of a stereo stream is left out: the
+        // samples are then converted as without it, whatever their format
+        let mixer_now = mixer.as_mut().and_then(|m| {
             m.refresh();
-        }
-        let stages = Stages { mixer: mixer.as_mut(), xf: xf_now, eq: eq_now };
+            (!(out_ch == 2 && m.transparent())).then_some(m)
+        });
+        let stages = Stages { mixer: mixer_now, xf: xf_now, eq: eq_now };
         convert_round(raw, input.sample, in_ch, out_ch, fmt, stages, &mut eq_buf, &mut pcm16, &mut pcm32);
 
         let queue_before = sink.depth() + held_packets;
@@ -1411,16 +1414,19 @@ mod tests {
     }
 
     /// The matrix mixer at its defaults leaves stereo bit for bit as
-    /// without it; from 5.1 it brings the centre into both sides (the
-    /// fronts alone leave it out), and its delay holds one side back
+    /// without it, for every input and encoder format; from 5.1 it brings
+    /// the centre into both sides (the fronts alone leave it out), and its
+    /// delay holds one side back
     #[test]
     fn matrix_mixer_at_the_encoder() {
-        let input = InputFormat { sample_rate: 48_000, channels: 2, sample: SampleType::F32 };
-        let audio = test_audio(input, 4800);
-        for fmt in [PcmFormat::I16, PcmFormat::I32] {
-            let plain = encoded_through(&audio, input, fmt, None);
-            let mixed = encoded_mixed(&audio, input, fmt, None, None, Some(mix::MixHandle::default()));
-            assert_eq!(plain, mixed, "{fmt:?}");
+        for sample in [SampleType::F32, SampleType::I16, SampleType::I32] {
+            let input = InputFormat { sample_rate: 48_000, channels: 2, sample };
+            let audio = test_audio(input, 4800);
+            for fmt in [PcmFormat::I16, PcmFormat::I32] {
+                let plain = encoded_through(&audio, input, fmt, None);
+                let mixed = encoded_mixed(&audio, input, fmt, None, None, Some(mix::MixHandle::default()));
+                assert_eq!(plain, mixed, "{sample:?} {fmt:?}");
+            }
         }
         // 5.1: the centre only
         let input = InputFormat { sample_rate: 48_000, channels: 6, sample: SampleType::F32 };

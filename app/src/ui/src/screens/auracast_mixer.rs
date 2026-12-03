@@ -161,21 +161,14 @@ impl AuracastMixer {
         }
     }
 
-    /// The broadcast's rear, 2.1 and live (None: the mixer is not shown,
-    /// its state goes); a change reads the mixer again
-    pub fn set_props(&mut self, props: Option<(bool, AuracastSub, bool)>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.props == props {
+    /// The broadcast's rear, 2.1 and live; a change reads the mixer again
+    pub fn set_props(&mut self, props: (bool, AuracastSub, bool), window: &mut Window, cx: &mut Context<Self>) {
+        if self.props == Some(props) {
             return;
         }
-        self.props = props;
-        match props {
-            None => {
-                self.state = None;
-                self.preset.clear();
-                self.timer = None;
-            }
-            Some((rear, sub, _)) => self.load(rear, sub, window, cx),
-        }
+        self.props = Some(props);
+        let (rear, sub, _) = props;
+        self.load(rear, sub, window, cx);
         cx.notify();
     }
 
