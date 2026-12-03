@@ -22,8 +22,16 @@ const H: f64 = 50.0;
 const GAIN_MAX: f64 = 2.0;
 /// The EQ drawing: ±12 dB
 const EQ_DB: f64 = 12.0;
-/// The outputs' delay bars: this long at least (ms)
-const DELAY_SCALE_MS: f64 = 5.0;
+/// The outputs' delay bars: a log scale from this (ms) to the mixer's
+/// longest delay, with marks at 1, 10 and 100 ms
+const DELAY_MIN_MS: f64 = 0.1;
+const DELAY_MAX_MS: f64 = 500.0;
+const DELAY_MARKS_MS: [f64; 3] = [1.0, 10.0, 100.0];
+
+/// Where a delay lies on the bars' scale (0 at none, 1 at the longest)
+fn delay_pos(d: f64) -> f64 {
+    ((1.0 + d.max(0.0) / DELAY_MIN_MS).ln() / (1.0 + DELAY_MAX_MS / DELAY_MIN_MS).ln()).clamp(0.0, 1.0)
+}
 
 /// The chain as a row of blocks (wrapping), from the TWS mixer's state and
 /// the snapshot (crossfeed, the streaming profile's EQ)
@@ -33,7 +41,7 @@ pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: 
     let mut blocks: Vec<AnyElement> = Vec::new();
     let mut push = |b: Div| {
         if !blocks.is_empty() {
-            blocks.push(div().text_color(p.text_2).child("→").into_any_element());
+            blocks.push(div().self_center().text_color(p.text_2).child("→").into_any_element());
         }
         blocks.push(b.into_any_element());
     };
@@ -42,7 +50,7 @@ pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: 
     push(eq_block(snap, &p));
     push(width_block(st, mixer_on, &p));
     push(output_block(st, mixer_on, &p));
-    div().flex().flex_wrap().items_center().gap(theme::S2).children(blocks)
+    div().flex().flex_wrap().gap(theme::S2).children(blocks)
 }
 
 /// One block: its title, drawing and caption; greyed when `active` is not
@@ -51,7 +59,8 @@ fn block(title: String, marks: Vec<Mark>, caption: String, active: bool, p: &Pal
         .flex()
         .flex_col()
         .gap(px(4.))
-        .w(px(150.))
+        .flex_1()
+        .min_w(px(160.))
         .p(theme::S2)
         .border_1()
         .border_color(if active { p.accent_fill } else { p.border })
@@ -59,8 +68,8 @@ fn block(title: String, marks: Vec<Mark>, caption: String, active: bool, p: &Pal
         .bg(p.surface)
         .when(!active, |d| d.opacity(0.55))
         .child(div().text_size(theme::FS_SMALL).font_weight(FontWeight::SEMIBOLD).child(title))
-        .child(div().w_full().h(px(56.)).child(plot(ViewBox::new(0.0, 0.0, W, H), marks, None).size_full()))
-        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(caption))
+        .child(div().w_full().h(px(90.)).child(plot(ViewBox::new(0.0, 0.0, W, H), marks, None).size_full()))
+        .child(div().mt_auto().text_size(theme::FS_SMALL).text_color(p.text_2).child(caption))
 }
 
 fn line_color(active: bool, p: &Palette) -> Hsla {
@@ -154,12 +163,15 @@ fn width_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
 fn output_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
     let delay = |l: usize| st.and_then(|s| s.mix.delay_ms.get(l)).map_or(0.0, |d| f64::from(*d));
     let inverted = |l: usize| st.and_then(|s| s.mix.invert.get(l)).copied().unwrap_or(false);
-    let scale = delay(0).max(delay(1)).max(DELAY_SCALE_MS);
     let mut marks = vec![frame(p)];
+    for d in DELAY_MARKS_MS {
+        let x = 4.0 + delay_pos(d) * (W - 8.0);
+        marks.push(Mark::Line { points: vec![(x, 0.0), (x, H)], color: p.border, width: 1.0, dashed: true });
+    }
     for l in 0..2 {
         let y = 6.0 + l as f64 * 22.0;
         let color = if inverted(l) { p.bad } else { line_color(on, p) };
-        let len = (delay(l) / scale * (W - 8.0)).max(2.0);
+        let len = (delay_pos(delay(l)) * (W - 8.0)).max(2.0);
         marks.push(Mark::Rect {
             x: 4.0,
             y,
