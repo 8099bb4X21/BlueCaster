@@ -999,6 +999,93 @@ pub fn width_split_choice(hz: f32) -> u32 {
     nearest(&WIDTH_SPLIT_CHOICES, hz, WIDTH_SPLIT_DEFAULT)
 }
 
+/// The rear pair's width in force (empty: the front's)
+pub fn rear_width_pair(mix: &ipc::AuracastMix) -> [f32; 2] {
+    if mix.width_rear.is_empty() { width_pair(&mix.width) } else { width_pair(&mix.width_rear) }
+}
+
+/// The subwoofer's cut in force (Hz, as one of [`CROSSOVER_CHOICES`])
+pub fn sub_cut_choice(mix: &ipc::AuracastMix) -> u32 {
+    if mix.sub_crossover_hz > 0.0 { crossover_choice(mix.sub_crossover_hz) } else { crossover_choice(mix.crossover_hz) }
+}
+
+/// A broadcast's equalizers, by the outputs they act on
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MixEq {
+    Front,
+    Rear,
+    Center,
+    Sub,
+}
+
+impl MixEq {
+    /// The equalizers of a broadcast with or without its rear, and its
+    /// subwoofer
+    pub fn of_layout(rear: bool, sub: AuracastSub) -> Vec<MixEq> {
+        match (rear, sub) {
+            (false, _) => vec![MixEq::Front],
+            (true, AuracastSub::None) => vec![MixEq::Front, MixEq::Rear],
+            (true, AuracastSub::Stereo | AuracastSub::Mono) => vec![MixEq::Front, MixEq::Sub],
+            (true, AuracastSub::Center) => vec![MixEq::Front, MixEq::Center, MixEq::Sub],
+        }
+    }
+
+    /// The language key of its name
+    pub fn key(self) -> &'static str {
+        match self {
+            MixEq::Front => "ui.dev.mix_eq_front",
+            MixEq::Rear => "ui.dev.mix_eq_rear",
+            MixEq::Center => "ui.dev.mix_eq_center",
+            MixEq::Sub => "ui.dev.mix_eq_sub",
+        }
+    }
+
+    /// The rear's and the centre's may be the fronts'
+    pub fn may_follow_front(self) -> bool {
+        matches!(self, MixEq::Rear | MixEq::Center)
+    }
+
+    /// It is the fronts' now
+    pub fn as_front(self, mix: &ipc::AuracastMix) -> bool {
+        match self {
+            MixEq::Rear => mix.eq_rear.is_none(),
+            MixEq::Center => mix.eq_center.is_none(),
+            _ => false,
+        }
+    }
+
+    /// The equalizer in force (the fronts' while it follows them)
+    pub fn get(self, mix: &ipc::AuracastMix) -> ipc::MediaEq {
+        match self {
+            MixEq::Front => mix.eq_front.clone(),
+            MixEq::Rear => mix.eq_rear.clone().unwrap_or_else(|| mix.eq_front.clone()),
+            MixEq::Center => mix.eq_center.clone().unwrap_or_else(|| mix.eq_front.clone()),
+            MixEq::Sub => mix.eq_sub.clone(),
+        }
+    }
+
+    /// Sets it (one that followed the fronts goes its own way)
+    pub fn set(self, mix: &mut ipc::AuracastMix, eq: ipc::MediaEq) {
+        match self {
+            MixEq::Front => mix.eq_front = eq,
+            MixEq::Rear => mix.eq_rear = Some(eq),
+            MixEq::Center => mix.eq_center = Some(eq),
+            MixEq::Sub => mix.eq_sub = eq,
+        }
+    }
+
+    /// The rear's or the centre's follows the fronts (on), or starts from
+    /// them on its own (off)
+    pub fn set_as_front(self, mix: &mut ipc::AuracastMix, on: bool) {
+        let own = (!on).then(|| mix.eq_front.clone());
+        match self {
+            MixEq::Rear => mix.eq_rear = own,
+            MixEq::Center => mix.eq_center = own,
+            _ => {}
+        }
+    }
+}
+
 /// Sound in air at about 20 °C: metres per millisecond
 pub const M_PER_MS: f64 = 0.343;
 pub const MAX_DELAY_MS: f64 = 500.;
@@ -1104,6 +1191,7 @@ mod tests {
     #[test]
     fn every_quality_goes_out_and_comes_back() {
         use super::*;
+
         for q in Quality::ALL {
             assert_eq!(Quality::parse(q.as_str()), Some(q));
             let c = Choices { name: "Room".into(), quality: q, ..Choices::default() };
@@ -1642,5 +1730,26 @@ mod tests {
         assert!(show_adapter(&list, ""));
         assert!(!show_adapter(&list[..1], ""));
         assert!(show_adapter(&list[..1], "USB\\A"));
+    }
+
+    #[test]
+    fn a_broadcasts_equalizers_by_layout() {
+        use ipc::{AuracastMix, MediaEq};
+        assert_eq!(MixEq::of_layout(false, AuracastSub::Center), [MixEq::Front]);
+        assert_eq!(MixEq::of_layout(true, AuracastSub::None), [MixEq::Front, MixEq::Rear]);
+        assert_eq!(MixEq::of_layout(true, AuracastSub::Center), [MixEq::Front, MixEq::Center, MixEq::Sub]);
+        let mut mix = AuracastMix { eq_front: MediaEq { enabled: true, bands: Vec::new() }, ..Default::default() };
+        // The rear follows the fronts until set apart, then starts from them
+        assert!(MixEq::Rear.as_front(&mix) && MixEq::Rear.get(&mix).enabled);
+        MixEq::Rear.set_as_front(&mut mix, false);
+        assert!(!MixEq::Rear.as_front(&mix) && mix.eq_rear.as_ref().is_some_and(|e| e.enabled));
+        MixEq::Rear.set(&mut mix, MediaEq::default());
+        assert!(!MixEq::Rear.get(&mix).enabled && mix.eq_front.enabled);
+        assert_eq!(rear_width_pair(&AuracastMix { width: vec![0.5, 1.5], ..Default::default() }), [0.5, 1.5]);
+        assert_eq!(sub_cut_choice(&AuracastMix { crossover_hz: 100.0, ..Default::default() }), 100);
+        assert_eq!(
+            sub_cut_choice(&AuracastMix { crossover_hz: 100.0, sub_crossover_hz: 150.0, ..Default::default() }),
+            150
+        );
     }
 }

@@ -61,6 +61,28 @@ pub fn crossfeed_key(c: Crossfeed) -> &'static str {
     }
 }
 
+/// A Linkwitz-Riley crossover section (24 dB per octave, two Butterworth
+/// sections as the mixer has it) at `cut` Hz: its complex response at `f`,
+/// the low pass or the high pass
+pub fn lr4(cut: f64, f: f64, high: bool) -> (f64, f64) {
+    let x = f / cut.max(1.0);
+    // Butterworth: 1 / (1 - x² + j√2 x), the high pass times -x²
+    let (dr, di) = (1.0 - x * x, std::f64::consts::SQRT_2 * x);
+    let d2 = dr * dr + di * di;
+    let (mut re, mut im) = (dr / d2, -di / d2);
+    if high {
+        re *= -x * x;
+        im *= -x * x;
+    }
+    // Two sections in a row
+    (re * re - im * im, 2.0 * re * im)
+}
+
+/// A complex gain in dB (-120 dB at the least)
+pub fn db_of((re, im): (f64, f64)) -> f64 {
+    20.0 * (re * re + im * im).sqrt().max(1e-6).log10()
+}
+
 /// A gain in percent as the width selects show it
 pub fn percent(w: f64) -> String {
     format!("{:.0} %", w * 100.0)
@@ -85,6 +107,17 @@ mod tests {
         assert!(freqs(50).iter().all(|&f| (side_gain(1.0, 1.0, 300.0, f) - 1.0).abs() < 1e-9));
         assert_eq!(freqs(10).len(), 11);
         assert!((freq_pos(FREQ_MIN)).abs() < 1e-9 && (freq_pos(FREQ_MAX) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_crossover_sums_flat_and_cuts_at_6_db() {
+        for f in [20.0, 50.0, 80.0, 120.0, 500.0, 5000.0] {
+            let (l, h) = (lr4(80.0, f, false), lr4(80.0, f, true));
+            assert!((db_of((l.0 + h.0, l.1 + h.1))).abs() < 1e-6, "{f}");
+        }
+        assert!((db_of(lr4(80.0, 80.0, false)) + 6.02).abs() < 0.05);
+        assert!(db_of(lr4(80.0, 640.0, false)) < -70.0);
+        assert!(db_of(lr4(80.0, 10.0, true)) < -70.0);
     }
 
     #[test]

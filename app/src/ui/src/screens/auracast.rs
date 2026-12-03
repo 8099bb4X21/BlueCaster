@@ -802,6 +802,12 @@ impl Render for Auracast {
             }
             self.mixer.update(cx, |m, cx| m.section(children, cx))
         });
+        // The signal chain above the mixer, while it shows
+        let chain = c.mixed().then(|| self.mixer.read(cx).state().cloned()).flatten().map(|st| {
+            ui::section(t("ui.dev.chain"), None, cx)
+                .child(ui::hint(t("ui.dev.chain_auracast_hint"), cx))
+                .child(ui::signal_chain::auracast_chain(&st, self.mixer.downgrade(), cx))
+        });
 
         div()
             .flex()
@@ -810,6 +816,7 @@ impl Render for Auracast {
             .child(ui::hint(t("ui.dev.auracast_intro"), cx))
             .child(form)
             .child(receivers)
+            .children(chain)
             .children(mixer.flatten())
             .into_any_element()
     }

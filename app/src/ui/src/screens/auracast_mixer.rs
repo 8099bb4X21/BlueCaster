@@ -17,21 +17,23 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncWindowContext, Context, Div, Entity, Focusable as _, InteractiveElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled, Subscription, Task, WeakEntity, Window,
-    div, px,
+    AnyElement, AppContext as _, AsyncApp, AsyncWindowContext, Context, Div, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled, Subscription, Task, WeakEntity, Window, div, px,
 };
-use ipc::{AuracastMix, AuracastMixState, AuracastSub, Method};
+use ipc::{AuracastMix, AuracastMixState, AuracastSub, MediaEq, Method};
 use ui_model::i18n::t;
 use ui_model::view::auracast::{
-    CROSSOVER_CHOICES, FULL_RANGE_DEFAULT, INPUT_NAMES, MAX_GAIN, MIX_SEND_MS, Unit, WIDTH_CHOICES,
+    CROSSOVER_CHOICES, FULL_RANGE_DEFAULT, INPUT_NAMES, MAX_GAIN, MIX_SEND_MS, MixEq, Unit, WIDTH_CHOICES,
     WIDTH_SPLIT_CHOICES, can_save_preset, crossover_choice, delay_from, delay_in, flag, full_range, gain_text, heard,
-    num, output_names, preset_label, set_flag, width_choice, width_pair, width_split_choice,
+    num, output_names, preset_label, rear_width_pair, set_flag, sub_cut_choice, width_choice, width_pair,
+    width_split_choice,
 };
 
 use crate::app;
 use crate::theme::{self, ActivePalette as _};
-use crate::ui::{self, ButtonKind, Choice, IconName, icon};
+use crate::ui::media_eq::{EqTarget, MediaEqEditor};
+use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon};
 
 /// A field of the mixer: what its text stands for
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,6 +342,166 @@ impl AuracastMixer {
         }));
     }
 
+    /// As [`Self::change`], without a window: for settings that have no
+    /// field of their own (the equalizers, the rear's width, the cut)
+    fn send(&mut self, mix: AuracastMix, cx: &mut Context<Self>) {
+        let layout = self.layout();
+        let (Some(st), Some(layout)) = (self.state.as_mut(), layout) else { return };
+        st.mix = mix.clone();
+        self.edits += 1;
+        let n = self.edits;
+        cx.notify();
+        let method = self.set_method(mix, layout, None);
+        self.timer = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(MIX_SEND_MS)).await;
+            let Ok(task) = this.update(cx, |_, cx| app::run(app::request::<AuracastMixState>(method, cx), cx)) else {
+                return;
+            };
+            let Some(r) = task.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                if n == this.edits {
+                    this.state = Some(r);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// A broadcast output's equalizer (from its editor): heard at once, and
+    /// saved with the mixer
+    pub fn change_eq(&mut self, g: MixEq, eq: MediaEq, cx: &mut Context<Self>) {
+        let Some(mut mix) = self.mix().cloned() else { return };
+        g.set(&mut mix, eq);
+        self.send(mix, cx);
+    }
+
+    fn set_eq_as_front(&mut self, g: MixEq, on: bool, cx: &mut Context<Self>) {
+        let Some(mut mix) = self.mix().cloned() else { return };
+        g.set_as_front(&mut mix, on);
+        self.send(mix, cx);
+    }
+
+    /// A broadcast output's equalizer in a dialog
+    pub(crate) fn open_eq(&mut self, g: MixEq, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity();
+        let editor = cx.new(|cx| MediaEqEditor::for_target(EqTarget::Mixer(this.downgrade(), g), window, cx));
+        dialog::ask(
+            dialog::Question::new(format!("{}: {}", t("eq.title"), t(g.key()))),
+            move |_, cx| this.update(cx, |m, cx| m.eq_dialog_body(g, &editor, cx)).into_any_element(),
+            |_, _| {},
+            window,
+            cx,
+        );
+    }
+
+    /// The dialog's content: the rear's and the centre's may follow the
+    /// fronts'; the subwoofer's has its cut above the editor
+    fn eq_dialog_body(&mut self, g: MixEq, editor: &Entity<MediaEqEditor>, cx: &mut Context<Self>) -> Div {
+        let Some(mix) = self.mix().cloned() else { return div() };
+        let as_front = g.as_front(&mix);
+        let cut = sub_cut_choice(&mix);
+        let linked = mix.sub_crossover_hz <= 0.0;
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S3)
+            .when(g.may_follow_front(), |d| {
+                d.child(ui::toggle(
+                    "mix-eq-as-front",
+                    t("ui.dev.mix_eq_as_front"),
+                    Some(t("ui.dev.mix_eq_as_front_hint").into()),
+                    as_front,
+                    false,
+                    cx.listener(move |this, v: &bool, _, cx| this.set_eq_as_front(g, *v, cx)),
+                    cx,
+                ))
+            })
+            .when(g == MixEq::Sub, |d| {
+                let this = cx.entity().downgrade();
+                let select = ui::select_labelled(
+                    "mix-sub-cut",
+                    t("ui.dev.mix_sub_cut"),
+                    &cut,
+                    CROSSOVER_CHOICES.iter().map(|hz| Choice::new(*hz, format!("{hz} Hz"))).collect(),
+                    false,
+                    move |hz: &u32, _, cx| {
+                        let hz = *hz as f32;
+                        let _ = this.update(cx, |m, cx| {
+                            if let Some(mix) = m.mix().cloned() {
+                                // Linked: both cuts move
+                                let next = if mix.sub_crossover_hz <= 0.0 {
+                                    AuracastMix { crossover_hz: hz, ..mix }
+                                } else {
+                                    AuracastMix { sub_crossover_hz: hz, ..mix }
+                                };
+                                m.send(next, cx);
+                            }
+                        });
+                    },
+                );
+                d.child(
+                    ui::row()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(2.))
+                                .child(t("ui.dev.mix_sub_cut"))
+                                .child(ui::hint(t("ui.dev.mix_sub_cut_hint"), cx)),
+                        )
+                        .child(select),
+                )
+                .child(ui::toggle(
+                    "mix-sub-cut-linked",
+                    t("ui.dev.mix_sub_cut_linked"),
+                    Some(t("ui.dev.mix_sub_cut_linked_hint").into()),
+                    linked,
+                    false,
+                    cx.listener(|this, v: &bool, _, cx| {
+                        if let Some(mix) = this.mix().cloned() {
+                            let sub = if *v { 0.0 } else { mix.crossover_hz.max(1.0) };
+                            this.send(AuracastMix { sub_crossover_hz: sub, ..mix }, cx);
+                        }
+                    }),
+                    cx,
+                ))
+            })
+            .child(editor.clone())
+    }
+
+    /// The broadcast's equalizers, a line each (its editor in a dialog)
+    fn eq_rows(&self, st: &AuracastMixState, cx: &mut Context<Self>) -> Div {
+        let mix = &st.mix;
+        let rows = MixEq::of_layout(st.rear, st.sub).into_iter().map(|g| {
+            let value = if g.as_front(mix) {
+                t("ui.dev.mix_eq_as_front")
+            } else {
+                t(if g.get(mix).enabled { "ui.state_on" } else { "ui.state_off" })
+            };
+            let this = cx.entity().downgrade();
+            ui::nav_row(
+                ("mix-eq", g as usize),
+                t(g.key()),
+                value,
+                false,
+                move |_, window, cx| {
+                    let _ = this.update(cx, |m, cx| m.open_eq(g, window, cx));
+                },
+                cx,
+            )
+            .into_any_element()
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S1)
+            .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(t("ui.dev.mix_eq")))
+            .children(rows)
+            .child(ui::hint(t("ui.dev.mix_eq_hint"), cx))
+    }
+
     /// TWS: turned on or off, from the next connection (a change on its way
     /// goes with it)
     fn set_enabled(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -514,9 +676,12 @@ impl AuracastMixer {
 
     /// The stereo width after the matrix: below and above the split, and
     /// the split
-    fn width_rows(&self, mix: &AuracastMix, cx: &mut Context<Self>) -> Div {
+    fn width_rows(&self, mix: &AuracastMix, rear: bool, cx: &mut Context<Self>) -> Div {
         // The selects borrow their values: kept here while the rows are made
         let (low_pct, high_pct) = (width_choice(&mix.width, 0), width_choice(&mix.width, 1));
+        let rear_w = rear_width_pair(mix);
+        let rear_pct = rear_w.map(|w| width_choice(&[w], 0));
+        let rear_as_front = mix.width_rear.is_empty();
         let split_hz = width_split_choice(mix.width_split_hz);
         let on_width = |i: usize| {
             let this = cx.entity().downgrade();
@@ -561,12 +726,62 @@ impl AuracastMixer {
         fn row(label: SharedString, control: impl gpui_kit::IntoElement) -> Div {
             ui::row().child(div().flex_1().min_w_0().child(label)).child(control)
         }
+        let on_rear = |i: usize| {
+            let this = cx.entity().downgrade();
+            move |p: &u32, _: &mut Window, cx: &mut gpui_kit::App| {
+                let p = *p;
+                let _ = this.update(cx, |m, cx| {
+                    if let Some(mix) = m.mix().cloned() {
+                        let mut w = rear_width_pair(&mix);
+                        w[i] = p as f32 / 100.0;
+                        m.send(AuracastMix { width_rear: w.to_vec(), ..mix }, cx);
+                    }
+                });
+            }
+        };
+        let rear_rows = rear.then(|| {
+            let toggle = ui::toggle(
+                "mix-width-rear-as-front",
+                t("ui.dev.mix_width_rear_as_front"),
+                None,
+                rear_as_front,
+                false,
+                cx.listener(|this, v: &bool, _, cx| {
+                    if let Some(mix) = this.mix().cloned() {
+                        let w = if *v { Vec::new() } else { width_pair(&mix.width).to_vec() };
+                        this.send(AuracastMix { width_rear: w, ..mix }, cx);
+                    }
+                }),
+                cx,
+            );
+            let low = ui::select_labelled(
+                "mix-width-rear-low",
+                t("ui.dev.mix_width_rear_low"),
+                &rear_pct[0],
+                percents(),
+                false,
+                on_rear(0),
+            );
+            let high = ui::select_labelled(
+                "mix-width-rear-high",
+                t("ui.dev.mix_width_rear_high"),
+                &rear_pct[1],
+                percents(),
+                false,
+                on_rear(1),
+            );
+            div().flex().flex_col().gap(theme::S2).child(toggle).when(!rear_as_front, |d| {
+                d.child(row(t("ui.dev.mix_width_rear_low").into(), low))
+                    .child(row(t("ui.dev.mix_width_rear_high").into(), high))
+            })
+        });
         div()
             .flex()
             .flex_col()
             .gap(theme::S2)
             .child(row(t("ui.dev.mix_width_low").into(), low))
             .child(row(t("ui.dev.mix_width_high").into(), high))
+            .children(rear_rows)
             .child(row(t("ui.dev.mix_width_split").into(), split))
             .child(ui::hint(t("ui.dev.mix_width_hint"), cx))
     }
@@ -892,8 +1107,9 @@ impl AuracastMixer {
             .child(div().id("mix-scroll").py(theme::S2).child(grid).overflow_x_scrollbar())
             .child(ui::hint(t("ui.dev.auracast_mix_solo_hint"), cx))
             .when(show_full, |d| d.child(ui::hint(t("ui.dev.auracast_mix_full_range_hint"), cx)))
-            .child(self.width_rows(mix, cx))
+            .child(self.width_rows(mix, st.rear && st.sub == AuracastSub::None && !tws, cx))
             .when(st.sub != AuracastSub::None, |d| d.child(self.crossover_rows(mix, cx)))
+            .when(!tws, |d| d.child(self.eq_rows(&st, cx)))
             .when(!st.rear && !tws, |d| d.child(ui::hint(t("ui.dev.auracast_mix_no_rear"), cx)))
             .child(
                 ui::row()

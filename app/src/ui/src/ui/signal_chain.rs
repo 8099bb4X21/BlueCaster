@@ -4,20 +4,28 @@
 //! drawing of what its settings in force do. A block that changes nothing
 //! is greyed. A click on the EQ opens its editor (the streaming device's),
 //! one on the crossfeed a dialog to choose its preset.
+//!
+//! Developer > Auracast ([`auracast_chain`]): the broadcast's chain as a row
+//! per group of outputs (front, rear, centre, subwoofer: EQ, crossover,
+//! width, delay and polarity) under the matrix and the result: each group's
+//! level over frequency with its EQ and crossover, and the front and the
+//! subwoofer together. A click on a group's EQ opens it.
 
+use gpui_kit::WeakEntity;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use ipc::{AuracastMixState, Crossfeed, Snapshot, StreamState};
+use ipc::{AuracastMixState, AuracastSub, Crossfeed, MediaEq, Snapshot, StreamState};
 use ui_model::eq::{GRAPH_RATE, response_curve};
 use ui_model::i18n::t;
 use ui_model::profile::audio_entries;
-use ui_model::view::auracast::{width_pair, width_split_choice};
-use ui_model::view::chain::{crossfeed_as_width, crossfeed_key, freq_pos, freqs, ms, percent, side_gain};
+use ui_model::view::auracast::{MixEq, output_names, rear_width_pair, sub_cut_choice, width_pair, width_split_choice};
+use ui_model::view::chain::{crossfeed_as_width, crossfeed_key, db_of, freq_pos, freqs, lr4, ms, percent, side_gain};
 
 use crate::app;
+use crate::screens::auracast_mixer::AuracastMixer;
 use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, dialog, media_eq};
@@ -52,7 +60,7 @@ pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: 
         }
         blocks.push(b);
     };
-    push(matrix_block(st, mixer_on, &p).into_any_element());
+    push(matrix_block(st, mixer_on, 2, "FL FR", &p).into_any_element());
     push(clickable(
         "chain-crossfeed",
         crossfeed_block(snap.map_or(Crossfeed::Off, |s| s.settings.crossfeed), &p),
@@ -65,7 +73,7 @@ pub fn signal_chain(st: Option<&AuracastMixState>, snap: Option<&Snapshot>, cx: 
         None => eq.into_any_element(),
     });
     push(width_block(st, mixer_on, &p).into_any_element());
-    push(output_block(st, mixer_on, &p).into_any_element());
+    push(output_block(st, mixer_on, &[(0, "FL"), (1, "FR")], &p).into_any_element());
     div().flex().flex_wrap().gap(theme::S2).children(blocks)
 }
 
@@ -124,7 +132,7 @@ fn open_crossfeed(window: &mut Window, cx: &mut App) {
 }
 
 /// One block: its title, drawing and caption; greyed when `active` is not
-fn block(title: String, marks: Vec<Mark>, caption: String, active: bool, p: &Palette) -> Div {
+fn block(title: String, marks: Vec<Mark>, caption: impl IntoElement, active: bool, p: &Palette) -> Div {
     div()
         .flex()
         .flex_col()
@@ -161,14 +169,16 @@ fn gain_marks(gain: impl Fn(f64) -> f64, active: bool, p: &Palette) -> Vec<Mark>
     ]
 }
 
-fn matrix_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
+/// The matrix's `rows` outputs (named `outputs`) from the source's present
+/// speakers, a cell each
+fn matrix_block(st: Option<&AuracastMixState>, on: bool, rows: usize, outputs: &str, p: &Palette) -> Div {
     let mut marks = vec![frame(p)];
     let caption = match st {
         Some(s) if on => {
             let cols: Vec<usize> = (0..8).filter(|&c| s.present.get(c).copied().unwrap_or(false)).collect();
             let n = cols.len().max(1) as f64;
-            let (cw, rh) = (W / n, H / 2.0);
-            for row in 0..2 {
+            let (cw, rh) = (W / n, H / rows as f64);
+            for row in 0..rows {
                 for (i, &c) in cols.iter().enumerate() {
                     let g = f64::from(s.effective.get(row).and_then(|r| r.get(c)).copied().unwrap_or(0.0));
                     let base = if g < 0.0 { p.bad } else { p.accent_fill };
@@ -182,7 +192,7 @@ fn matrix_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
                     });
                 }
             }
-            format!("{} → FL FR", s.channels)
+            format!("{} → {outputs}", s.channels)
         }
         _ => t("ui.dev.chain_downmix"),
     };
@@ -222,6 +232,11 @@ fn eq_block(snap: Option<&Snapshot>, p: &Palette) -> Div {
 fn width_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
     let w = st.map_or([1.0; 2], |s| width_pair(&s.mix.width));
     let split = st.map_or(300, |s| width_split_choice(s.mix.width_split_hz));
+    pair_width_block(w, split, on, p)
+}
+
+/// A pair's width (low, high) at the split
+fn pair_width_block(w: [f32; 2], split: u32, on: bool, p: &Palette) -> Div {
     let (low, high) = (f64::from(w[0]), f64::from(w[1]));
     let active = on && w != [1.0; 2];
     let marks = gain_marks(|f| side_gain(low, high, f64::from(split), f), active, p);
@@ -230,7 +245,8 @@ fn width_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
     block(t("ui.dev.chain_width"), marks, caption, active, p)
 }
 
-fn output_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
+/// The delays (bars) and polarity (red) of the outputs `lanes` (index, name)
+fn output_block(st: Option<&AuracastMixState>, on: bool, lanes: &[(usize, &str)], p: &Palette) -> Div {
     let delay = |l: usize| st.and_then(|s| s.mix.delay_ms.get(l)).map_or(0.0, |d| f64::from(*d));
     let inverted = |l: usize| st.and_then(|s| s.mix.invert.get(l)).copied().unwrap_or(false);
     let mut marks = vec![frame(p)];
@@ -238,21 +254,233 @@ fn output_block(st: Option<&AuracastMixState>, on: bool, p: &Palette) -> Div {
         let x = 4.0 + delay_pos(d) * (W - 8.0);
         marks.push(Mark::Line { points: vec![(x, 0.0), (x, H)], color: p.border, width: 1.0, dashed: true });
     }
-    for l in 0..2 {
-        let y = 6.0 + l as f64 * 22.0;
+    let slot = (H - 8.0) / lanes.len().max(1) as f64;
+    for (i, &(l, _)) in lanes.iter().enumerate() {
+        let y = 4.0 + i as f64 * slot + 2.0;
         let color = if inverted(l) { p.bad } else { line_color(on, p) };
         let len = (delay_pos(delay(l)) * (W - 8.0)).max(2.0);
         marks.push(Mark::Rect {
             x: 4.0,
             y,
             w: len,
-            h: 16.0,
+            h: (slot - 4.0).min(16.0),
             fill: Hsla { a: 0.6, ..color },
             stroke: Some((color, 1.0)),
         });
     }
-    let active = on && (0..2).any(|l| delay(l) > 0.0 || inverted(l));
+    let active = on && lanes.iter().any(|&(l, _)| delay(l) > 0.0 || inverted(l));
     let lane = |l: usize, name: &str| format!("{name} {}{}", ms(delay(l)), if inverted(l) { " (−)" } else { "" });
-    let caption = format!("{}, {}", lane(0, "FL"), lane(1, "FR"));
+    let caption = lanes.iter().map(|&(l, name)| lane(l, name)).collect::<Vec<_>>().join(", ");
     block(t("ui.dev.chain_output"), marks, caption, active, p)
+}
+
+// ---- the broadcast's chain (Developer > Auracast) ---------------------------------
+
+/// The result drawing: +12 dB at the top, -36 dB at the bottom
+const RESULT_TOP_DB: f64 = 12.0;
+const RESULT_BOTTOM_DB: f64 = -36.0;
+/// Points of the curves
+const CURVE_POINTS: usize = 80;
+
+fn result_y(db: f64) -> f64 {
+    ((RESULT_TOP_DB - db) / (RESULT_TOP_DB - RESULT_BOTTOM_DB)).clamp(0.0, 1.0) * H
+}
+
+/// What one group of a broadcast's outputs goes through after the matrix
+struct Group {
+    g: MixEq,
+    /// Its outputs: index and name
+    lanes: Vec<(usize, &'static str)>,
+    /// Its EQ in force: its level over [`freqs`] (dB), lowered by its
+    /// highest boost as the encode thread does
+    eq: Option<MediaEq>,
+    eq_db: Vec<f64>,
+    /// Its crossover: (cut, high pass), None: the full range
+    cut: Option<(f64, bool)>,
+    /// A pair's width (front, rear)
+    width: Option<[f32; 2]>,
+    color: Hsla,
+}
+
+impl Group {
+    fn of(g: MixEq, st: &AuracastMixState, p: &Palette) -> Group {
+        let mix = &st.mix;
+        let names = output_names(st.sub);
+        let lane = |l: usize| (l, names[l]);
+        let lanes = match (g, st.sub) {
+            (MixEq::Front, _) => vec![lane(0), lane(1)],
+            (MixEq::Rear, _) => vec![lane(2), lane(3)],
+            (MixEq::Center, _) => vec![lane(2)],
+            (MixEq::Sub, AuracastSub::Stereo) => vec![lane(2), lane(3)],
+            (MixEq::Sub, _) => vec![lane(3)],
+        };
+        let eq = Some(g.get(mix)).filter(|e| e.enabled && !e.bands.is_empty());
+        let mut eq_db: Vec<f64> = match &eq {
+            Some(e) => response_curve(&e.bands, CURVE_POINTS, GRAPH_RATE).iter().map(|c| c.db).collect(),
+            None => vec![0.0; CURVE_POINTS + 1],
+        };
+        let top = eq_db.iter().copied().fold(0.0, f64::max);
+        eq_db.iter_mut().for_each(|d| *d -= top);
+        let has_sub = st.sub != AuracastSub::None;
+        let cut = match g {
+            MixEq::Sub => Some((f64::from(sub_cut_choice(mix)), false)),
+            MixEq::Front | MixEq::Center if has_sub && !mix.mains_full_range => {
+                Some((f64::from(mix.crossover_hz.max(1.0)), true))
+            }
+            _ => None,
+        };
+        let width = match g {
+            MixEq::Front => Some(width_pair(&mix.width)),
+            MixEq::Rear => Some(rear_width_pair(mix)),
+            _ => None,
+        };
+        let color = match g {
+            MixEq::Front => p.accent_fill,
+            MixEq::Rear => p.chart_1,
+            MixEq::Center => p.chart_2,
+            MixEq::Sub => p.warn,
+        };
+        Group { g, lanes, eq, eq_db, cut, width, color }
+    }
+
+    /// Its complex gain at the `i`th of [`freqs`] `f`: the EQ's level and
+    /// the crossover
+    fn gain(&self, i: usize, f: f64) -> (f64, f64) {
+        let lin = 10f64.powf(self.eq_db.get(i).copied().unwrap_or(0.0) / 20.0);
+        let (re, im) = self.cut.map_or((1.0, 0.0), |(cut, high)| lr4(cut, f, high));
+        (re * lin, im * lin)
+    }
+}
+
+/// The broadcast's chain: the matrix and the result, then a row per group
+/// of outputs. `mixer`: its EQs open from here.
+pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, cx: &App) -> Div {
+    let p = *cx.palette();
+    let groups: Vec<Group> = MixEq::of_layout(st.rear, st.sub).into_iter().map(|g| Group::of(g, st, &p)).collect();
+    let names = output_names(st.sub);
+    let used: Vec<&str> = groups.iter().flat_map(|g| g.lanes.iter().map(|l| l.1)).collect();
+    let arrow = || div().self_center().text_color(p.text_2).child("→").into_any_element();
+    let top = div()
+        .flex()
+        .flex_wrap()
+        .gap(theme::S2)
+        .child(matrix_block(Some(st), true, names.len(), &used.join(" "), &p))
+        .child(arrow())
+        .child(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)));
+    let rows = groups.iter().map(|gr| {
+        let mut blocks: Vec<AnyElement> = vec![
+            div()
+                .w(px(80.))
+                .self_center()
+                .text_size(theme::FS_SMALL)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(gr.color)
+                .child(t(gr.g.key()))
+                .into_any_element(),
+        ];
+        let g = gr.g;
+        let mixer = mixer.clone();
+        blocks.push(clickable(("chain-mix-eq", g as usize), group_eq_block(gr, st, &p), &p, move |window, cx| {
+            let _ = mixer.update(cx, |m, cx| m.open_eq(g, window, cx));
+        }));
+        if st.sub != AuracastSub::None {
+            blocks.push(arrow());
+            blocks.push(crossover_block(gr, &p).into_any_element());
+        }
+        if let Some(w) = gr.width {
+            blocks.push(arrow());
+            blocks.push(pair_width_block(w, width_split_choice(st.mix.width_split_hz), true, &p).into_any_element());
+        }
+        blocks.push(arrow());
+        blocks.push(output_block(Some(st), true, &gr.lanes, &p).into_any_element());
+        div().flex().flex_wrap().gap(theme::S2).children(blocks)
+    });
+    div().flex().flex_col().gap(theme::S3).child(top).children(rows)
+}
+
+fn db_frame(p: &Palette) -> Vec<Mark> {
+    let mut marks = vec![frame(p)];
+    for db in [0.0, -12.0, -24.0] {
+        let y = result_y(db);
+        let color = if db == 0.0 { p.border_strong } else { p.border };
+        marks.push(Mark::Line { points: vec![(0.0, y), (W, y)], color, width: 1.0, dashed: true });
+    }
+    marks
+}
+
+/// A group's EQ (its own scale: ±12 dB)
+fn group_eq_block(gr: &Group, st: &AuracastMixState, p: &Palette) -> Div {
+    let y = |db: f64| H / 2.0 - (db / EQ_DB).clamp(-1.0, 1.0) * H / 2.0;
+    let mut marks = vec![
+        frame(p),
+        Mark::Line { points: vec![(0.0, y(0.0)), (W, y(0.0))], color: p.border_strong, width: 1.0, dashed: true },
+    ];
+    let points: Vec<(f64, f64)> = match &gr.eq {
+        Some(e) => {
+            response_curve(&e.bands, CURVE_POINTS, GRAPH_RATE).iter().map(|c| (freq_pos(c.f) * W, y(c.db))).collect()
+        }
+        None => vec![(0.0, y(0.0)), (W, y(0.0))],
+    };
+    let on = gr.eq.is_some();
+    marks.push(Mark::Line { points, color: if on { gr.color } else { p.disabled_text }, width: 2.0, dashed: false });
+    let caption = if gr.g.as_front(&st.mix) {
+        t("ui.dev.mix_eq_as_front")
+    } else {
+        match &gr.eq {
+            Some(e) => format!("{} {}", e.bands.len(), t("ui.dev.chain_eq_points")),
+            None => t("ui.dev.crossfeed_off"),
+        }
+    };
+    block(t("ui.dev.chain_eq"), marks, caption, on, p)
+}
+
+/// A group's crossover: its high or low pass (dB)
+fn crossover_block(gr: &Group, p: &Palette) -> Div {
+    let mut marks = db_frame(p);
+    let points: Vec<(f64, f64)> = freqs(CURVE_POINTS)
+        .into_iter()
+        .map(|f| {
+            let db = gr.cut.map_or(0.0, |(cut, high)| db_of(lr4(cut, f, high)));
+            (freq_pos(f) * W, result_y(db))
+        })
+        .collect();
+    let on = gr.cut.is_some();
+    marks.push(Mark::Line { points, color: if on { gr.color } else { p.disabled_text }, width: 2.0, dashed: false });
+    let caption = match gr.cut {
+        Some((cut, true)) => format!("{} {cut:.0} Hz", t("ui.dev.chain_hp")),
+        Some((cut, false)) => format!("{} {cut:.0} Hz", t("ui.dev.chain_lp")),
+        None => t("ui.dev.chain_full"),
+    };
+    block(t("ui.dev.auracast_mix_crossover"), marks, caption, on, p)
+}
+
+/// Each group's level over frequency (EQ and crossover), and with a
+/// subwoofer the front and the subwoofer added up (dashed)
+fn result_block(groups: &[Group], p: &Palette) -> Div {
+    let mut marks = db_frame(p);
+    let fs = freqs(CURVE_POINTS);
+    for gr in groups {
+        let points = fs.iter().enumerate().map(|(i, &f)| (freq_pos(f) * W, result_y(db_of(gr.gain(i, f))))).collect();
+        marks.push(Mark::Line { points, color: gr.color, width: 2.0, dashed: false });
+    }
+    let front = groups.iter().find(|g| g.g == MixEq::Front);
+    let sub = groups.iter().find(|g| g.g == MixEq::Sub);
+    if let (Some(front), Some(sub)) = (front, sub) {
+        let points = fs
+            .iter()
+            .enumerate()
+            .map(|(i, &f)| {
+                let (a, b) = (front.gain(i, f), sub.gain(i, f));
+                (freq_pos(f) * W, result_y(db_of((a.0 + b.0, a.1 + b.1))))
+            })
+            .collect();
+        marks.push(Mark::Line { points, color: p.text_2, width: 1.5, dashed: true });
+    }
+    let legend = div()
+        .flex()
+        .flex_wrap()
+        .gap(theme::S2)
+        .children(groups.iter().map(|g| div().text_color(g.color).child(format!("■ {}", t(g.g.key())))))
+        .when(front.is_some() && sub.is_some(), |d| d.child(format!("┅ {}", t("ui.dev.chain_sum"))));
+    block(t("ui.dev.chain_result"), marks, legend, true, p)
 }

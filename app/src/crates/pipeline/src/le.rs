@@ -572,6 +572,8 @@ pub struct LeEncoder {
     /// Crossfeed (before the EQ), for a stereo stream to a device only
     xf: Option<crate::crossfeed::CrossfeedProcessor>,
     xf_was_on: bool,
+    /// The mixer's equalizers of the outputs were on (for the log)
+    out_eq_was_on: bool,
     /// The broadcast's volume, last before resampling; None: none
     gain: Option<crate::gain::GainRamp>,
     /// A round's copy for Developer > Measurements (grown once while used)
@@ -671,6 +673,7 @@ impl LeEncoder {
             eq_was_on: false,
             xf: None,
             xf_was_on: false,
+            out_eq_was_on: false,
             measured: Vec::new(),
             gain: None,
         })
@@ -715,6 +718,8 @@ impl LeEncoder {
             }
         );
         self.mixer = Some(crate::mix::Mixer::new(handle, channels, self.mask, outputs, self.input.sample_rate));
+        // Room for a block of lanes, for the outputs' equalizers
+        self.eq_buf = vec![0.0; self.mix.lanes() * EQ_BLOCK];
         self
     }
 
@@ -808,14 +813,20 @@ impl LeEncoder {
         if let Some(m) = self.mixer.as_mut() {
             m.refresh();
         }
+        // The broadcast's equalizers of its outputs (the mixer's)
+        let out_eq_on = self.mixer.as_mut().is_some_and(crate::mix::Mixer::eq_active);
+        if out_eq_on != self.out_eq_was_on {
+            self.out_eq_was_on = out_eq_on;
+            tracing::debug!("LE encode thread: the outputs' EQ {}", if out_eq_on { "on" } else { "off" });
+        }
         if let Some(g) = self.gain.as_mut() {
             g.refresh();
         }
         let Self { mix, mixer, resampler, frame, eq, eq_buf, xf, gain, .. } = self;
         let lanes = mix.lanes();
-        if eq_on || xf_on {
+        if eq_on || xf_on || out_eq_on {
             // In blocks: mixed to the lanes, through the crossfeed and
-            // the EQ, then resampled
+            // the EQs, then resampled
             let mut f0 = 0;
             while f0 < frames {
                 let n = (frames - f0).min(EQ_BLOCK);
@@ -834,6 +845,9 @@ impl LeEncoder {
                 }
                 if let Some(eq) = eq.as_mut().filter(|_| eq_on) {
                     eq.process(&mut eq_buf[..lanes * n]);
+                }
+                if let Some(m) = mixer.as_mut().filter(|_| out_eq_on) {
+                    m.eq_block(&mut eq_buf[..lanes * n], lanes);
                 }
                 for s in eq_buf[..lanes * n].chunks_exact(lanes) {
                     let mut all = [0.0; LANES];

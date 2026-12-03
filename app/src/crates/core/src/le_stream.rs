@@ -244,7 +244,9 @@ impl LeAudioPath {
                 channel_mask,
                 buffer: BufferPreset::Standard,
                 media_eq: Some(crate::media_eq::handle()),
-                crossfeed: Some(crate::crossfeed::handle()),
+                // A stream to a device only: a broadcast (the one with a
+                // volume of its own) has none
+                crossfeed: gain.is_none().then(crate::crossfeed::handle),
                 mix,
                 gain,
                 channels,
