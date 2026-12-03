@@ -23,6 +23,11 @@ tray_click_opens_window: boolean,
  */
 flyout_with_quick_settings: boolean, 
 /**
+ * The order of the saved devices on Home, in the side list and in
+ * Audio Devices: "name" (by name) or "added" (as they were added)
+ */
+device_order: string, 
+/**
  * A notification when a device connects: its codec, what the codec
  * runs with, the battery (on by default)
  */

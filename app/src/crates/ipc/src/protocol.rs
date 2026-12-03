@@ -1369,6 +1369,10 @@ fn yes() -> bool {
     true
 }
 
+fn device_order_by_name() -> String {
+    "name".into()
+}
+
 fn headset_mic_off() -> String {
     "off".into()
 }
@@ -1533,6 +1537,10 @@ pub struct Settings {
     /// and a click on the tray icon opens the main window, not the flyout
     #[serde(default)]
     pub flyout_with_quick_settings: bool,
+    /// The order of the saved devices on Home, in the side list and in
+    /// Audio Devices: "name" (by name) or "added" (as they were added)
+    #[serde(default = "device_order_by_name")]
+    pub device_order: String,
     /// A notification when a device connects: its codec, what the codec
     /// runs with, the battery (on by default)
     #[serde(default = "yes")]
