@@ -978,6 +978,7 @@ impl HostApp {
         }
         self.a2dp_cid = 0;
         self.set_streaming(false);
+        self.send_link_reads(stack);
         self.can_send_requested = false;
     }
 
@@ -1100,6 +1101,7 @@ impl HostApp {
             }
         }
         self.set_streaming(false);
+        self.send_link_reads(stack);
     }
 
     /// Paging long after the page timeout: the controller lost the Create
@@ -1209,6 +1211,9 @@ impl HostApp {
                 self.esco.stream_started(Instant::now(), completed);
             } else {
                 self.esco.stream_stopped(Instant::now(), completed);
+                // Sniff allowed again; goes out with the next link command
+                // (send_link_reads)
+                self.link.stream_stopped(self.media_acl);
             }
         }
         if on && !self.streaming {
@@ -1854,6 +1859,7 @@ impl HostApp {
                 );
                 if lost {
                     self.set_streaming(false);
+                    self.send_link_reads(stack);
                     self.can_send_requested = false;
                     self.stats.queue_depth.store(0, Ordering::Relaxed);
                     self.stats.queue_wait_ms.store(0, Ordering::Relaxed);
@@ -2393,6 +2399,7 @@ impl HostApp {
             Some(A2DP_SUBEVENT_STREAM_SUSPENDED) => {
                 tracing::info!("stream suspended");
                 self.set_streaming(false);
+                self.send_link_reads(stack);
                 self.shared.update(|s| {
                     s.streaming = false;
                     s.profiles_closing &= !CLOSING_SUSPEND;
@@ -2401,6 +2408,7 @@ impl HostApp {
             Some(A2DP_SUBEVENT_STREAM_RELEASED) => {
                 tracing::info!("stream released");
                 self.set_streaming(false);
+                self.send_link_reads(stack);
                 self.shared.update(|s| {
                     s.streaming = false;
                     s.profiles_closing &= !CLOSING_SUSPEND;
@@ -2453,6 +2461,7 @@ impl HostApp {
                 self.a2dp_cid = 0;
                 self.stop_esco_watch(stack);
                 self.set_streaming(false);
+                self.send_link_reads(stack);
                 self.can_send_requested = false;
                 self.stats.queue_depth.store(0, Ordering::Relaxed);
                 self.stats.set_sink_delay(None);
