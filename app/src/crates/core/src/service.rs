@@ -758,6 +758,10 @@ pub(crate) struct Inner {
     turned_off: AtomicBool,
     /// The source the running A2DP session changes to at its next tick
     source_change: Mutex<Option<SourceRequest>>,
+    /// The keys a re-pair took out ([`Service::repair_pairing`]), in memory
+    /// only: put back when the next connection fails, dropped once one
+    /// streams
+    repair_backup: Mutex<Vec<bt_host::PairingBackup>>,
     /// The LE request (another quality or latency) the running broadcast
     /// changes to at its next tick ([`Service::change_broadcast`])
     broadcast_change: Mutex<Option<bt_host::LeRequest>>,
@@ -889,6 +893,7 @@ impl Inner {
 
     pub fn notify(&self, state: StreamState, msg: Msg) {
         tracing::info!("state {state:?}: {}", msg.english());
+        self.settle_repair(state);
         *self.state.lock().unwrap_or_else(|e| e.into_inner()) = state;
         // What went over the air before a failure or a lost connection; not
         // for a refusal by a setting, which sent nothing (a tester's clicks
@@ -900,6 +905,36 @@ impl Inner {
             self.opts.capture.save_recent(&dir, &crate::paths::local_stamp(), &what, false);
         }
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::State(state, msg));
+    }
+
+    /// A re-pair's keys after the connection that followed it: it streams,
+    /// the pairing anew worked (its keys stay); it failed, the old keys go
+    /// back where no new ones came. On a thread of its own: the stack's
+    /// thread may be the one telling the state.
+    fn settle_repair(&self, state: StreamState) {
+        if !matches!(state, StreamState::Streaming | StreamState::Error) {
+            return;
+        }
+        let backups = std::mem::take(&mut *self.repair_backup.lock().unwrap_or_else(|e| e.into_inner()));
+        if backups.is_empty() {
+            return;
+        }
+        if state == StreamState::Streaming {
+            tracing::info!("re-pair: the connection after it streams; the old keys are dropped");
+            return;
+        }
+        let Some(host) = self.host.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+            tracing::warn!("re-pair: the connection after it failed, but no stack runs to put the old keys back");
+            return;
+        };
+        std::thread::spawn(move || {
+            for b in backups {
+                let addr = bt_host::addr_str(&b.addr);
+                if host.restore_pairing(b).is_none() {
+                    tracing::warn!("re-pair: the old keys of {addr} could not be put back (no answer)");
+                }
+            }
+        });
     }
 
     /// The settings folder (devices, profiles, pairings)
@@ -1871,6 +1906,7 @@ impl Service {
             waiting: AtomicBool::new(false),
             turned_off: AtomicBool::new(false),
             source_change: Mutex::new(None),
+            repair_backup: Mutex::new(Vec::new()),
             broadcast_change: Mutex::new(None),
             source_kept: Mutex::new(None),
             bitpool_change: Mutex::new(None),
@@ -2342,11 +2378,28 @@ impl Service {
                 *last = None;
             }
         }
+        if !le_audio {
+            let mut known = self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner());
+            if known.remove(&address.to_uppercase()).is_some()
+                && let Err(e) = crate::devices::save_codecs(&self.inner.opts.config_dir, &known)
+            {
+                tracing::warn!("cannot save the devices' codecs: {e}");
+            }
+        }
+        self.forget_pairing(addr, le_audio);
+    }
+
+    /// Drops the pairing keys of `addr` (`le_audio`: its LE bond and SIRK,
+    /// and a link key from its LE pairing unless its classic entry is
+    /// saved; else its link key): its next connection pairs anew. What is
+    /// saved of it otherwise stays.
+    pub fn forget_pairing(&self, addr: [u8; 6], le_audio: bool) {
+        let address = bt_host::addr_str(&addr);
         if le_audio {
             // A link key from its LE pairing (issue #86) goes with it unless
             // its classic entry is still saved and connects with that key
             let dir = &self.inner.opts.config_dir;
-            if !crate::devices::load(dir).iter().any(|d| d.address.eq_ignore_ascii_case(address)) {
+            if !crate::devices::load(dir).iter().any(|d| d.address.eq_ignore_ascii_case(&address)) {
                 self.forget_link_key_only(addr);
             }
             // Its LE bond too: nothing reconnects it, and adding it again
@@ -2362,18 +2415,32 @@ impl Service {
             }
             return;
         }
-        {
-            let mut known = self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner());
-            if known.remove(&address.to_uppercase()).is_some()
-                && let Err(e) = crate::devices::save_codecs(&self.inner.opts.config_dir, &known)
-            {
-                tracing::warn!("cannot save the devices' codecs: {e}");
-            }
-        }
         // A running stack holds the keys in memory and writes them in full
         if !self.host().is_some_and(|h| h.forget_link_key(addr)) {
             bt_host::link_keys::forget(&crate::paths::link_keys_file(&self.inner.opts.config_dir), &addr);
         }
+    }
+
+    /// Takes the pairing keys of `members` out of the adapter in use (a
+    /// stack starts for it if none runs), to pair anew at the next
+    /// connection; the keys stay in memory and go back if that connection
+    /// fails ([`Inner::settle_repair`]). The other adapters' keys stay. How
+    /// many devices had keys.
+    pub fn repair_pairing(&self, members: &[[u8; 6]], le_audio: bool) -> Result<usize, Msg> {
+        let host = self.le_host()?;
+        let mut taken = Vec::new();
+        for m in members {
+            match host.take_pairing(*m, le_audio) {
+                Some(b) if !b.is_empty() => taken.push(b),
+                Some(_) => {}
+                None => return Err(Msg::new("error.btstack_no_answer")),
+            }
+        }
+        let n = taken.len();
+        let mut kept = self.inner.repair_backup.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|b| !members.contains(&b.addr));
+        kept.extend(taken);
+        Ok(n)
     }
 
     /// Drops `addr`'s link key alone (its LE keys stay with its LE Audio
@@ -2670,6 +2737,15 @@ impl Service {
             _ => self.inner.ensure_host()?,
         };
         host.le_survey(seconds).ok_or_else(|| Msg::new("error.shared_scan_busy"))
+    }
+
+    /// The stack for work beside whatever runs (a re-pair takes the keys
+    /// out of it): the running session's, else the stack it starts
+    pub fn le_host(&self) -> Result<Arc<BtHost>, Msg> {
+        match self.host() {
+            Some(h) if self.is_running() => Ok(h),
+            _ => self.inner.ensure_host(),
+        }
     }
 
     /// Inquiry for nearby (classic) devices

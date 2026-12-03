@@ -2161,7 +2161,14 @@ fn connect_devices(
                     if e == bt_host::LE_NO_LINK && seen && attempt < LINK_TRIES && !stopped() {
                         continue;
                     }
-                    return Err(Msg::with("error.le_audio_connect", &[&e]));
+                    // The device does not take the saved keys (paired with
+                    // another adapter, or reset): pairing again is the way
+                    let key = if e.starts_with("encryption failed") {
+                        "error.le_audio_pairing_lost"
+                    } else {
+                        "error.le_audio_connect"
+                    };
+                    return Err(Msg::with(key, &[&e]));
                 }
             }
         }
@@ -2286,6 +2293,7 @@ mod tests {
             "error.le_audio_developer",
             "error.le_audio_capture",
             "error.le_audio_unavailable",
+            "error.le_audio_pairing_lost",
         ] {
             assert_ne!(Msg::new(key).english(), key);
         }

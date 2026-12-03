@@ -84,6 +84,12 @@ const fn f(path: &'static str, place: Place, moved: Moved) -> DataFile {
 /// (bt_host::le_bond_file::adapter_file)
 pub const ADAPTER_LE_BONDS: &str = "pairing/le_audio_bonds_";
 
+/// The adapters' link key files: this, the adapter's address, `.txt`
+/// (bt_host::link_keys::adapter_file). Not moved: the shared file, which
+/// has the latest key of each device, is, and the service's stack makes
+/// each adapter's file from it.
+pub const ADAPTER_LINK_KEYS: &str = "pairing/link_keys_";
+
 /// Every file of crate::paths' layout, and where it lives in service mode
 pub const CLASSIFICATION: &[DataFile] = &[
     // Starts the stack and the keyboard and mouse feature; also holds the
@@ -103,6 +109,7 @@ pub const CLASSIFICATION: &[DataFile] = &[
     // le_audio_bonds.tlv is, which gets no new bonds once an adapter has
     // its own file (session_host::migration::AdapterLeBonds)
     f(ADAPTER_LE_BONDS, Place::Machine, Moved::Yes),
+    f(ADAPTER_LINK_KEYS, Place::Machine, Moved::No),
     f("pairing/le_audio_csip.txt", Place::Machine, Moved::Yes),
     f("pairing/windows_le_keys.txt", Place::Machine, Moved::Yes),
     // A cache, read again at the next connection
@@ -518,6 +525,7 @@ mod tests {
             paths::link_keys_file(r),
             paths::le_bonds_file(r),
             bt_host::le_bond_file::adapter_file(&paths::le_bonds_file(r), &[0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6]),
+            bt_host::link_keys::adapter_file(&paths::link_keys_file(r), &[0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6]),
             paths::pairing_dir(r).join("le_audio_csip.txt"),
             paths::pairing_dir(r).join(bt_host::le_gatt_cache::FILE_NAME),
             paths::windows_le_keys_file(r),

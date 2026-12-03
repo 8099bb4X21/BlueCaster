@@ -661,6 +661,64 @@ impl DevicePicker {
         );
     }
 
+    fn open_repair(&mut self, d: &Device, window: &mut Window, cx: &mut Context<Self>) {
+        let (weak, weak_confirm) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let device = d.clone();
+        let label = device_label(d);
+        ask_busy(
+            Question::new(t("ui.device.repair")).confirm(t("ui.device.repair")),
+            move |cx| weak.upgrade().is_some_and(|e| e.read(cx).busy),
+            move |_, _| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .child(div().font_weight(FontWeight::BOLD).child(label.clone()))
+                    .child(div().child(t("ui.device.repair_confirm")))
+                    .into_any_element()
+            },
+            move |window, cx| {
+                let device = device.clone();
+                let _ = weak_confirm.update(cx, |this, cx| this.repair(device, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Its pairing keys go (its name and settings stay): the next connection
+    /// pairs anew
+    fn repair(&mut self, d: Device, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        cx.notify();
+        let task = app::run(
+            app::request::<serde_json::Value>(
+                Method::DeviceRepair { address: d.address.clone(), le_audio: d.le_audio.then_some(true) },
+                cx,
+            ),
+            cx,
+        );
+        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+            let done = task.await.is_some();
+            let _ = cx.update(|window, cx| {
+                window.close_dialog(cx);
+                // The keys are gone: what is left to do (the pairing itself
+                // shows on the next connection)
+                if done {
+                    app::notify(t("ui.device.repair_done"), app::NoticeKind::Info, cx);
+                }
+                let _ = this.update(cx, |this, cx| {
+                    this.busy = false;
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
     fn forget(&mut self, d: Device, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -792,10 +850,14 @@ impl DevicePicker {
                 )
             })
             .when(d.saved && !self.props.saved_only, |x| {
-                let (edit, forget) = (d.clone(), d.clone());
+                let (edit, repair, forget) = (d.clone(), d.clone(), d.clone());
                 x.child(
                     icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
                         .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
+                )
+                .child(
+                    icon_button("repair", IconName::ArrowSync, format!("{}: {label}", t("ui.device.repair")))
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_repair(&repair, window, cx))),
                 )
                 .child(
                     icon_button("forget", IconName::Delete, format!("{}: {label}", t("ui.device.forget")))

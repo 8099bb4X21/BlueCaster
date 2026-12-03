@@ -957,7 +957,7 @@ pub fn fix_icon(fix: &FixAction) -> IconName {
         FixAction::Adapter | FixAction::AdapterFirmware => IconName::UsbStick,
         FixAction::FirmwarePage(_) => IconName::Open,
         FixAction::RestartAdapter => IconName::ArrowReset,
-        FixAction::Retry(_) => IconName::ArrowSync,
+        FixAction::Retry(_) | FixAction::Repair { .. } => IconName::ArrowSync,
         FixAction::Codecs => IconName::Headphones,
         FixAction::Devices => IconName::Bluetooth,
         FixAction::Diagnostics => IconName::Pulse,
@@ -1011,6 +1011,24 @@ pub fn run_fix(fix: &FixAction, window: &mut Window, cx: &mut App) -> Task<()> {
         FixAction::Diagnostics => {
             app::navigate(RouteName::Diagnostics, cx);
             Task::ready(())
+        }
+        FixAction::Repair { address, le_audio, profile } => {
+            // The keys go, then the connection pairs anew: the device in
+            // pairing mode is what the notice asks for
+            let forget = app::request::<serde_json::Value>(
+                Method::DeviceRepair { address: address.clone(), le_audio: le_audio.then_some(true) },
+                cx,
+            );
+            let start = app::request::<serde_json::Value>(Method::StreamStart { profile: profile.clone() }, cx);
+            app::notify(t("ui.device.repair_connecting"), NoticeKind::Info, cx);
+            let both = cx.spawn(async move |_: &mut AsyncApp| {
+                forget.await?;
+                start.await
+            });
+            let task = app::run(both, cx);
+            cx.spawn(async move |_: &mut AsyncApp| {
+                task.await;
+            })
         }
     }
 }
