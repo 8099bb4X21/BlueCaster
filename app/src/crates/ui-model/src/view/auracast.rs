@@ -970,6 +970,35 @@ pub fn crossover_choice(hz: f32) -> u32 {
         .min_by(|a, b| (*a as f32 - hz).abs().total_cmp(&(*b as f32 - hz).abs()))
         .unwrap_or(CROSSOVER_DEFAULT)
 }
+/// The mixer's stereo width (%): 100 as it is, 0 mono
+pub const WIDTH_CHOICES: [u32; 14] = [0, 25, 50, 60, 70, 80, 90, 100, 110, 120, 130, 150, 175, 200];
+/// Where the low width gives way to the high one (Hz)
+pub const WIDTH_SPLIT_CHOICES: [u32; 10] = [100, 150, 200, 300, 400, 500, 700, 1000, 1500, 2000];
+pub const WIDTH_SPLIT_DEFAULT: u32 = 300;
+
+fn nearest(choices: &[u32], x: f32, default: u32) -> u32 {
+    choices.iter().copied().min_by(|a, b| (*a as f32 - x).abs().total_cmp(&(*b as f32 - x).abs())).unwrap_or(default)
+}
+
+/// A mixer's stereo width below (0) and above (1) the split, as ratios
+/// (missing: 1)
+pub fn width_pair(width: &[f32]) -> [f32; 2] {
+    std::array::from_fn(|i| width.get(i).copied().filter(|w| w.is_finite()).unwrap_or(1.0))
+}
+
+/// One of the widths as one of [`WIDTH_CHOICES`] (the nearest)
+pub fn width_choice(width: &[f32], i: usize) -> u32 {
+    nearest(&WIDTH_CHOICES, width_pair(width)[i] * 100.0, 100)
+}
+
+/// The split as one of [`WIDTH_SPLIT_CHOICES`] (0 or missing: the default)
+pub fn width_split_choice(hz: f32) -> u32 {
+    if hz.is_nan() || hz <= 0.0 {
+        return WIDTH_SPLIT_DEFAULT;
+    }
+    nearest(&WIDTH_SPLIT_CHOICES, hz, WIDTH_SPLIT_DEFAULT)
+}
+
 /// Sound in air at about 20 °C: metres per millisecond
 pub const M_PER_MS: f64 = 0.343;
 pub const MAX_DELAY_MS: f64 = 500.;

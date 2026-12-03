@@ -12,8 +12,8 @@ use std::sync::{LazyLock, Mutex};
 
 use ipc::{AuracastMix, AuracastMixPreset, AuracastMixState, AuracastSub};
 use pipeline::mix::{
-    CROSSOVER_DEFAULT_HZ, FULL_RANGE_DEFAULT, INPUTS, MixHandle, MixSettings, Outputs, auto_matrix, effective_matrix,
-    present_columns,
+    CROSSOVER_DEFAULT_HZ, FULL_RANGE_DEFAULT, INPUTS, MixHandle, MixSettings, Outputs, WIDTH_SPLIT_DEFAULT_HZ,
+    auto_matrix, effective_matrix, present_columns,
 };
 use serde::{Deserialize, Serialize};
 
@@ -194,6 +194,8 @@ pub fn settings(m: &AuracastMix) -> MixSettings {
         crossover_hz: if m.crossover_hz > 0.0 { m.crossover_hz } else { CROSSOVER_DEFAULT_HZ },
         mains_full_range: m.mains_full_range,
         full_range: if m.full_range.is_empty() { FULL_RANGE_DEFAULT } else { flags(&m.full_range) },
+        width: std::array::from_fn(|i| m.width.get(i).copied().unwrap_or(1.0)),
+        width_split_hz: if m.width_split_hz > 0.0 { m.width_split_hz } else { WIDTH_SPLIT_DEFAULT_HZ },
         solo_in: inputs(&m.solo_in),
         mute_in: inputs(&m.mute_in),
         solo_out: flags(&m.solo_out),
@@ -216,6 +218,8 @@ pub fn to_ipc(s: &MixSettings) -> AuracastMix {
         crossover_hz: s.crossover_hz,
         mains_full_range: s.mains_full_range,
         full_range: s.full_range.to_vec(),
+        width: s.width.to_vec(),
+        width_split_hz: s.width_split_hz,
         solo_in: s.solo_in.to_vec(),
         mute_in: s.mute_in.to_vec(),
         solo_out: s.solo_out.to_vec(),
@@ -354,6 +358,8 @@ mod tests {
         let s = MixSettings {
             delay_ms: [1.25, 0.0, 600.0, 0.0],
             invert: [false, true, false, false],
+            width: [0.5, 1.5],
+            width_split_hz: 500.0,
             ..Default::default()
         };
         let m = to_ipc(&s);
@@ -362,6 +368,10 @@ mod tests {
         let back = settings(&m);
         assert_eq!(back.delay_ms, [1.25, 0.0, 500.0, 0.0]);
         assert_eq!(back.invert, s.invert);
+        assert_eq!((back.width, back.width_split_hz), ([0.5, 1.5], 500.0));
+        // An older file without the width: as it is
+        let old = AuracastMix::default();
+        assert_eq!((settings(&old).width, settings(&old).width_split_hz), ([1.0, 1.0], 300.0));
         // Short rows: the rest at 0
         let short = AuracastMix { matrix: vec![vec![1.0]], ..Default::default() };
         assert_eq!(settings(&short).matrix[0][..2], [1.0, 0.0]);

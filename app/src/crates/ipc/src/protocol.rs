@@ -970,6 +970,13 @@ pub struct AuracastMix {
     /// Auto without a subwoofer: per output, the LFE goes to it (missing:
     /// the fronts)
     pub full_range: Vec<bool>,
+    /// Stereo width of each pair of outputs after the matrix, below and
+    /// above `width_split_hz`: 1 as it is, 0 mono, 2 the difference between
+    /// the sides doubled (missing: 1)
+    pub width: Vec<f32>,
+    /// Where the low width gives way to the high one (Hz, 100 to 2000; 0
+    /// or missing: 300)
+    pub width_split_hz: f32,
     /// Listening tests, per input (8) and per output (4): only the soloed
     /// ones are heard when any is, the muted ones never. Not saved.
     pub solo_in: Vec<bool>,

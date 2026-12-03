@@ -36,6 +36,17 @@ mains_full_range: boolean,
  */
 full_range: Array<boolean>, 
 /**
+ * Stereo width of each pair of outputs after the matrix, below and
+ * above `width_split_hz`: 1 as it is, 0 mono, 2 the difference between
+ * the sides doubled (missing: 1)
+ */
+width: Array<number>, 
+/**
+ * Where the low width gives way to the high one (Hz, 100 to 2000; 0
+ * or missing: 300)
+ */
+width_split_hz: number, 
+/**
  * Listening tests, per input (8) and per output (4): only the soloed
  * ones are heard when any is, the muted ones never. Not saved.
  */

@@ -24,8 +24,9 @@ use gpui_kit::{
 use ipc::{AuracastMix, AuracastMixState, AuracastSub, Method};
 use ui_model::i18n::t;
 use ui_model::view::auracast::{
-    CROSSOVER_CHOICES, FULL_RANGE_DEFAULT, INPUT_NAMES, MAX_GAIN, MIX_SEND_MS, Unit, can_save_preset, crossover_choice,
-    delay_from, delay_in, flag, full_range, gain_text, heard, num, output_names, preset_label, set_flag,
+    CROSSOVER_CHOICES, FULL_RANGE_DEFAULT, INPUT_NAMES, MAX_GAIN, MIX_SEND_MS, Unit, WIDTH_CHOICES,
+    WIDTH_SPLIT_CHOICES, can_save_preset, crossover_choice, delay_from, delay_in, flag, full_range, gain_text, heard,
+    num, output_names, preset_label, set_flag, width_choice, width_pair, width_split_choice,
 };
 
 use crate::app;
@@ -506,6 +507,65 @@ impl AuracastMixer {
             .child(full_range)
     }
 
+    /// The stereo width after the matrix: below and above the split, and
+    /// the split
+    fn width_rows(&self, mix: &AuracastMix, cx: &mut Context<Self>) -> Div {
+        // The selects borrow their values: kept here while the rows are made
+        let (low_pct, high_pct) = (width_choice(&mix.width, 0), width_choice(&mix.width, 1));
+        let split_hz = width_split_choice(mix.width_split_hz);
+        let on_width = |i: usize| {
+            let this = cx.entity().downgrade();
+            move |p: &u32, window: &mut Window, cx: &mut gpui_kit::App| {
+                let p = *p;
+                let _ = this.update(cx, |m, cx| {
+                    if let Some(mix) = m.mix().cloned() {
+                        let mut w = width_pair(&mix.width);
+                        w[i] = p as f32 / 100.0;
+                        m.change(AuracastMix { width: w.to_vec(), ..mix }, window, cx);
+                    }
+                });
+            }
+        };
+        let percents = || WIDTH_CHOICES.iter().map(|p| Choice::new(*p, format!("{p} %"))).collect();
+        let low =
+            ui::select_labelled("mix-width-low", t("ui.dev.mix_width_low"), &low_pct, percents(), false, on_width(0));
+        let high = ui::select_labelled(
+            "mix-width-high",
+            t("ui.dev.mix_width_high"),
+            &high_pct,
+            percents(),
+            false,
+            on_width(1),
+        );
+        let this = cx.entity().downgrade();
+        let split = ui::select_labelled(
+            "mix-width-split",
+            t("ui.dev.mix_width_split"),
+            &split_hz,
+            WIDTH_SPLIT_CHOICES.iter().map(|hz| Choice::new(*hz, format!("{hz} Hz"))).collect(),
+            false,
+            move |hz: &u32, window, cx| {
+                let hz = *hz as f32;
+                let _ = this.update(cx, |m, cx| {
+                    if let Some(mix) = m.mix().cloned() {
+                        m.change(AuracastMix { width_split_hz: hz, ..mix }, window, cx);
+                    }
+                });
+            },
+        );
+        fn row(label: SharedString, control: impl gpui_kit::IntoElement) -> Div {
+            ui::row().child(div().flex_1().min_w_0().child(label)).child(control)
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S2)
+            .child(row(t("ui.dev.mix_width_low").into(), low))
+            .child(row(t("ui.dev.mix_width_high").into(), high))
+            .child(row(t("ui.dev.mix_width_split").into(), split))
+            .child(ui::hint(t("ui.dev.mix_width_hint"), cx))
+    }
+
     fn input(&self, kind: MixField) -> Entity<InputState> {
         self.fields.iter().find(|(k, _)| *k == kind).map(|(_, i)| i.clone()).expect("every field has an input")
     }
@@ -830,6 +890,7 @@ impl AuracastMixer {
             .child(div().id("mix-scroll").py(theme::S2).child(grid).overflow_x_scrollbar())
             .child(ui::hint(t("ui.dev.auracast_mix_solo_hint"), cx))
             .when(show_full, |d| d.child(ui::hint(t("ui.dev.auracast_mix_full_range_hint"), cx)))
+            .child(self.width_rows(mix, cx))
             .when(st.sub != AuracastSub::None, |d| d.child(self.crossover_rows(mix, cx)))
             .when(!st.rear && !tws, |d| d.child(ui::hint(t("ui.dev.auracast_mix_no_rear"), cx)))
             .child(

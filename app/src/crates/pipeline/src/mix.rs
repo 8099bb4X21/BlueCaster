@@ -57,6 +57,12 @@ pub const CENTER_DEFAULT_DB: f32 = -3.0;
 pub const LFE_DEFAULT_DB: f32 = -6.0;
 /// The outputs auto sends the LFE to unless set: the fronts
 pub const FULL_RANGE_DEFAULT: [bool; LANES] = [true, true, false, false];
+/// Stereo width: at most twice the difference between the sides
+pub const WIDTH_MAX: f32 = 2.0;
+/// Stereo width: where the low width gives way to the high one (Hz)
+pub const WIDTH_SPLIT_MIN_HZ: f32 = 100.0;
+pub const WIDTH_SPLIT_MAX_HZ: f32 = 2000.0;
+pub const WIDTH_SPLIT_DEFAULT_HZ: f32 = 300.0;
 
 /// What the four outputs (lanes) of a broadcast feed
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +162,11 @@ pub struct MixSettings {
     /// Auto without a subwoofer: per output, the LFE goes to it (at
     /// `lfe_db`)
     pub full_range: [bool; LANES],
+    /// Stereo width of each pair of outputs (FL FR, and RL RR when they are
+    /// the rear speakers) after the matrix, below and above
+    /// `width_split_hz`: 1 as it is, 0 mono, up to [`WIDTH_MAX`] wider
+    pub width: [f32; 2],
+    pub width_split_hz: f32,
     /// Listening tests: only the soloed inputs (columns) and outputs (rows)
     /// are heard when any is, the muted ones never
     pub solo_in: [bool; INPUTS],
@@ -178,6 +189,8 @@ impl Default for MixSettings {
             crossover_hz: CROSSOVER_DEFAULT_HZ,
             mains_full_range: false,
             full_range: FULL_RANGE_DEFAULT,
+            width: [1.0; 2],
+            width_split_hz: WIDTH_SPLIT_DEFAULT_HZ,
             solo_in: [false; INPUTS],
             mute_in: [false; INPUTS],
             solo_out: [false; LANES],
@@ -205,7 +218,16 @@ impl MixSettings {
             *d = fin(*d, 0.0, MAX_DELAY_MS, 0.0);
         }
         self.crossover_hz = fin(self.crossover_hz, CROSSOVER_MIN_HZ, CROSSOVER_MAX_HZ, CROSSOVER_DEFAULT_HZ);
+        for w in &mut self.width {
+            *w = fin(*w, 0.0, WIDTH_MAX, 1.0);
+        }
+        self.width_split_hz = fin(self.width_split_hz, WIDTH_SPLIT_MIN_HZ, WIDTH_SPLIT_MAX_HZ, WIDTH_SPLIT_DEFAULT_HZ);
         self
+    }
+
+    /// The stereo width is other than "as it is"
+    pub fn width_set(&self) -> bool {
+        self.width != [1.0; 2]
     }
 
     /// Any input or output soloed or muted
@@ -518,6 +540,57 @@ pub struct Mixer {
     cap: usize,
     /// 2.1: per lane, the crossover's two sections (none: the lane as it is)
     crossover: [Option<[Biquad; 2]>; LANES],
+    /// Stereo width (see [`Width`])
+    width: Width,
+}
+
+/// The stereo width of the pairs of lanes, after the matrix and before the
+/// delays: the difference between the sides (S of M/S) is split by a
+/// first-order low pass, each part scaled by its width, and the pair made
+/// again. Mono content (S = 0) passes as it is; a pair wider than it was is
+/// turned down by `gain` so that a side alone cannot go over full scale.
+#[derive(Clone, Copy)]
+struct Width {
+    /// Below and above the split (1: as it is; both 1: not applied)
+    w: [f32; 2],
+    gain: f32,
+    /// The low pass's coefficient
+    a: f32,
+    /// Per pair: the low pass's state
+    low: [f32; 2],
+    /// The pairs it applies to: FL FR, and RL RR when they are speakers
+    pairs: usize,
+}
+
+impl Width {
+    fn set(&mut self, s: &MixSettings, rate: f32, outputs: Outputs) {
+        if !s.width_set() {
+            // Off: as it is, bit for bit
+            *self = Width { w: [1.0; 2], gain: 1.0, a: self.a, low: [0.0; 2], pairs: self.pairs };
+            return;
+        }
+        let widest = s.width[0].max(s.width[1]);
+        self.w = s.width;
+        self.gain = if widest > 1.0 { 2.0 / (1.0 + widest) } else { 1.0 };
+        self.a = 1.0 - (-2.0 * std::f32::consts::PI * s.width_split_hz / rate).exp();
+        self.pairs = if outputs == Outputs::Rear { 2 } else { 1 };
+    }
+
+    #[inline]
+    fn apply(&mut self, s: &mut [f32; LANES]) {
+        if self.w == [1.0; 2] {
+            return;
+        }
+        for p in 0..self.pairs {
+            let (l, r) = (s[2 * p], s[2 * p + 1]);
+            let (mid, side) = (0.5 * (l + r), 0.5 * (l - r));
+            let low = &mut self.low[p];
+            *low += self.a * (side - *low);
+            let side = self.w[0] * *low + self.w[1] * (side - *low);
+            s[2 * p] = (mid + side) * self.gain;
+            s[2 * p + 1] = (mid - side) * self.gain;
+        }
+    }
 }
 
 impl Mixer {
@@ -545,6 +618,7 @@ impl Mixer {
             pos: 0,
             cap,
             crossover: [None; LANES],
+            width: Width { w: [1.0; 2], gain: 1.0, a: 0.0, low: [0.0; 2], pairs: 1 },
         };
         m.refresh();
         m
@@ -569,8 +643,9 @@ impl Mixer {
             self.sign[l] = if s.invert[l] { -1.0 } else { 1.0 };
         }
         self.set_crossover(&s);
+        self.width.set(&s, self.rate, self.outputs);
         tracing::debug!(
-            "{}: {} matrix {:?}{}, delays {:?} ms, inverted {:?}{}",
+            "{}: {} matrix {:?}{}, delays {:?} ms, inverted {:?}{}{}",
             self.handle.name(),
             if s.auto { "auto" } else { "manual" },
             m,
@@ -587,6 +662,16 @@ impl Mixer {
                 format!(", crossover {} Hz (the subwoofer only, the fronts full range)", s.crossover_hz)
             } else {
                 format!(", crossover {} Hz", s.crossover_hz)
+            },
+            if s.width_set() {
+                format!(
+                    ", stereo width {:.0} % below {} Hz, {:.0} % above",
+                    s.width[0] * 100.0,
+                    s.width_split_hz,
+                    s.width[1] * 100.0
+                )
+            } else {
+                String::new()
             }
         );
     }
@@ -625,9 +710,10 @@ impl Mixer {
         std::array::from_fn(|lane| ch.iter().zip(&self.gains[lane]).map(|(x, g)| x * g).sum())
     }
 
-    /// Delay and polarity of one frame of lanes, in place
+    /// Stereo width, delay and polarity of one frame of lanes, in place
     #[inline]
     pub fn post(&mut self, s: &mut [f32; LANES]) {
+        self.width.apply(s);
         let (pos, cap) = (self.pos, self.cap);
         for (l, x) in s.iter_mut().enumerate() {
             let line = &mut self.lines[l];
@@ -660,6 +746,7 @@ impl Mixer {
         for b in self.crossover.iter_mut().flatten().flatten() {
             b.reset();
         }
+        self.width.low = [0.0; 2];
     }
 }
 
@@ -669,6 +756,50 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 2e-3
+    }
+
+    /// A stereo source through a stereo mixer with `width`: the lanes of
+    /// `frames` (L, R) after `post`
+    fn widened(width: [f32; 2], frames: &[(f32, f32)]) -> Vec<[f32; LANES]> {
+        let h = MixHandle::named("test");
+        h.set(MixSettings { width, ..MixSettings::default() });
+        let mut m = Mixer::new(h, 2, 0x3, Outputs::Front, 48000);
+        frames
+            .iter()
+            .map(|&(l, r)| {
+                let mut s = m.apply(&[l, r]);
+                m.post(&mut s);
+                s
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stereo_width_narrows_widens_and_leaves_mono_alone() {
+        let frames: Vec<(f32, f32)> = (0..48000).map(|i| ((i as f32 * 0.37).sin() * 0.5, 0.1)).collect();
+        // As it is: bit for bit
+        let same = widened([1.0, 1.0], &frames);
+        assert!(same.iter().zip(&frames).all(|(s, &(l, r))| s[0] == l && s[1] == r));
+        // 0: mono
+        let mono = widened([0.0, 0.0], &frames);
+        assert!(mono.iter().zip(&frames).all(|(s, &(l, r))| close(s[0], (l + r) / 2.0) && close(s[1], s[0])));
+        // Mono content passes as it is when narrowed
+        let centre: Vec<(f32, f32)> =
+            (0..4800).map(|i| ((i as f32 * 0.1).sin() * 0.5, (i as f32 * 0.1).sin() * 0.5)).collect();
+        let out = widened([0.5, 0.0], &centre);
+        assert!(out.iter().zip(&centre).all(|(s, &(l, _))| close(s[0], l) && close(s[1], l)));
+        // A steady difference (DC) is all below the split: the low width
+        // takes it, the high one not
+        let dc = vec![(0.3, -0.3); 48000];
+        let low_only = widened([0.0, 2.0], &dc);
+        let last = low_only.last().unwrap();
+        assert!(close(last[0], 0.0) && close(last[1], 0.0), "{last:?}");
+        // Wider: the difference grows, the level comes down so one side
+        // alone stays within full scale
+        let left = vec![(1.0, 0.0); 48000];
+        let wide = widened([2.0, 2.0], &left);
+        let last = wide.last().unwrap();
+        assert!(close(last[0], 1.0) && close(last[1], -1.0 / 3.0), "{last:?}");
     }
 
     #[test]
