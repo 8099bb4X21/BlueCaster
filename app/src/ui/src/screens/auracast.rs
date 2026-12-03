@@ -103,6 +103,9 @@ pub struct Auracast {
 }
 
 /// How often the receivers are read again
+/// The broadcast's level the core starts at (0..127)
+const FULL_VOLUME: u8 = 127;
+
 const RECEIVERS_POLL: Duration = Duration::from_secs(1);
 
 impl Auracast {
@@ -115,7 +118,8 @@ impl Auracast {
             InputState::new(window, cx).default_value(c.code.clone()).placeholder(t("ui.dev.auracast_code_none"))
         });
         let mixer = cx.new(|cx| AuracastMixer::new(window, cx));
-        let volume = cx.new(|cx| VolumeControl::new(true, window, cx));
+        // Set before the broadcast too: the core starts at full volume
+        let volume = cx.new(|cx| VolumeControl::new(true, window, cx).with_preset(FULL_VOLUME));
         let audio_key = ui::audio_devices_key(core.read(cx).snap());
         let subs = vec![
             cx.observe(&core, |this: &mut Self, core, cx| {
@@ -327,6 +331,11 @@ impl Auracast {
             cx.notify();
             s.choices.start_request(sent)
         });
+        // At the level set on the slider
+        let mut request = request;
+        if let Method::StreamStartBroadcast { volume, .. } = &mut request {
+            *volume = self.volume.read(cx).preset();
+        }
         let task = app::run(app::request::<serde_json::Value>(request, cx), cx);
         let core = self.core.clone();
         cx.spawn(async move |_, cx: &mut AsyncApp| {

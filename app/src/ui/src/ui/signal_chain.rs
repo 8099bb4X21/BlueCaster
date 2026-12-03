@@ -33,6 +33,9 @@ use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, dialog, media_eq};
 
+/// The arrows' width between the blocks (so the columns line up)
+const ARROW_PX: f32 = 16.0;
+
 /// The drawing's size (its units)
 const W: f64 = 100.0;
 const H: f64 = 50.0;
@@ -389,7 +392,15 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, p
     }
     let names = output_names(st.sub);
     let used: Vec<&str> = groups.iter().flat_map(|g| g.lanes.iter().map(|l| l.1)).collect();
-    let arrow = || div().self_center().text_color(p.text_2).child("→").into_any_element();
+    let arrow = || {
+        div().flex_none().w(px(ARROW_PX)).self_center().text_center().text_color(p.text_2).child("→").into_any_element()
+    };
+    // The rows' blocks stand in columns: EQ, the crossover (2.1, 3.1), the
+    // width (a pass-through where a group has none) and the outputs. The
+    // matrix takes the first column, the result the others with the arrows
+    // between them.
+    let columns = if st.sub == AuracastSub::None { 3 } else { 4 };
+    let between = (px(ARROW_PX) + theme::S2 * 2.) * (columns - 2) as f32;
     // Without a matrix: one row (EQ, width, result), no matrix or outputs
     let top = plain.is_none().then(|| {
         div()
@@ -403,22 +414,10 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, p
                 opens(&mixer, MixPart::Matrix),
             ))
             .child(arrow())
-            .child(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)))
+            .child(result_block(&groups, &p).flex_grow((columns - 1) as f32).flex_basis(between))
     });
     let rows = groups.iter().map(|gr| {
         let mut blocks: Vec<AnyElement> = Vec::new();
-        if plain.is_none() {
-            blocks.push(
-                div()
-                    .w(px(80.))
-                    .self_center()
-                    .text_size(theme::FS_SMALL)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(gr.color)
-                    .child(t(gr.g.key()))
-                    .into_any_element(),
-            );
-        }
         let g = gr.g;
         let id = g as usize;
         let m = mixer.clone();
@@ -443,6 +442,10 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, p
                 &p,
                 opens(&mixer, MixPart::Width { rear }),
             ));
+        } else if plain.is_none() {
+            // The width's column: the audio goes through as it is
+            blocks.push(arrow());
+            blocks.push(passthrough(&p).into_any_element());
         }
         if plain.is_some() {
             blocks.push(arrow());
@@ -494,7 +497,12 @@ fn group_eq_block(gr: &Group, st: &AuracastMixState, p: &Palette) -> Div {
             None => t("ui.dev.crossfeed_off"),
         }
     };
-    block(t("ui.dev.chain_eq"), marks, caption, on, p)
+    block(format!("{} · {}", t(gr.g.key()), t("ui.dev.chain_eq")), marks, caption, on, p)
+}
+
+/// A column a group has no block for: a line, the audio going through
+fn passthrough(p: &Palette) -> Div {
+    div().flex_1().min_w(px(160.)).self_center().h(px(1.)).bg(p.border_strong)
 }
 
 /// A group's crossover: its high or low pass (dB)

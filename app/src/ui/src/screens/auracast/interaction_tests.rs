@@ -58,6 +58,8 @@ fn starts_a_device_broadcast_with_its_id_name_and_follow(cx: &mut TestAppContext
     let start = h.calls("stream.start_broadcast");
     assert_eq!(start.len(), 1);
     assert_eq!(start[0]["source"], "output");
+    // At the level on the slider, set before the broadcast (full at first)
+    assert_eq!(start[0]["volume"], 127);
     assert_eq!(start[0]["source_id"], SPEAKERS);
     assert_eq!(start[0]["source_name"], "Speakers (Realtek(R) Audio)");
     assert_eq!(start[0]["follow_volume"], true);
