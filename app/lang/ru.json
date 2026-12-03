@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "Полный диапазон",
   "ui.dev.chain_result": "Итог",
   "ui.dev.chain_sum": "Сумма",
+  "ui.dev.auracast_plain": "Звук трансляции",
+  "ui.dev.auracast_plain_hint": "После обычного сведения: эквалайзер и (кроме моно) ширина стерео. Те же настройки, что у фронтов матрицы. Слышно сразу.",
   "ui.dev.auracast_mix_output": "Выход",
   "ui.dev.auracast_mix_delay": "Задержка",
   "ui.dev.auracast_mix_invert": "Инверсия",

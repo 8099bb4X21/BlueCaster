@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "Rango completo",
   "ui.dev.chain_result": "Resultado",
   "ui.dev.chain_sum": "Suma",
+  "ui.dev.auracast_plain": "Sonido de la transmisión",
+  "ui.dev.auracast_plain_hint": "Tras la mezcla habitual: el ecualizador y (salvo en mono) la amplitud estéreo. Los mismos ajustes que los altavoces frontales de la matriz. Se oyen al momento.",
   "ui.dev.auracast_mix_output": "Salida",
   "ui.dev.auracast_mix_delay": "Retardo",
   "ui.dev.auracast_mix_invert": "Invertir",

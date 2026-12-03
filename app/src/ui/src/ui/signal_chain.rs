@@ -375,10 +375,18 @@ impl Group {
 }
 
 /// The broadcast's chain: the matrix and the result, then a row per group
-/// of outputs. `mixer`: its EQs open from here.
-pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, cx: &App) -> Div {
+/// of outputs. `mixer`: its settings open from here. `plain`: a broadcast
+/// without a matrix (Some(true): mono): the usual downmix, then the fronts'
+/// EQ and (but for mono) width.
+pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, plain: Option<bool>, cx: &App) -> Div {
     let p = *cx.palette();
-    let groups: Vec<Group> = MixEq::of_layout(st.rear, st.sub).into_iter().map(|g| Group::of(g, st, &p)).collect();
+    let mut groups: Vec<Group> = match plain {
+        Some(_) => vec![Group::of(MixEq::Front, st, &p)],
+        None => MixEq::of_layout(st.rear, st.sub).into_iter().map(|g| Group::of(g, st, &p)).collect(),
+    };
+    if plain == Some(true) {
+        groups[0].width = None;
+    }
     let names = output_names(st.sub);
     let used: Vec<&str> = groups.iter().flat_map(|g| g.lanes.iter().map(|l| l.1)).collect();
     let arrow = || div().self_center().text_color(p.text_2).child("→").into_any_element();
@@ -386,12 +394,15 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, c
         .flex()
         .flex_wrap()
         .gap(theme::S2)
-        .child(clickable(
-            "chain-mix-matrix",
-            matrix_block(Some(st), true, names.len(), &used.join(" "), &p),
-            &p,
-            opens(&mixer, MixPart::Matrix),
-        ))
+        .child(match plain {
+            Some(_) => matrix_block(None, true, 2, "", &p).into_any_element(),
+            None => clickable(
+                "chain-mix-matrix",
+                matrix_block(Some(st), true, names.len(), &used.join(" "), &p),
+                &p,
+                opens(&mixer, MixPart::Matrix),
+            ),
+        })
         .child(arrow())
         .child(result_block(&groups, &p).flex_grow(2.).min_w(px(320.)));
     let rows = groups.iter().map(|gr| {
@@ -429,6 +440,9 @@ pub fn auracast_chain(st: &AuracastMixState, mixer: WeakEntity<AuracastMixer>, c
                 &p,
                 opens(&mixer, MixPart::Width { rear }),
             ));
+        }
+        if plain.is_some() {
+            return div().flex().flex_wrap().gap(theme::S2).children(blocks);
         }
         blocks.push(arrow());
         blocks.push(clickable(

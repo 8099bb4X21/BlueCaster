@@ -1204,6 +1204,21 @@ impl AuracastMixer {
             ))
     }
 
+    /// A broadcast without a matrix (stereo, mono, split): the fronts' EQ
+    /// and, but for mono, their stereo width after the usual downmix; None
+    /// until the state is read
+    pub fn plain_section(&mut self, mono: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let st = self.state.clone()?;
+        Some(
+            ui::section(t("ui.dev.auracast_plain"), None, cx)
+                .child(ui::hint(t("ui.dev.auracast_plain_hint"), cx))
+                .child(self.eq_rows(&st, cx))
+                .when(!mono, |d| {
+                    d.child(self.width_front_rows(&st.mix, cx)).child(ui::hint(t("ui.dev.mix_width_hint"), cx))
+                }),
+        )
+    }
+
     /// The mixer's section with `children` (the broadcast's own settings) at
     /// the top of the frame; None until its state is read
     pub fn section(&mut self, children: Vec<AnyElement>, cx: &mut Context<Self>) -> Option<Div> {

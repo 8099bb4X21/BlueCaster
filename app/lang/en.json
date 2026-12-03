@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "Full range",
   "ui.dev.chain_result": "Result",
   "ui.dev.chain_sum": "Sum",
+  "ui.dev.auracast_plain": "Broadcast sound",
+  "ui.dev.auracast_plain_hint": "After the usual downmix: the EQ and (but for mono) the stereo width. The same settings as the matrix's front speakers. Heard at once.",
   "ui.dev.auracast_mix_output": "Output",
   "ui.dev.auracast_mix_delay": "Delay",
   "ui.dev.auracast_mix_invert": "Invert",

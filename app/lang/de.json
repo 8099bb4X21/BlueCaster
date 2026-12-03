@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "Voller Bereich",
   "ui.dev.chain_result": "Ergebnis",
   "ui.dev.chain_sum": "Summe",
+  "ui.dev.auracast_plain": "Klang der Übertragung",
+  "ui.dev.auracast_plain_hint": "Nach dem üblichen Downmix: der EQ und (außer bei Mono) die Stereobreite. Dieselben Einstellungen wie für die Frontlautsprecher der Matrix. Sofort hörbar.",
   "ui.dev.auracast_mix_output": "Ausgang",
   "ui.dev.auracast_mix_delay": "Verzögerung",
   "ui.dev.auracast_mix_invert": "Invertieren",

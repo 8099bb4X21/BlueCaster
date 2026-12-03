@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "全帯域",
   "ui.dev.chain_result": "結果",
   "ui.dev.chain_sum": "合計",
+  "ui.dev.auracast_plain": "配信の音質調整",
+  "ui.dev.auracast_plain_hint": "通常のダウンミックスの後に、イコライザーと（モノラル以外は）ステレオ幅をかけます。マトリックスのフロントスピーカーと同じ設定です。すぐに反映されます。",
   "ui.dev.auracast_mix_output": "出力",
   "ui.dev.auracast_mix_delay": "遅延",
   "ui.dev.auracast_mix_invert": "位相反転",

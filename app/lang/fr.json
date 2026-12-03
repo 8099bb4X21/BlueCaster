@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "Plage complète",
   "ui.dev.chain_result": "Résultat",
   "ui.dev.chain_sum": "Somme",
+  "ui.dev.auracast_plain": "Son de la diffusion",
+  "ui.dev.auracast_plain_hint": "Après le mixage habituel : l'égaliseur et (sauf en mono) la largeur stéréo. Les mêmes réglages que les enceintes avant de la matrice. Entendus aussitôt.",
   "ui.dev.auracast_mix_output": "Sortie",
   "ui.dev.auracast_mix_delay": "Retard",
   "ui.dev.auracast_mix_invert": "Inverser",

@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "전 대역",
   "ui.dev.chain_result": "결과",
   "ui.dev.chain_sum": "합계",
+  "ui.dev.auracast_plain": "방송 사운드",
+  "ui.dev.auracast_plain_hint": "일반 다운믹스 뒤에 이퀄라이저와 (모노가 아니면) 스테레오 폭을 적용합니다. 매트릭스의 전면 스피커와 같은 설정입니다. 바로 들립니다.",
   "ui.dev.auracast_mix_output": "출력",
   "ui.dev.auracast_mix_delay": "지연",
   "ui.dev.auracast_mix_invert": "위상 반전",

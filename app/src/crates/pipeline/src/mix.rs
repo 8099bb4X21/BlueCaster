@@ -682,6 +682,83 @@ impl Width {
     }
 }
 
+/// A stereo, mono or split broadcast (no matrix): after the fixed downmix,
+/// the fronts' EQ and stereo width of the broadcast's settings. The width
+/// is left out for a mono broadcast (its side is gone anyway).
+pub struct StereoPost {
+    handle: MixHandle,
+    seen: u64,
+    rate: f32,
+    with_width: bool,
+    width: Width,
+    eq_handle: EqHandle,
+    eq: EqProcessor,
+}
+
+impl StereoPost {
+    /// For two lanes at `rate` (Hz). Allocates.
+    pub fn new(handle: MixHandle, rate: u32, with_width: bool) -> StereoPost {
+        let eq_handle = EqHandle::default();
+        let mut p = StereoPost {
+            handle,
+            seen: u64::MAX,
+            rate: rate.max(1) as f32,
+            with_width,
+            width: Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: [0.0; 2], low: [0.0; 2], pairs: 1 },
+            eq: EqProcessor::new(eq_handle.clone(), rate.max(1), 2),
+            eq_handle,
+        };
+        p.refresh();
+        p
+    }
+
+    /// Takes changed settings (unless the control side holds them now)
+    pub fn refresh(&mut self) {
+        let version = self.handle.version();
+        if version == self.seen {
+            return;
+        }
+        let Some(s) = self.handle.try_get() else { return };
+        self.seen = version;
+        let s = MixSettings { width_rear: None, ..s };
+        if self.with_width {
+            self.width.set(&s, self.rate, Outputs::Front);
+        }
+        self.eq_handle.set(s.eq_of(EqGroup::Front));
+        tracing::debug!(
+            "{} (no matrix): stereo width {:.0} % below {} Hz, {:.0} % above{}",
+            self.handle.name(),
+            s.width[0] * 100.0,
+            s.width_split_hz,
+            s.width[1] * 100.0,
+            if self.with_width { "" } else { " (not used: mono)" }
+        );
+    }
+
+    /// The EQ changes the audio now (the caller goes block by block then)
+    pub fn eq_active(&mut self) -> bool {
+        self.eq.active()
+    }
+
+    /// The EQ over a block of interleaved stereo, in place
+    pub fn eq_block(&mut self, buf: &mut [f32]) {
+        self.eq.process(buf);
+    }
+
+    /// The width of one frame (lanes 0 and 1)
+    #[inline]
+    pub fn post(&mut self, s: &mut [f32; LANES]) {
+        if self.with_width {
+            self.width.apply(s);
+        }
+    }
+
+    /// Drops the width's filter state (an old stream's)
+    pub fn reset(&mut self) {
+        self.width.low = [0.0; 2];
+    }
+}
+
 impl Mixer {
     /// For a source of `channels` with the speakers of `mask` at `rate`
     /// (Hz), a stream with those outputs. Allocates.
@@ -982,6 +1059,34 @@ mod tests {
         let mut w = Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: [0.0; 2], low: [0.0; 2], pairs: 1 };
         w.set(&MixSettings { width_rear_split_hz: Some(800.0), ..s }, 48_000.0, Outputs::Rear);
         assert!(w.a[1] > w.a[0] * 2.0, "{:?}", w.a);
+    }
+
+    /// No matrix: the width acts on the downmix's pair, bit for bit when
+    /// "as it is", not at all for a mono broadcast; the fronts' EQ comes on
+    #[test]
+    fn the_stereo_post_widens_and_equalizes() {
+        let h = MixHandle::default();
+        let mut p = StereoPost::new(h.clone(), 48_000, true);
+        assert!(!p.eq_active());
+        let mut s = [0.5, 0.1, 0.0, 0.0];
+        p.post(&mut s);
+        assert_eq!(s, [0.5, 0.1, 0.0, 0.0]);
+        h.set(MixSettings { width: [0.0, 0.0], ..MixSettings::default() });
+        p.refresh();
+        for _ in 0..4800 {
+            let mut s = [0.5, 0.1, 0.0, 0.0];
+            p.post(&mut s);
+            assert!(close(s[0], 0.3) && close(s[1], 0.3), "{s:?}");
+        }
+        let mut mono = StereoPost::new(h.clone(), 48_000, false);
+        let mut s = [0.5, 0.1, 0.0, 0.0];
+        mono.post(&mut s);
+        assert_eq!(s, [0.5, 0.1, 0.0, 0.0]);
+        let mut eq = [EqSettings::OFF; 4];
+        eq[EqGroup::Front.index()] = EqSettings::new(true, &[dsp::EqBand::peaking(1000.0, -6.0, 1.0)]);
+        h.set(MixSettings { eq, ..MixSettings::default() });
+        p.refresh();
+        assert!(p.eq_active());
     }
 
     /// The subwoofer's low pass apart from the fronts' high pass

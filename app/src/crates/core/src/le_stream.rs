@@ -213,7 +213,8 @@ impl LeAudioPath {
     }
 
     /// Starts capture and encoding for the stream `started` (`mix`: the
-    /// broadcast's matrix mixer, else the fixed downmix; `gain`: the
+    /// broadcast's matrix mixer, else the fixed downmix (a broadcast's then
+    /// with the fronts' EQ and width of its settings); `gain`: the
     /// broadcast's volume, else the audio as it comes; `channels`: the
     /// device's channel settings, else as planned)
     pub fn start(
@@ -247,6 +248,10 @@ impl LeAudioPath {
                 // A stream to a device only: a broadcast (the one with a
                 // volume of its own) has none
                 crossfeed: gain.is_none().then(crate::crossfeed::handle),
+                // A broadcast without a matrix: the fronts' EQ and width of
+                // the broadcast's settings after the downmix
+                stereo_post: (gain.is_some() && mix.is_none())
+                    .then(|| crate::matrix_mix::handle(crate::matrix_mix::Target::Auracast)),
                 mix,
                 gain,
                 channels,

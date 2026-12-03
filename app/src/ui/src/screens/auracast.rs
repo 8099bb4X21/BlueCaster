@@ -285,14 +285,19 @@ impl Auracast {
         });
     }
 
-    /// The mixer shows with a matrix; it reads its state again when the rear
-    /// or the broadcast's state changes
+    /// The mixer shows with a matrix, its fronts' EQ and width without; it
+    /// reads its state again when the rear or the broadcast's state changes
     fn sync_mixer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let st = self.stream(cx);
         let s = self.session.read(cx);
         let live = s.s.live(&st);
         let rear = !s.choices.matrix() || s.choices.rear != PairMode::Off;
-        let props = s.choices.mixed().then_some((rear, s.choices.sub(), live && !s.s.asking));
+        let props = if s.choices.mixed() {
+            (rear, s.choices.sub(), live && !s.s.asking)
+        } else {
+            (false, ipc::AuracastSub::None, false)
+        };
+        let props = Some(props);
         self.mixer.update(cx, |m, cx| m.set_props(props, window, cx));
         self.volume.update(cx, |v, cx| v.set_off(!live, cx));
         cx.notify();
@@ -802,11 +807,15 @@ impl Render for Auracast {
             }
             self.mixer.update(cx, |m, cx| m.section(children, cx))
         });
+        // Without a matrix: the fronts' EQ and width after the downmix
+        let mono = c.channels == Channels::Mono;
+        let plain = (!c.mixed()).then(|| self.mixer.update(cx, |m, cx| m.plain_section(mono, cx)));
+        let plain_chain = (!c.mixed()).then_some(mono);
         // The signal chain above the mixer, while it shows
-        let chain = c.mixed().then(|| self.mixer.read(cx).state().cloned()).flatten().map(|st| {
+        let chain = self.mixer.read(cx).state().cloned().map(|st| {
             ui::section(t("ui.dev.chain"), None, cx)
                 .child(ui::hint(t("ui.dev.chain_auracast_hint"), cx))
-                .child(ui::signal_chain::auracast_chain(&st, self.mixer.downgrade(), cx))
+                .child(ui::signal_chain::auracast_chain(&st, self.mixer.downgrade(), plain_chain, cx))
         });
 
         div()
@@ -818,6 +827,7 @@ impl Render for Auracast {
             .child(receivers)
             .children(chain)
             .children(mixer.flatten())
+            .children(plain.flatten())
             .into_any_element()
     }
 }

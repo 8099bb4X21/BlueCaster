@@ -778,6 +778,8 @@
   "ui.dev.chain_full": "全頻",
   "ui.dev.chain_result": "結果",
   "ui.dev.chain_sum": "合計",
+  "ui.dev.auracast_plain": "廣播音效",
+  "ui.dev.auracast_plain_hint": "在一般縮混之後：等化器以及（單聲道除外）立體聲寬度。與矩陣前置喇叭的設定相同。立即生效。",
   "ui.dev.auracast_mix_output": "輸出",
   "ui.dev.auracast_mix_delay": "延遲",
   "ui.dev.auracast_mix_invert": "反相",
