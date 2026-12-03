@@ -127,3 +127,24 @@ fn the_follow_switch_shows_what_the_core_keeps(cx: &mut TestAppContext) {
     // Read, not sent back
     assert!(h.calls("auracast.set_follow_volume").is_empty());
 }
+
+/// The form's lines share their first two columns: the quality's list and
+/// the source's start at the same place and are as wide as a column
+#[gpui_kit::test]
+fn the_forms_first_columns_line_up(cx: &mut TestAppContext) {
+    let (mut h, w, _view) = open(cx, false);
+    h.settle(cx);
+    let (quality, latency, source) = h.on(cx, w, |window, _| {
+        (
+            window.find("auracast-quality").bounds(),
+            window.find("auracast-latency").bounds(),
+            window.find("auracast-source").bounds(),
+        )
+    });
+    assert_eq!(quality.left(), source.left(), "{quality:?} {source:?}");
+    // As wide as a column, to the rounding of a pixel
+    for b in [quality, latency, source] {
+        assert!((b.size.width - crate::ui::CELL_COLUMN).abs() <= gpui_kit::px(1.), "{b:?}");
+    }
+    assert!(latency.left() > quality.right());
+}

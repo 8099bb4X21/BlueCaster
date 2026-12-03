@@ -13,7 +13,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, EntityId, Global, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, WeakEntity, Window, div,
 };
 use ipc::{AudioDevice, AuracastReceiverCandidate, AuracastReceiverStatus, AuracastReceivers, Method, StreamStatus};
 use ui_model::i18n::t;
@@ -571,8 +571,9 @@ impl Render for Auracast {
             ui::cell(
                 t("ui.dev.auracast_adapter"),
                 None,
-                ui::select(
+                ui::select_wide(
                     "auracast-adapter",
+                    t("ui.dev.auracast_adapter"),
                     &value,
                     options.into_iter().map(|(v, l)| Choice::new(v, l)).collect(),
                     locked,
@@ -583,6 +584,7 @@ impl Render for Auracast {
                 ),
                 cx,
             )
+            .w(ui::CELL_COLUMN)
         });
 
         let status = s.status(&st).map(|(text, bad)| {
@@ -620,56 +622,70 @@ impl Render for Auracast {
             .child(
                 ui::setting_cells(cx)
                     .children(adapter)
-                    .child(ui::cell(
-                        t("ui.dev.auracast_name"),
-                        name_error.map(Into::into),
-                        Input::new(&self.name).aria_label(t("ui.dev.auracast_name")).disabled(locked).w(px(220.)),
-                        cx,
-                    ))
-                    .child(ui::cell(
-                        t("ui.dev.auracast_code"),
-                        code_error.map(Into::into),
-                        Input::new(&self.code).aria_label(t("ui.dev.auracast_code")).disabled(locked).w(px(220.)),
-                        cx,
-                    )),
+                    .child(
+                        ui::cell(
+                            t("ui.dev.auracast_name"),
+                            name_error.map(Into::into),
+                            Input::new(&self.name).aria_label(t("ui.dev.auracast_name")).disabled(locked).w_full(),
+                            cx,
+                        )
+                        .w(ui::CELL_COLUMN),
+                    )
+                    .child(
+                        ui::cell(
+                            t("ui.dev.auracast_code"),
+                            code_error.map(Into::into),
+                            Input::new(&self.code).aria_label(t("ui.dev.auracast_code")).disabled(locked).w_full(),
+                            cx,
+                        )
+                        .w(ui::CELL_COLUMN),
+                    ),
             )
             // How it sounds: the quality, the latency and the channels
             .child(
                 ui::setting_cells(cx)
-                    .child(ui::cell(
-                        t("ui.dev.auracast_quality"),
-                        None,
-                        ui::select_labelled(
-                            "auracast-quality",
+                    .child(
+                        ui::cell(
                             t("ui.dev.auracast_quality"),
-                            &c.quality,
-                            quality_choices(),
-                            quality_locked || c.matrix(),
-                            move |v: &Quality, _, cx| {
-                                let v = *v;
-                                let _ = this_q
-                                    .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.quality = v), cx));
-                            },
-                        ),
-                        cx,
-                    ))
-                    .child(ui::cell(
-                        t("ui.dev.auracast_latency"),
-                        None,
-                        ui::select_labelled(
-                            "auracast-latency",
+                            None,
+                            ui::select_wide(
+                                "auracast-quality",
+                                t("ui.dev.auracast_quality"),
+                                &c.quality,
+                                quality_choices(),
+                                quality_locked || c.matrix(),
+                                move |v: &Quality, _, cx| {
+                                    let v = *v;
+                                    let _ = this_q.update(cx, |this, cx| {
+                                        this.change_quality(Box::new(move |c| c.quality = v), cx)
+                                    });
+                                },
+                            ),
+                            cx,
+                        )
+                        .w(ui::CELL_COLUMN),
+                    )
+                    .child(
+                        ui::cell(
                             t("ui.dev.auracast_latency"),
-                            &c.latency,
-                            latency_choices(),
-                            quality_locked,
-                            move |v: &Latency, _, cx| {
-                                let v = *v;
-                                let _ = this_l
-                                    .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.latency = v), cx));
-                            },
-                        ),
-                        cx,
-                    ))
+                            None,
+                            ui::select_wide(
+                                "auracast-latency",
+                                t("ui.dev.auracast_latency"),
+                                &c.latency,
+                                latency_choices(),
+                                quality_locked,
+                                move |v: &Latency, _, cx| {
+                                    let v = *v;
+                                    let _ = this_l.update(cx, |this, cx| {
+                                        this.change_quality(Box::new(move |c| c.latency = v), cx)
+                                    });
+                                },
+                            ),
+                            cx,
+                        )
+                        .w(ui::CELL_COLUMN),
+                    )
                     .child(ui::cell(
                         t("ui.dev.auracast_channels"),
                         None,
@@ -734,28 +750,29 @@ impl Render for Auracast {
             // What it plays and how loud
             .child(
                 ui::setting_cells(cx)
-                    .child(ui::cell(
-                        t("receiver.source"),
-                        None,
-                        ui::select_labelled(
-                            "auracast-source",
+                    .child(
+                        ui::cell(
                             t("receiver.source"),
-                            &c.source,
-                            sources,
-                            s.source_locked(&st),
-                            move |v: &Source, _, cx| {
-                                let v = v.clone();
-                                let _ = this.update(cx, |this, cx| this.change_source(v, cx));
-                            },
-                        ),
-                        cx,
-                    ))
-                    .child(ui::cell(
-                        t("ui.dev.auracast_volume"),
-                        None,
-                        div().w(px(260.)).child(self.volume.clone()),
-                        cx,
-                    ))
+                            None,
+                            ui::select_wide(
+                                "auracast-source",
+                                t("receiver.source"),
+                                &c.source,
+                                sources,
+                                s.source_locked(&st),
+                                move |v: &Source, _, cx| {
+                                    let v = v.clone();
+                                    let _ = this.update(cx, |this, cx| this.change_source(v, cx));
+                                },
+                            ),
+                            cx,
+                        )
+                        .w(ui::CELL_COLUMN),
+                    )
+                    .child(
+                        ui::cell(t("ui.dev.auracast_volume"), None, div().w_full().child(self.volume.clone()), cx)
+                            .w(ui::CELL_COLUMN),
+                    )
                     .child(ui::cell(
                         t("ui.dev.auracast_follow"),
                         None,
