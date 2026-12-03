@@ -102,10 +102,10 @@ pub struct Auracast {
     _subs: Vec<Subscription>,
 }
 
-/// How often the receivers are read again
 /// The broadcast's level the core starts at (0..127)
 const FULL_VOLUME: u8 = 127;
 
+/// How often the receivers are read again
 const RECEIVERS_POLL: Duration = Duration::from_secs(1);
 
 impl Auracast {
