@@ -26,6 +26,9 @@
 //! any rate when none is. When none fits, or no device has a source ASE, the
 //! plan has no source direction and says why in [`StreamPlan::source_note`]:
 //! playback goes on without the microphone.
+//! [`StreamRequest::duplex_sinks`] names sink presets that keep their own
+//! contexts next to the microphone; they are planned first and dropped as a
+//! whole unless the sinks take one and the microphone has the rate chosen.
 
 use crate::defs::{
     CFG_CHANNEL_ALLOCATION, CFG_FRAME_BLOCKS_PER_SDU, CFG_FRAME_DURATION, CFG_OCTETS_PER_FRAME, CFG_SAMPLING_FREQUENCY,
@@ -78,6 +81,24 @@ pub struct StreamRequest {
     /// False: the sink keeps `preset_order` (an explicit preset; GMAP low
     /// latency, whose presets are the user's choice).
     pub sinks_follow_microphone: bool,
+    /// Sink presets that stay apart from the microphone, tried before
+    /// everything above ([`DuplexSinks`]); None: none
+    pub duplex_sinks: Option<DuplexSinks>,
+}
+
+/// Sinks at their own presets and contexts next to the microphone, only
+/// where that is known to work: the plan takes one of `presets` when every
+/// sink supports it, has `contexts` available, and the microphone is
+/// planned at [`StreamRequest::source_rate`]. Otherwise the request is
+/// planned as if this was not set, so the sinks follow the microphone
+/// again ([`StreamRequest::sinks_follow_microphone`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplexSinks {
+    /// Sink preset names to try, best first
+    pub presets: Vec<String>,
+    /// Streaming Audio Contexts of the sink ASEs (the source ASEs keep
+    /// [`StreamRequest::source_contexts`])
+    pub contexts: u16,
 }
 
 impl Default for StreamRequest {
@@ -96,6 +117,7 @@ impl Default for StreamRequest {
             source_contexts: CONTEXT_CONVERSATIONAL,
             source_rate: None,
             sinks_follow_microphone: true,
+            duplex_sinks: None,
         }
     }
 }
@@ -385,6 +407,42 @@ pub fn plan_stream(
     presets: &PresetTable,
     iso: IsoLimits,
 ) -> Result<StreamPlan, String> {
+    let usual = StreamRequest { duplex_sinks: None, ..request.clone() };
+    let Some(duplex) = request.duplex_sinks.as_ref().filter(|_| request.conversational) else {
+        return plan_request(devices, &usual, presets, iso, false);
+    };
+    // The duplex presets alone first: kept only as a whole (one of them on
+    // every sink, their contexts available, the microphone at the rate
+    // chosen). Anything else is the usual plan, where the sinks follow the
+    // microphone.
+    let apart = StreamRequest {
+        preset_order: duplex.presets.clone(),
+        contexts: duplex.contexts,
+        sinks_follow_microphone: false,
+        ..usual.clone()
+    };
+    let why = match plan_request(devices, &apart, presets, iso, true) {
+        Ok(p) if p.requested_contexts != duplex.contexts => "a sink does not have their contexts available".into(),
+        Ok(p) => match (&p.source, request.source_rate) {
+            (Some(s), Some(hz)) if s.preset.sampling_hz == hz => return Ok(p),
+            (Some(s), _) => format!("the microphone is at {} Hz", s.preset.sampling_hz),
+            (None, _) => "no microphone".into(),
+        },
+        Err(why) => why,
+    };
+    tracing::info!("LE Audio plan: duplex sink presets {:?} not used: {why}", duplex.presets);
+    plan_request(devices, &usual, presets, iso, false)
+}
+
+/// [`plan_stream`] for one request. `sinks_apart`: the sink ASEs keep the
+/// request's contexts next to the microphone ([`DuplexSinks`]).
+fn plan_request(
+    devices: &[PlanDevice],
+    request: &StreamRequest,
+    presets: &PresetTable,
+    iso: IsoLimits,
+    sinks_apart: bool,
+) -> Result<StreamPlan, String> {
     if devices.is_empty() {
         return Err("no device".into());
     }
@@ -558,7 +616,7 @@ pub fn plan_stream(
             Err(why) if followed => {
                 tracing::debug!("LE Audio plan: no microphone ({why}): the sinks keep the usual presets");
                 let usual = StreamRequest { sinks_follow_microphone: false, ..request.clone() };
-                return plan_stream(devices, &usual, presets, iso);
+                return plan_request(devices, &usual, presets, iso, sinks_apart);
             }
             Err(why) => {
                 tracing::warn!("LE Audio plan: no microphone: {why}");
@@ -583,15 +641,10 @@ pub fn plan_stream(
         .map(|(d, _)| d.available_sink_contexts)
         .collect();
     let mic_contexts_everywhere = available.iter().fold(request.source_contexts, |c, a| c & a) != 0;
-    let game = crate::defs::CONTEXT_GAME;
-    let game_duplex = request.contexts == game
-        && matches!(preset.name.as_str(), "48_5_1" | "48_3_1")
-        && available.iter().all(|contexts| contexts & game != 0);
-    let requested = if source.is_some() && mic_contexts_everywhere && !game_duplex {
-        request.source_contexts
-    } else {
-        request.contexts
-    };
+    // Duplex sinks keep their own contexts where every sink has them
+    let apart = sinks_apart && available.iter().all(|a| a & request.contexts != 0);
+    let requested =
+        if source.is_some() && mic_contexts_everywhere && !apart { request.source_contexts } else { request.contexts };
     Ok(StreamPlan {
         preset: preset.clone(),
         cig_id: 1,
@@ -1265,13 +1318,7 @@ mod tests {
         device.sink_pacs[0].caps.frame_durations |= FD_BIT_7500US;
         device.source_pacs[0].caps.frame_durations |= FD_BIT_7500US;
         device.source_pacs[0].caps.min_octets = 30;
-        let request = StreamRequest {
-            preset_order: vec!["48_5_1".into(), "48_3_1".into()],
-            contexts: CONTEXT_GAME,
-            source_rate: Some(16000),
-            sinks_follow_microphone: false,
-            ..conversational()
-        };
+        let request = StreamRequest { source_rate: Some(16000), ..game_duplex() };
         for (max_octets, expected) in [(117, "48_5_1"), (90, "48_3_1")] {
             device.sink_pacs[0].caps.max_octets = max_octets;
             let p = plan(std::slice::from_ref(&device), &request, EMU_ISO).unwrap();
@@ -1279,6 +1326,64 @@ mod tests {
             let mic = p.source.unwrap();
             assert_eq!((mic.preset.name.as_str(), mic.contexts), ("16_1_1", CONTEXT_CONVERSATIONAL));
         }
+    }
+
+    /// A conversational request with the Game duplex presets, as
+    /// TMAP / GMAP asks for them
+    fn game_duplex() -> StreamRequest {
+        StreamRequest {
+            duplex_sinks: Some(DuplexSinks { presets: vec!["48_5_1".into(), "48_3_1".into()], contexts: CONTEXT_GAME }),
+            ..conversational()
+        }
+    }
+
+    #[test]
+    fn game_duplex_falls_back_to_the_usual_plan() {
+        // What the same request gives without the duplex presets
+        let usual = |d: &PlanDevice, r: &StreamRequest| {
+            plan(std::slice::from_ref(d), &StreamRequest { duplex_sinks: None, ..r.clone() }, EMU_ISO).unwrap()
+        };
+        let request = StreamRequest { source_rate: Some(16000), ..game_duplex() };
+
+        // The sinks take neither preset (no 7.5 ms frames): they follow the
+        // microphone, Conversational on both directions
+        let mut device = with_mic(sink(1, FL | FR, 2, 0x03), FL);
+        device.sink_pacs[0].caps.frame_durations = FD_BIT_10000US;
+        let p = plan(std::slice::from_ref(&device), &request, EMU_ISO).unwrap();
+        assert_eq!(p, usual(&device, &request));
+        assert_eq!((p.preset.name.as_str(), p.contexts), ("16_2_2", CONTEXT_CONVERSATIONAL));
+
+        // 7.5 ms on both directions from here on
+        device.sink_pacs[0].caps.frame_durations |= FD_BIT_7500US;
+        device.source_pacs[0].caps.frame_durations |= FD_BIT_7500US;
+        device.source_pacs[0].caps.min_octets = 30;
+        assert_eq!(plan(std::slice::from_ref(&device), &request, EMU_ISO).unwrap().preset.name, "48_5_1");
+
+        // The microphone is not at the rate chosen: no 16 kHz Source PAC
+        let mut no_16k = device.clone();
+        no_16k.source_pacs[0].caps.sampling_frequencies = SF_BIT_32000;
+        let p = plan(std::slice::from_ref(&no_16k), &request, EMU_ISO).unwrap();
+        assert_eq!(p, usual(&no_16k, &request));
+        assert_eq!(p.source.as_ref().unwrap().preset.sampling_hz, 32000);
+        assert_ne!(p.preset.sampling_hz, 48000);
+        // ... or a microphone preset given exactly
+        let exact =
+            StreamRequest { source_preset_order: vec!["32_1_1".into()], source_preset_exact: true, ..request.clone() };
+        assert_eq!(plan(std::slice::from_ref(&device), &exact, EMU_ISO).unwrap(), usual(&device, &exact));
+        // ... or no rate chosen at all
+        let no_rate = game_duplex();
+        assert_eq!(plan(std::slice::from_ref(&device), &no_rate, EMU_ISO).unwrap(), usual(&device, &no_rate));
+
+        // A sink without the Game context available
+        let mut no_game = device.clone();
+        no_game.available_sink_contexts = CONTEXT_MEDIA | CONTEXT_CONVERSATIONAL;
+        assert_eq!(plan(std::slice::from_ref(&no_game), &request, EMU_ISO).unwrap(), usual(&no_game, &request));
+
+        // No microphone in the stream, or none on the device
+        let media = StreamRequest { conversational: false, ..request.clone() };
+        assert_eq!(plan(std::slice::from_ref(&device), &media, EMU_ISO).unwrap().preset.name, "48_6_2");
+        let no_mic = sink(1, FL | FR, 2, 0x03);
+        assert_eq!(plan(std::slice::from_ref(&no_mic), &request, EMU_ISO).unwrap(), usual(&no_mic, &request));
     }
 
     #[test]
