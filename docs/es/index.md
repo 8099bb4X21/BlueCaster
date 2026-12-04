@@ -104,7 +104,7 @@ Con **Dispositivo predeterminado**, el sonido también se sigue oyendo por los a
 - **Calidad del enlace y opción para evitar canales Wi-Fi** ([Uso](usage#link-quality))
 - **Actualizaciones automáticas** que esperan a que se desconecte el dispositivo de audio ([Uso](usage#updates))
 - **Diagnóstico** para informes de errores
-- **10 idiomas**: inglés, japonés, chino simplificado / tradicional, coreano, alemán, francés, español, ucraniano y ruso
+- **11 idiomas**: inglés, japonés, chino simplificado / tradicional, coreano, alemán, francés, español, ucraniano, ruso y portugués de Brasil
 - **LE Audio** (experimental, modo de desarrollador) ([Uso](usage#le-audio))
 
 ## Cómo funciona

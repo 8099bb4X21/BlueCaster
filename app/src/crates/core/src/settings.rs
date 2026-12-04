@@ -22,9 +22,9 @@ fn v1_schema() -> u32 {
     1
 }
 /// The languages of app/lang
-pub const LANGUAGES: [&str; 10] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru"];
+pub const LANGUAGES: [&str; 11] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru", "pt-BR"];
 
-/// One of LANGUAGES for a BCP 47 name ("ja-JP", "zh-Hant-HK", "pt-BR"):
+/// One of LANGUAGES for a BCP 47 name ("ja-JP", "zh-Hant-HK", "it-IT"):
 /// None when the app has no strings for it
 pub fn app_language_for(tag: &str) -> Option<&'static str> {
     let tag = tag.trim().to_ascii_lowercase().replace('_', "-");
@@ -42,6 +42,10 @@ pub fn app_language_for(tag: &str) -> Option<&'static str> {
             rest.iter().any(|r| matches!(*r, "tw" | "hk" | "mo"))
         };
         return Some(if traditional { "zh-TW" } else { "zh-CN" });
+    }
+    if primary == "pt" {
+        // The only Portuguese the app has, for every region
+        return Some("pt-BR");
     }
     LANGUAGES.iter().copied().find(|l| *l == primary)
 }
@@ -688,11 +692,13 @@ mod tests {
         assert_eq!(app_language_for("zh-Hant-TW"), Some("zh-TW"));
         assert_eq!(app_language_for("uk-UA"), Some("uk"));
         assert_eq!(app_language_for("ru-RU"), Some("ru"));
-        assert_eq!(app_language_for("pt-BR"), None);
+        assert_eq!(app_language_for("pt-BR"), Some("pt-BR"));
+        assert_eq!(app_language_for("pt-PT"), Some("pt-BR"));
+        assert_eq!(app_language_for("it-IT"), None);
         assert_eq!(app_language_for(""), None);
         let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(pick_language(&tags(&["pt-BR", "fr-FR", "en-US"])), "fr");
-        assert_eq!(pick_language(&tags(&["pt-BR"])), "en");
+        assert_eq!(pick_language(&tags(&["it-IT", "fr-FR", "en-US"])), "fr");
+        assert_eq!(pick_language(&tags(&["it-IT"])), "en");
         assert_eq!(pick_language(&[]), "en");
         // A file without the key gets one of them
         let s: Settings = serde_json::from_str("{}").unwrap();

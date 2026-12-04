@@ -104,7 +104,7 @@ Mit **Standardgerät** spielt der Ton auch weiter über die Lautsprecher des PCs
 - **Verbindungsqualität und Meiden von WLAN-Kanälen** ([Verwendung](usage#link-quality))
 - **Automatische Updates**, die warten, bis das Audiogerät getrennt ist ([Verwendung](usage#updates))
 - **Diagnose** für Fehlerberichte
-- **10 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch und Russisch
+- **11 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch, Russisch und brasilianisches Portugiesisch
 - **LE Audio** (experimentell, Entwicklermodus) ([Verwendung](usage#le-audio))
 
 ## Funktionsweise
