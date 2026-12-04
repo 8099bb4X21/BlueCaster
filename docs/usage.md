@@ -306,6 +306,7 @@ Adapters shows your USB Bluetooth adapters, and sets up their driver and firmwar
 - Restoring also copies BlueCaster's newer pairings to Windows, for the devices Windows had paired through this adapter. These devices then connect in Windows without pairing again.
 - **Bluetooth Chip** has **Download Firmware**, **Open Download Page** and **Open Firmware Folder** (see [Firmware](setup#firmware)). Adapters from other vendors show where their firmware comes from, such as **From MediaTek's driver** or **Not needed**.
 - A Realtek adapter whose firmware comes from Realtek's Windows driver shows **Use custom firmware**. **Use the driver's firmware** switches back.
+- When the firmware comes from the vendor's Windows driver, **Firmware** shows the file name and the driver version.
 
 {: .note }
 **Limitation:** restoring does not copy LE keys to Windows. A device that Windows uses over LE (LE Audio) must be paired again in Windows. Developer mode can try copying the LE keys (see [Debug](advanced#developer-debug)).

@@ -24,9 +24,9 @@ use ui_model::i18n::t;
 use ui_model::profile::{audio_entries, normalize_profile, profiles_of};
 use ui_model::t;
 use ui_model::view::developer::{
-    MIC_PRESETS, VENDOR_MODES, all_default, commit_bitrate, commit_day_cap, commit_iso_queue, commit_keep_days,
-    commit_pad, commit_queue_wait, default_log, hex_text, key_count_args, le_number, no_debug, no_overrides,
-    packet_commit, packet_valid, reset_all, value_names, vendor_mode_key, vendor_of, vendor_with_mode,
+    MEDIA_PRESETS, MIC_PRESETS, VENDOR_MODES, all_default, commit_bitrate, commit_day_cap, commit_iso_queue,
+    commit_keep_days, commit_pad, commit_queue_wait, default_log, hex_text, key_count_args, le_number, no_debug,
+    no_overrides, packet_commit, packet_valid, reset_all, value_names, vendor_mode_key, vendor_of, vendor_with_mode,
     vendor_with_option, vendors_active, zero_empty,
 };
 
@@ -848,6 +848,9 @@ impl Developer {
         let presets = std::iter::once(Choice::new(String::new(), t("codec.auto")))
             .chain(MIC_PRESETS.iter().map(|p| Choice::new((*p).to_owned(), *p)))
             .collect();
+        let media_presets = std::iter::once(Choice::new(String::new(), t("codec.auto")))
+            .chain(MEDIA_PRESETS.iter().map(|p| Choice::new((*p).to_owned(), *p)))
+            .collect();
         tab_panel()
             .child(intro_banner(active, "ui.dev.debug_intro", cx))
             .child(
@@ -917,6 +920,22 @@ impl Developer {
                         !d.le_realign_off,
                         false,
                         |s, v| s.dev_debug.le_realign_off = !v,
+                        cx,
+                    ))
+                    .child(ui::field(
+                        t("ui.dev.le_media_preset"),
+                        None,
+                        None,
+                        ui::select(
+                            "dev-le-media-preset",
+                            &d.le_media_preset,
+                            media_presets,
+                            false,
+                            |v: &String, _, cx| {
+                                let v = v.clone();
+                                app::save_settings(move |s| s.dev_debug.le_media_preset = v, cx);
+                            },
+                        ),
                         cx,
                     ))
                     .child(ui::field(

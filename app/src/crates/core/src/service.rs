@@ -1342,6 +1342,8 @@ impl Inner {
             && let Some((vid, pid)) = hci_transport::usb::last_opened()
         {
             crate::adapter::save_le_audio(&self.opts.config_dir, vid, pid, capable);
+            // The firmware its loader read, for the Adapters page (#86)
+            crate::adapter::save_loaded_firmware(&self.opts.config_dir, vid, pid, &bt_host::loaded_firmware());
             // The address comes with the controller's answer, a moment after
             // init; a Realtek adapter's version once its download was read
             // back (issue #427: the first read is the ROM code's)
@@ -1942,6 +1944,7 @@ fn apply_dev_overrides(settings: &Settings) {
     bt_host::set_realign_off(debug.le_realign_off);
     crate::le_stream::set_debug(crate::le_stream::LeDebug {
         mic_preset: debug.le_mic_preset.clone(),
+        media_preset: debug.le_media_preset.clone(),
         retry_same_link: debug.le_mic_retry_same_link,
     });
 }
