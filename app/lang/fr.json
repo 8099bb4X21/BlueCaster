@@ -1261,6 +1261,8 @@
   "ui.adapter.le_audio": "Utiliser LE Audio si disponible (expérimental)",
   "ui.adapter.hearing_aids": "Utiliser des appareils auditifs (expérimental)",
   "ui.adapter.hearing_aids_hint": "Pour les appareils auditifs compatibles avec les téléphones Android.",
+  "ui.adapter.filter": "Masquer les appareils qui ne sont pas des adaptateurs Bluetooth",
+  "ui.adapter.filter_hint": "Désactivez cette option si votre adaptateur ne figure pas dans la liste.",
   "ui.adapter.none_hint": "Branchez un adaptateur Bluetooth USB, puis cliquez sur Actualiser. Utilisez un adaptateur distinct, pas le Bluetooth intégré du PC.",
   "ui.adapter.driver": "Pilote",
   "ui.adapter.driver_winusb": "Pilote WinUSB",

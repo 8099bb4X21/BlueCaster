@@ -1261,6 +1261,8 @@
   "ui.adapter.le_audio": "可用时使用 LE Audio（实验性）",
   "ui.adapter.hearing_aids": "使用助听器（实验性）",
   "ui.adapter.hearing_aids_hint": "适用于兼容 Android 手机的助听器。",
+  "ui.adapter.filter": "隐藏不是蓝牙适配器的设备",
+  "ui.adapter.filter_hint": "如果列表中没有你的适配器，请关闭此项。",
   "ui.adapter.none_hint": "请插入 USB 蓝牙适配器，然后单击“刷新”。请使用独立的适配器，而不是电脑内置的蓝牙。",
   "ui.adapter.driver": "驱动程序",
   "ui.adapter.driver_winusb": "WinUSB 驱动程序",

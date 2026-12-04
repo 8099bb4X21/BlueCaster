@@ -1261,6 +1261,8 @@
   "ui.adapter.le_audio": "LE Audio verwenden, wenn verfügbar (experimentell)",
   "ui.adapter.hearing_aids": "Hörgeräte verwenden (experimentell)",
   "ui.adapter.hearing_aids_hint": "Für Hörgeräte, die mit Android-Smartphones funktionieren.",
+  "ui.adapter.filter": "Geräte ausblenden, die keine Bluetooth-Adapter sind",
+  "ui.adapter.filter_hint": "Schalten Sie die Option aus, wenn Ihr Adapter in der Liste fehlt.",
   "ui.adapter.none_hint": "Schließen Sie einen USB-Bluetooth-Adapter an und klicken Sie auf „Aktualisieren“. Verwenden Sie einen separaten Adapter, nicht das integrierte Bluetooth des PCs.",
   "ui.adapter.driver": "Treiber",
   "ui.adapter.driver_winusb": "WinUSB-Treiber",
