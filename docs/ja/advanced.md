@@ -168,7 +168,7 @@ A2DP シンクとしての PipeWire は、Opus 05 を 0.3.57 から、Android �
 - **SSC (Samsung)** のカードは、Galaxy Buds 向けの Samsung のコーデックです。SSC は Samsung Scalable Codec の略です。Samsung は 24 ビットのモードを Samsung Seamless Codec と呼んでいます。
 - このカードは開発者モードでだけ表示されます。
 - SSC は、どこに置いても、選んだときにだけ使います。開発者モードがオフのときは、選んでいても SSC は使いません。
-- SSC は、Galaxy Buds ではまだ確認していません。仮想シンクとのエンドツーエンドテストには合格していて、デコードした音声はテストトーンと一致します。
+- SSC は Galaxy Buds 2 で再生できます（[検証済みの機器](hardware#headphones)を参照）。Galaxy Buds のほかの機種は、まだ確認していません。
 
 | サンプルレート | ビット深度 | ビットレート | ABR がオンのとき |
 |:--|:--|:--|:--|
@@ -180,6 +180,8 @@ A2DP シンクとしての PipeWire は、Opus 05 を 0.3.57 から、Android �
 - 44.1 kHz と 48 kHz では、イヤホンが 192 kbps を提示していない場合、SSC は 128 kbps で動きます。
 - **ABR** は、接続が混雑するとビットレートを下げ、接続が回復するとビットレートを元に戻します。Galaxy のスマートフォンも同じように動作します。
 - コマンドラインでは `-c ssc` を使います。96 kHz にするには `--rate 96000` を付けます。
+- 44.1 kHz と 48 kHz では、192 kbps が最大のビットレートです。192 kbps を超えるのは 96 kHz のモードだけで、このモードを提示しているイヤホンでしか使えません。
+- Galaxy Buds 2 は、16 ビットの 44.1 kHz と 48 kHz、24 ビットの 48 kHz を提示しますが、96 kHz のモードは提示しません。そのため、Galaxy Buds 2 では、SSC は 48 kHz、24 ビット、192 kbps で動きます。
 - BlueCaster は Samsung と提携していません。BlueCaster の SSC 対応は、Samsung の認証を受けていません。
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
