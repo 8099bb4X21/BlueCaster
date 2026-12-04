@@ -29,7 +29,7 @@ use ui_model::view::devices::{
 };
 
 use super::capture_picker::capture_text;
-use super::input_source::{InputPart, InputSource, InputSourceProps};
+use super::input_source::{InputBusy, InputPart, InputSource, InputSourceProps};
 use super::{BannerKind, Choice, IconName, icon};
 use crate::app;
 use crate::core::Core;
@@ -54,8 +54,10 @@ pub fn app_capture_support() -> AppCaptureSupport {
     if windows_version::OsVersion::current().build >= 19041 { AppCaptureSupport::Yes } else { AppCaptureSupport::No }
 }
 
-/// The narrowest an output or input column gets before they stack
-const COLUMN_MIN: f32 = 380.;
+/// The narrowest an output or input column gets before they stack: both
+/// fit the page of the main window at its default and its smallest size
+const COLUMN_MIN: f32 = 300.;
+
 pub struct DeviceSettings {
     core: Entity<Core>,
     device: Device,
@@ -87,8 +89,9 @@ impl DeviceSettings {
             let seen = profiles.first().map(|p| device_fields(p));
             (device_fields(&newest_base(&profiles)), seen, super::audio_devices_key(snap))
         };
+        let busy = cx.new(|_| InputBusy::default());
         let input = [InputPart::Source, InputPart::DefaultInput, InputPart::Processing]
-            .map(|part| cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), part, cx)));
+            .map(|part| cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), part, busy.clone(), cx)));
         cx.observe(&core, |this: &mut Self, core, cx| {
             let Some(snap) = core.read(cx).snap() else { return };
             // Also when the core changes the profile itself: the shown
@@ -283,7 +286,7 @@ fn capture_format_box(c: &CaptureFormat, cx: &App) -> impl IntoElement + use<> {
 }
 
 impl Render for DeviceSettings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div() };
         let p = *cx.palette();
         let shown = self.shown(&snap);
@@ -331,28 +334,49 @@ impl Render for DeviceSettings {
                 super::icon_button("capture-refresh", IconName::ArrowSync, t("capture.app_refresh"))
                     .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
             );
-        // What the capture source does, in line with its label
-        let about =
-            capture_hint(&mode).split('\n').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-        let head = super::label_hint(t("capture.mode"), about, cx);
+        // What the capture source does, in line with its label (each line of
+        // the text a part of its own: no separator to get wrong in a language)
+        let about = capture_hint(&mode);
+        let head = div()
+            .flex()
+            .flex_wrap()
+            .items_baseline()
+            .gap_x(theme::S3)
+            .child(div().child(super::text(t("capture.mode"))))
+            .children(
+                about.split('\n').map(str::trim).filter(|l| !l.is_empty()).map(|l| super::hint(l.to_owned(), cx)),
+            );
         // Output on the left, input on the right, line by line, so that the
-        // two halves of a line are as high; one under the other in a narrow
-        // window. Each half pads its own text, so a line reaching past the
-        // text (`mx(-S4)`) ends at its edges.
+        // two halves of a line are as high; one under the other where the
+        // page has no room for both (the navigation opened in a narrow
+        // window). Each half pads its own text.
+        let wide = super::dialog::page_inner_width(window, cx) >= px(COLUMN_MIN * 2. + 2.);
         let half = |right: bool| {
             div()
-                .flex_1()
-                .min_w(px(COLUMN_MIN))
                 .flex()
                 .flex_col()
                 .justify_center()
                 .gap(theme::S3)
                 .px(theme::S4)
                 .py(theme::S3)
-                .when(right, |d| d.border_l_1().border_color(p.border))
+                .map(|d| if wide { d.flex_1().min_w_0() } else { d.w_full() })
+                .when(right && wide, |d| d.border_l_1().border_color(p.border))
         };
-        let line = |left: gpui_kit::Div, right: gpui_kit::Div| {
-            div().flex().flex_wrap().border_t_1().border_color(p.border).child(left).child(right)
+        // A line of the two; a side with nothing to show keeps its place
+        // side by side and takes none stacked. No line without either.
+        let line = |left: Option<gpui_kit::Div>, right: Option<gpui_kit::Div>| {
+            if left.is_none() && right.is_none() {
+                return None;
+            }
+            let row = div().flex().border_t_1().border_color(p.border);
+            Some(if wide {
+                row.child(left.unwrap_or_else(|| half(false))).child(right.unwrap_or_else(|| half(true)))
+            } else {
+                let both = left.is_some() && right.is_some();
+                row.flex_col()
+                    .children(left)
+                    .children(right.map(|r| r.when(both, |r| r.border_t_1().border_color(p.border))))
+            })
         };
         let output = half(false)
             .child(head)
@@ -398,12 +422,17 @@ impl Render for DeviceSettings {
             .child(eq)
             .children(super::le_channels::le_channels(&self.device, cx));
         let [input_source, default_input, processing] = self.input.clone();
+        // A device without an input side (no microphone to show) has no
+        // right halves
+        let input = input_source.read(cx).shown(cx);
+        let right = |view: Entity<InputSource>| input.then(|| half(true).child(view));
+        let beside = super::hearing_aid::beside(&self.device, cx).map(|h| half(false).child(h));
         div()
             .flex()
             .flex_col()
-            .child(line(output, half(true).child(input_source)))
-            .when(switches, |d| d.child(line(half(false).children(auto_switch), half(true).child(default_input))))
-            .child(line(half(false).child(sound), half(true).child(processing)))
-            .children(super::hearing_aid::beside(&self.device, cx).map(|h| line(half(false).child(h), half(true))))
+            .children(line(Some(output), right(input_source)))
+            .children(line(auto_switch.map(|a| half(false).child(a)), right(default_input).filter(|_| switches)))
+            .children(line(Some(half(false).child(sound)), right(processing)))
+            .children(line(beside, None))
     }
 }

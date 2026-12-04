@@ -42,9 +42,9 @@ impl AddDevices {
 }
 
 impl Render for AddDevices {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = app::core(cx).read(cx).snap().cloned() else { return div() };
-        self.picker.update(cx, |p, cx| p.add_card(&snap, cx))
+        self.picker.update(cx, |p, cx| p.add_card(&snap, window, cx))
     }
 }
 
@@ -155,3 +155,6 @@ impl Render for Devices {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod layout_tests;

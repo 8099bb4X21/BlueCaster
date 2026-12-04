@@ -72,18 +72,35 @@ pub enum InputPart {
     Processing,
 }
 
+/// A save of the input side is on its way. Its lines share it: each save
+/// starts from the profile as last told, so two at once would undo one
+/// another
+#[derive(Default)]
+pub struct InputBusy(bool);
+
 pub struct InputSource {
     core: Entity<Core>,
     props: InputSourceProps,
     part: InputPart,
-    busy: bool,
+    busy: Entity<InputBusy>,
 }
 
 impl InputSource {
-    pub fn new(props: InputSourceProps, part: InputPart, cx: &mut Context<Self>) -> InputSource {
+    pub fn new(
+        props: InputSourceProps,
+        part: InputPart,
+        busy: Entity<InputBusy>,
+        cx: &mut Context<Self>,
+    ) -> InputSource {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
-        InputSource { core, props, part, busy: false }
+        cx.observe(&busy, |_, _, cx| cx.notify()).detach();
+        InputSource { core, props, part, busy }
+    }
+
+    /// The device has an input side to show
+    pub fn shown(&self, cx: &App) -> bool {
+        self.view(cx).is_some()
     }
 
     /// The parent's device, outputs or source changed
@@ -106,8 +123,14 @@ impl InputSource {
     /// without a profile)
     fn save(&mut self, patch: impl FnOnce(&mut Profile) + 'static, cx: &mut Context<Self>) -> Task<bool> {
         let Some(v) = self.view(cx) else { return Task::ready(false) };
-        self.busy = true;
-        cx.notify();
+        if self.busy.read(cx).0 {
+            return Task::ready(false);
+        }
+        let busy = self.busy.clone();
+        busy.update(cx, |b, cx| {
+            b.0 = true;
+            cx.notify();
+        });
         let (id, name) = (v.shown.mic_device_id.clone(), v.shown.mic_device_name.clone());
         let task = save_headset_mic(
             &v.entry,
@@ -118,10 +141,10 @@ impl InputSource {
             },
             cx,
         );
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
             let ok = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
+            busy.update(cx, |b, cx| {
+                b.0 = false;
                 cx.notify();
             });
             ok
@@ -165,7 +188,7 @@ impl Render for InputSource {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(v) = self.view(cx) else { return div() };
         let Some(settings) = self.core.read(cx).snap().map(|s| s.settings.clone()) else { return div() };
-        let busy = self.busy;
+        let busy = self.busy.read(cx).0;
         let off = v.mode == HeadsetMode::Off;
         let options: Vec<Choice<String>> = v
             .options
@@ -209,7 +232,7 @@ impl Render for InputSource {
         let source: MicProcessingSource = Rc::new(move |cx: &App| {
             let this = weak.upgrade()?;
             let this = this.read(cx);
-            this.view(cx).map(|v| (v.shown.mic_processing, v.mode == HeadsetMode::Off || this.busy))
+            this.view(cx).map(|v| (v.shown.mic_processing, v.mode == HeadsetMode::Off || this.busy.read(cx).0))
         });
         let weak = cx.entity().downgrade();
         let on_change: MicProcessingSave = Rc::new(move |value: MicProcessing, cx: &mut App| {

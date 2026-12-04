@@ -190,6 +190,18 @@ type Go = Rc<dyn Fn(&mut Window, &mut App)>;
 /// The tallest the list of found devices gets in the card to add one
 /// before it scrolls ([`DevicePicker::add_card`])
 const FOUND_MAX_H: f32 = 240.;
+/// The least of it: a device and the start of the next
+pub const FOUND_MIN_H: f32 = 80.;
+/// What the card to add devices takes beside that list, with the page's
+/// footer around it: its title, the scan line, the address field
+const ADD_CARD_REST: f32 = 240.;
+
+/// How tall the list of found devices may get in a window `window_h` high:
+/// the card stays at the bottom of the page ([`super::Page::footer`]), so
+/// it leaves half the window to the saved devices above it
+fn found_max_h(window_h: gpui_kit::Pixels) -> gpui_kit::Pixels {
+    (window_h * 0.5 - px(ADD_CARD_REST)).clamp(px(FOUND_MIN_H), px(FOUND_MAX_H))
+}
 
 /// What the owner sets; [`DevicePicker::set_props`] changes it
 #[derive(Clone, Default)]
@@ -1078,14 +1090,14 @@ impl DevicePicker {
         if self.props.add_apart {
             return div().flex().flex_col().gap(theme::S4).child(saved_list);
         }
-        let add = self.add_card(snap, cx);
+        let add = self.add_card(snap, window, cx);
         div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
     }
 
     /// The card to add devices: a scan and what it found, an address typed
-    /// in. The found list scrolls past a few lines: the card may stay at
-    /// the bottom of the page.
-    pub fn add_card(&mut self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
+    /// in. The found list scrolls past a few lines, fewer in a low window
+    /// ([`found_max_h`]): the card may stay at the bottom of the page.
+    pub fn add_card(&mut self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *cx.palette();
         // The saved ones the scan found too while asked (rssi: seen by it)
         let found: Vec<Device> = picker_devices(snap, self.props.classic_only, false, false)
@@ -1104,7 +1116,13 @@ impl DevicePicker {
             )
             .child(self.head(snap, found.len(), cx))
             .when(!found.is_empty(), |x| {
-                x.child(div().id("found-scroll").max_h(px(FOUND_MAX_H)).overflow_y_scroll().child(list))
+                x.child(
+                    div()
+                        .id("found-scroll")
+                        .max_h(found_max_h(window.viewport_size().height))
+                        .overflow_y_scroll()
+                        .child(list),
+                )
             })
             .when(found.is_empty() && snap.scanning, |x| {
                 x.child(self.list(
