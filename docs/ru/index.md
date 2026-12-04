@@ -79,10 +79,10 @@ BlueCaster передаёт на наушники звук в Hi-Fi-кодека
 | Opus | A2DP Opus из Android, 48 kHz, 256 kbps стерео. В режиме «Авто» стоит ниже aptX Adaptive |
 | SBC XQ | Подтверждён на Sony WH-1000XM4 (552 kbps). Если наушники его отклоняют, используется обычный SBC |
 | FastStream | Только музыка. «Авто» никогда его не выбирает |
-| SSC | Для Galaxy Buds. Только в режиме разработчика. «Авто» никогда его не выбирает |
+| SSC | Для Galaxy Buds. Подтверждён на Galaxy Buds 2 (48 kHz, 24 бит, 192 kbps). Только в режиме разработчика. «Авто» никогда его не выбирает |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05, SSC и FastStream** ещё не проверены на реальных наушниках.
+**aptX HD, aptX Low Latency, Opus, Opus 05 и FastStream** ещё не проверены на реальных наушниках.
 
 ## Режимы захвата звука
 

@@ -218,9 +218,10 @@ pub struct Settings {
     /// the Output and Input Source lists offer every output, the 16-channel
     /// cable and the other side's cable too (only with debug_mode on)
     pub all_audio_devices: bool,
-    /// Developer > "Crossfeed" (off by default, issue #699): in force only
-    /// with debug_mode on ([`Settings::crossfeed`])
-    pub crossfeed: ipc::Crossfeed,
+    /// 3.0.5-beta.11's one crossfeed for every device (issue #699): read
+    /// once into each profile by [`crate::migrate::prepare`], not written
+    #[serde(rename = "crossfeed", skip_serializing)]
+    pub legacy_crossfeed: ipc::Crossfeed,
     /// Developer > "Keyboard and mouse through BlueCaster" (experimental,
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
@@ -268,6 +269,12 @@ pub struct Settings {
     /// `adapter_id` for the next scan or connection; empty: the same as
     /// everything else
     pub auracast_adapter_id: String,
+    /// Adapters > "Hide devices that are not Bluetooth adapters" (on by
+    /// default): the adapter list leaves out USB devices that only look
+    /// like one (a dock's Billboard Device on WinUSB, a chip's debug
+    /// interface with its own driver); off, the looser rules of before
+    /// show them too, in case an adapter is left out (adapter::scan)
+    pub adapter_filter: bool,
 
     /// AFH host channel classification: "auto", "off" or Wi-Fi channels "6,11"
     #[serde(default = "default_afh")]
@@ -462,7 +469,7 @@ impl Default for Settings {
             mute_output: false,
             volume_mixer: false,
             all_audio_devices: false,
-            crossfeed: ipc::Crossfeed::Off,
+            legacy_crossfeed: ipc::Crossfeed::Off,
             hid_host: false,
             debug_mode: false,
             shared_radio_enabled: false,
@@ -482,6 +489,7 @@ impl Default for Settings {
             last_profile: String::new(),
             le_audio_experimental: false,
             hearing_aids: false,
+            adapter_filter: true,
             le_audio_low_latency: false,
             auto_codec: true,
             max_media_payload: None,
@@ -597,11 +605,6 @@ impl Settings {
         let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
         (self.debug_mode && self.shared_radio_enabled && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
             .then(|| (self.shared_radio_adapter.clone(), peers))
-    }
-
-    /// The crossfeed in force: off outside developer mode
-    pub fn crossfeed(&self) -> ipc::Crossfeed {
-        if self.debug_mode { self.crossfeed } else { ipc::Crossfeed::Off }
     }
 
     /// Whether a stream mutes the default output device

@@ -79,10 +79,10 @@ Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 | Opus | A2DP-Opus von Android, 48 kHz, 256 kbps Stereo. Bei automatischer Auswahl hinter aptX Adaptive |
 | SBC XQ | Mit einem Sony WH-1000XM4 bestätigt (552 kbps). Lehnen die Kopfhörer es ab, verwendet BlueCaster normales SBC |
 | FastStream | Nur Musik. Die automatische Auswahl wählt es nie |
-| SSC | Für Galaxy Buds. Nur im Entwicklermodus. Die automatische Auswahl wählt es nie |
+| SSC | Für Galaxy Buds. Mit Galaxy Buds 2 bestätigt (48 kHz, 24 Bit, 192 kbps). Nur im Entwicklermodus. Die automatische Auswahl wählt es nie |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05, SSC und FastStream** sind noch nicht mit echten Kopfhörern geprüft.
+**aptX HD, aptX Low Latency, Opus, Opus 05 und FastStream** sind noch nicht mit echten Kopfhörern geprüft.
 
 ## Aufnahmemodi
 

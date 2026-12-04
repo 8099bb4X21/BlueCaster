@@ -196,6 +196,61 @@ impl Stack {
         self.le_keys_of_classic(addr).ok_or_else(|| outcome_of(addr))
     }
 
+    /// The LE bonds of the identity `addr` with their keys (to put back with
+    /// [`Stack::restore_le_bond`]); none without LE
+    pub fn le_bonds_of(&self, addr: &[u8; 6]) -> Vec<ImportedLeBond> {
+        (0..self.le_device_db_max_count())
+            .filter_map(|i| {
+                let e = self.le_device_db_info(i).filter(|e| e.addr == *addr)?;
+                let k = self.le_device_db_encryption(i)?;
+                Some(ImportedLeBond {
+                    identity_addr_type: e.addr_type,
+                    identity_addr: e.addr,
+                    irk: e.irk,
+                    ltk: k.ltk,
+                    key_size: k.key_size,
+                    ediv: k.ediv,
+                    rand: k.rand,
+                    authenticated: k.authenticated,
+                    secure_connection: k.secure_connection,
+                })
+            })
+            .collect()
+    }
+
+    /// Puts an LE bond back ([`Stack::le_bonds_of`] gave it): BTstack's
+    /// device database and its TLV store have it again. False without LE or
+    /// room.
+    pub fn restore_le_bond(&self, bond: &ImportedLeBond) -> bool {
+        if !self.le_initialized() {
+            return false;
+        }
+        let (mut addr, mut irk, mut ltk, mut rand) = (bond.identity_addr, bond.irk, bond.ltk, bond.rand);
+        // SAFETY: on the BTstack thread after le_init; the buffers have the
+        // sizes BTstack reads (6, 16, 8, 16 bytes) and are copied.
+        let index =
+            unsafe { ffi::le_device_db_add(c_int::from(bond.identity_addr_type), addr.as_mut_ptr(), irk.as_mut_ptr()) };
+        let Ok(index) = usize::try_from(index) else {
+            tracing::warn!(target: "le", "the LE bond of {} could not be put back: no room", addr_str(&addr));
+            return false;
+        };
+        // SAFETY: as above; index is the slot le_device_db_add returned.
+        unsafe {
+            ffi::le_device_db_encryption_set(
+                index as c_int,
+                bond.ediv,
+                rand.as_mut_ptr(),
+                ltk.as_mut_ptr(),
+                c_int::from(bond.key_size),
+                c_int::from(bond.authenticated),
+                0,
+                c_int::from(bond.secure_connection),
+            );
+        }
+        tracing::info!(target: "le", "the LE bond of {} put back", addr_str(&addr));
+        true
+    }
+
     /// Adds the LE bond `bond` of the classic device `classic` (keys taken
     /// from Windows) as SM would after CTKD. A device that has LE keys
     /// already keeps them (they are the newer ones). Needs LE (SM).
@@ -517,13 +572,24 @@ extern "C" fn bluecaster_rs_ctkd_from_le(
             std::ptr::copy_nonoverlapping(addr, a.as_mut_ptr(), 6);
             std::ptr::copy_nonoverlapping(key, k.as_mut_ptr(), 16);
         }
-        let existing = crate::LINK_KEYS.with(|s| s.borrow_mut().as_mut().and_then(|s| s.get(&a))).map(|(_, t)| t);
-        let outcome = from_le_decision(why, u8::try_from(addr_type).unwrap_or(u8::MAX), key_type, existing);
+        let older = crate::LINK_KEYS.with(|s| s.borrow_mut().as_mut().and_then(|s| s.get(&a)));
+        let outcome =
+            from_le_decision(why, u8::try_from(addr_type).unwrap_or(u8::MAX), key_type, older.map(|(_, t)| t));
         crate::LINK_KEYS.with(|s| {
             let mut s = s.borrow_mut();
             let Some(s) = s.as_mut() else { return };
             match outcome {
-                FromLe::Stored | FromLe::Replaced => s.put(&a, &k, key_type),
+                FromLe::Replaced => {
+                    // Issue #671: OnePlus Buds Pro 4 agreed to the derived
+                    // key in pairing mode and kept their classic one, so
+                    // the next classic connection failed with ours. The
+                    // older key is kept for that case.
+                    if let Some((older, older_type)) = older {
+                        s.keep_replaced(&a, &older, older_type);
+                    }
+                    s.put(&a, &k, key_type);
+                }
+                FromLe::Stored => s.put(&a, &k, key_type),
                 FromLe::Dropped => s.delete(&a),
                 _ => {}
             }

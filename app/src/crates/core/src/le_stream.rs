@@ -195,6 +195,16 @@ pub struct LeAudioPath {
     channel_mask: u32,
 }
 
+/// Where a stream's audio goes: what it passes on the way differs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeAudioTo {
+    /// A device (earbuds, headphones): with the crossfeed
+    Device,
+    /// A broadcast: without a matrix, with the fronts' EQ and width of its
+    /// settings after the downmix
+    Broadcast,
+}
+
 impl LeAudioPath {
     /// The capture source for `source` (application capture is not
     /// supported with LE Audio: error.le_audio_capture before this)
@@ -212,14 +222,16 @@ impl LeAudioPath {
         }
     }
 
-    /// Starts capture and encoding for the stream `started` (`mix`: the
-    /// broadcast's matrix mixer, else the fixed downmix; `gain`: the
+    /// Starts capture and encoding for the stream `started` (`to`: a
+    /// device or a broadcast; `mix`: the matrix mixer, else the fixed
+    /// downmix; `gain`: the
     /// broadcast's volume, else the audio as it comes; `channels`: the
     /// device's channel settings, else as planned)
     pub fn start(
         source: &SourceRequest,
         started: &LeStreamStarted,
         stats: Arc<LinkStats>,
+        to: LeAudioTo,
         mix: Option<pipeline::mix::MixHandle>,
         gain: Option<pipeline::gain::GainHandle>,
         channels: Option<pipeline::channels::ChannelsHandle>,
@@ -244,7 +256,12 @@ impl LeAudioPath {
                 channel_mask,
                 buffer: BufferPreset::Standard,
                 media_eq: Some(crate::media_eq::handle()),
-                crossfeed: Some(crate::crossfeed::handle()),
+                // A stream to a device only: a broadcast has none
+                crossfeed: (to == LeAudioTo::Device).then(crate::crossfeed::handle),
+                // A broadcast without a matrix: the fronts' EQ and width of
+                // the broadcast's settings after the downmix
+                stereo_post: (to == LeAudioTo::Broadcast && mix.is_none())
+                    .then(|| crate::matrix_mix::handle(crate::matrix_mix::Target::Auracast)),
                 mix,
                 gain,
                 channels,
@@ -726,11 +743,13 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut switch_default_again = false;
     // The TWS matrix mixer (developer mode), when turned on: from the
     // stream's start on, its cells followed while it runs
+    crate::matrix_mix::set_developer(inner.developer());
     let tws_mix = crate::matrix_mix::tws_for_stream(inner.config_dir());
     let mut audio = match LeAudioPath::start(
         &source,
         &started,
         host.stats().clone(),
+        LeAudioTo::Device,
         tws_mix.clone(),
         None,
         Some(crate::le_channels::handle()),
@@ -848,6 +867,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                         s,
                         &started,
                         host.stats().clone(),
+                        LeAudioTo::Device,
                         tws_mix.clone(),
                         None,
                         Some(crate::le_channels::handle()),
@@ -1137,6 +1157,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                         &source,
                         &started,
                         host.stats().clone(),
+                        LeAudioTo::Device,
                         tws_mix.clone(),
                         None,
                         Some(crate::le_channels::handle()),
@@ -1297,6 +1318,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             &source,
             &started,
             host.stats().clone(),
+            LeAudioTo::Device,
             tws_mix.clone(),
             None,
             Some(crate::le_channels::handle()),
@@ -1602,7 +1624,15 @@ fn broadcast_once(
     // volume and mute it follows)
     let mut volume = crate::broadcast_volume::Session::new(source, req.mutes_output(source));
     let gain = Some(crate::broadcast_volume::gain());
-    let mut audio = match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+    let mut audio = match LeAudioPath::start(
+        source,
+        &started,
+        host.stats().clone(),
+        LeAudioTo::Broadcast,
+        mix.clone(),
+        gain.clone(),
+        None,
+    ) {
         Ok(a) => a,
         Err(e) => {
             tracing::error!("Auracast: audio capture: {e}");
@@ -1709,7 +1739,15 @@ fn broadcast_once(
                             break;
                         }
                     }
-                    match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+                    match LeAudioPath::start(
+                        source,
+                        &started,
+                        host.stats().clone(),
+                        LeAudioTo::Broadcast,
+                        mix.clone(),
+                        gain.clone(),
+                        None,
+                    ) {
                         Ok(a) => audio = a,
                         Err(e) => {
                             tracing::error!("Auracast: audio capture after the new configuration: {e}");
@@ -1729,7 +1767,15 @@ fn broadcast_once(
             // the same queue (silence goes out in between)
             tracing::info!("Auracast: source {:?} -> {:?}", source, next);
             audio.stop_now();
-            match LeAudioPath::start(&next, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+            match LeAudioPath::start(
+                &next,
+                &started,
+                host.stats().clone(),
+                LeAudioTo::Broadcast,
+                mix.clone(),
+                gain.clone(),
+                None,
+            ) {
                 Ok(a) => {
                     audio = a;
                     *source = next;
@@ -1737,7 +1783,15 @@ fn broadcast_once(
                 }
                 Err(e) => {
                     tracing::error!("Auracast: audio capture of the new source: {e}");
-                    match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+                    match LeAudioPath::start(
+                        source,
+                        &started,
+                        host.stats().clone(),
+                        LeAudioTo::Broadcast,
+                        mix.clone(),
+                        gain.clone(),
+                        None,
+                    ) {
                         Ok(a) => {
                             audio = a;
                             // The request says the new source: back to this one
@@ -2161,7 +2215,14 @@ fn connect_devices(
                     if e == bt_host::LE_NO_LINK && seen && attempt < LINK_TRIES && !stopped() {
                         continue;
                     }
-                    return Err(Msg::with("error.le_audio_connect", &[&e]));
+                    // The device does not take the saved keys (paired with
+                    // another adapter, or reset): pairing again is the way
+                    let key = if e.starts_with("encryption failed") {
+                        "error.le_audio_pairing_lost"
+                    } else {
+                        "error.le_audio_connect"
+                    };
+                    return Err(Msg::with(key, &[&e]));
                 }
             }
         }
@@ -2286,6 +2347,7 @@ mod tests {
             "error.le_audio_developer",
             "error.le_audio_capture",
             "error.le_audio_unavailable",
+            "error.le_audio_pairing_lost",
         ] {
             assert_ne!(Msg::new(key).english(), key);
         }
