@@ -423,7 +423,7 @@ zhcn.RestoreFailed=未能将适配器完全还给 Windows：适配器可能已�
 zhtw.RestoreFailed=無法將介面卡完全交還給 Windows：介面卡可能已拔除，或 Windows 再次選擇了 WinUSB。請插入介面卡，在裝置管理員中以滑鼠右鍵按一下它，選擇「解除安裝裝置」，然後拔除並重新插入（請參閱設定指南中的「在裝置管理員中手動操作」）。
 uk.RestoreFailed=Не вдалося повністю повернути адаптер до Windows: можливо, його від'єднано або Windows знову вибрала WinUSB. Під'єднайте адаптер, клацніть його правою кнопкою в диспетчері пристроїв, виберіть «Видалити пристрій», потім від'єднайте й під'єднайте його знову (див. «Вручну в диспетчері пристроїв» у посібнику з налаштування).
 ru.RestoreFailed=Не удалось полностью вернуть адаптер в Windows: возможно, он отключён или Windows снова выбрала WinUSB. Подключите адаптер, щёлкните его правой кнопкой в диспетчере устройств, выберите «Удалить устройство», затем отключите и снова подключите его (см. «Вручную в диспетчере устройств» в руководстве по настройке).
-tr.RestoreFailed=Bağdaştırıcı Windows'a tamamen geri verilemedi: bağdaştırıcı takılı olmayabilir veya Windows yeniden WinUSB'yi seçmiş olabilir. Bağdaştırıcıyı takın, Aygıt Yöneticisi'nde sağ tıklayıp Cihazı kaldır'ı seçin, ardından çıkarıp yeniden takın (kurulum kılavuzundaki "By hand in Device Manager" bölümüne bakın).
+tr.RestoreFailed=Bağdaştırıcı Windows'a tamamen geri verilemedi: bağdaştırıcı takılı olmayabilir veya Windows yeniden WinUSB'yi seçmiş olabilir. Bağdaştırıcıyı takın, Aygıt Yöneticisi'nde sağ tıklayıp Cihazı kaldır'ı seçin, ardından çıkarıp yeniden takın (kurulum kılavuzundaki "Aygıt Yöneticisi'nde el ile" bölümüne bakın).
 
 ; The Start Menu task, beside Setup's own CreateDesktopIcon (worded as each
 ; language's CreateDesktopIcon)
