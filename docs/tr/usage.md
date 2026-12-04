@@ -307,6 +307,7 @@ Bağdaştırıcılar ekranı USB Bluetooth bağdaştırıcılarınızı gösteri
 - Geri yükleme, Windows'un bu bağdaştırıcı üzerinden eşleştirdiği cihazlar için BlueCaster'daki daha yeni eşleştirmeleri de Windows'a kopyalar. Bu cihazlar daha sonra Windows'ta yeniden eşleştirme gerekmeden bağlanır.
 - **Bluetooth yongası** bölümünde **Üretici yazılımını indir**, **İndirme sayfasını aç** ve **Üretici yazılımı klasörünü aç** düğmeleri bulunur (bkz. [Üretici yazılımı](setup#firmware)). Diğer üreticilerin bağdaştırıcıları, üretici yazılımlarının nereden geldiğini gösterir, örneğin **MediaTek sürücüsünden** veya **Gerekmiyor**.
 - Üretici yazılımı Realtek'in Windows sürücüsünden gelen bir Realtek bağdaştırıcıda **Özel üretici yazılımı kullan** düğmesi bulunur. **Sürücünün üretici yazılımını kullan** sürücünün üretici yazılımına geri döner.
+- Üretici yazılımı, donanım üreticisinin Windows sürücüsünden geliyorsa **Üretici yazılımı** bölümü dosya adını ve sürücü sürümünü gösterir.
 
 {: .note }
 **Sınırlama:** Geri yükleme, LE anahtarlarını Windows'a kopyalamaz. Windows'un LE üzerinden kullandığı bir cihazın (LE Audio) Windows'ta yeniden eşleştirilmesi gerekir. Geliştirici modu LE anahtarlarını kopyalamayı deneyebilir (bkz. [Hata ayıklama](advanced#developer-debug)).
