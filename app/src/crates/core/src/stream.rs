@@ -881,6 +881,13 @@ fn source_mask(opened: &Option<(DeviceSource, Capture)>) -> u32 {
     opened.as_ref().map_or(0, |(_, c)| c.channel_mask())
 }
 
+/// Whether a source's new format or speakers need the pipeline anew. A
+/// mask not stated is the usual one of the channel count, so application
+/// capture and a stereo device count as the same
+fn source_changed(old: (Format, u32), new: (Format, u32)) -> bool {
+    old.0 != new.0 || !pipeline::mix::same_speakers(usize::from(new.0.channels), old.1, new.1)
+}
+
 /// Starts what [`open_source`] opened, into the running pipeline
 fn start_source(
     opened: Option<(DeviceSource, Capture)>,
@@ -2564,7 +2571,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             };
             let new_format = source_format(&opened, format.sample_rate);
             let new_mask = source_mask(&opened);
-            if new_format != input_format || new_mask != input_mask {
+            if source_changed((input_format, input_mask), (new_format, new_mask)) {
                 tracing::debug!(
                     "audio source: format {input_format:?} (mask 0x{input_mask:x}) -> {new_format:?} (mask 0x{new_mask:x}), starting the pipeline anew"
                 );
@@ -2702,9 +2709,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 dev.detach();
                 let new_format = capture.format();
                 let new_mask = capture.channel_mask();
-                if new_format != input_format || new_mask != input_mask {
+                if source_changed((input_format, input_mask), (new_format, new_mask)) {
                     tracing::info!(
-                        "audio capture: format {} Hz {} ch {:?} -> {} Hz {} ch {:?}, starting the pipeline anew",
+                        "audio capture: format {} Hz {} ch {:?} (mask 0x{input_mask:x}) -> {} Hz {} ch {:?} (mask 0x{new_mask:x}), starting the pipeline anew",
                         input_format.sample_rate,
                         input_format.channels,
                         input_format.sample_format,

@@ -383,6 +383,12 @@ pub fn unused_speakers(channels: usize, mask: u32) -> u32 {
         .fold(0, |all, bit| all | bit)
 }
 
+/// Whether two masks name the same speakers for a source of `channels`
+/// (0, or a mask with too few bits, is the usual one of the count)
+pub fn same_speakers(channels: usize, a: u32, b: u32) -> bool {
+    speakers(channels, a) == speakers(channels, b)
+}
+
 /// The columns the source has (a back centre speaker counts as the back
 /// left and right)
 pub fn present_columns(channels: usize, mask: u32) -> [bool; INPUTS] {
@@ -1345,6 +1351,9 @@ mod tests {
         assert!(close(out[0], 0.5) && close(out[1], 0.5) && out[2] == 0.0, "{out:?}");
         // A top speaker has no column
         assert_eq!(unused_speakers(3, 0x1003), 0x1000);
+        // A mask not stated is the usual one of the count
+        assert!(same_speakers(2, 0, 0x3) && same_speakers(6, 0, 0x3F));
+        assert!(!same_speakers(6, 0x3F, 0x60F));
     }
 
     #[test]
