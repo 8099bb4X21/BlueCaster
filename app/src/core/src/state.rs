@@ -3254,7 +3254,8 @@ impl CoreState {
 
     /// device.repair: the pairing keys of the device (every member of its
     /// coordinated set) go, its name, profiles and settings stay; a session
-    /// with it ends first (its keys are in use)
+    /// with it ends first (its keys are in use) -> how many of its
+    /// addresses had keys on the adapter in use
     fn repair_device(&self, address: &str, le_audio: bool) -> Result<Value, ErrorInfo> {
         let Some(addr) = bt_host::parse_addr(address) else {
             return Err(err("device.invalid_address", "error.invalid_address_format"));
@@ -3283,7 +3284,7 @@ impl CoreState {
             bt_host::addr_str(&addr),
             members.len()
         );
-        Ok(Value::Null)
+        Ok(Value::from(had))
     }
 
     /// The virtual cables taken into use (issue #86): once one came after it

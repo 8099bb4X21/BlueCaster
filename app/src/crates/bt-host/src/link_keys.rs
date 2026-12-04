@@ -18,7 +18,10 @@
 //! other's key. The stack starts on the shared file and takes the adapter's
 //! own once it read the adapter's address
 //! ([`FileLinkKeyStore::open_for_adapter`]; the first start on an adapter
-//! copies the shared file). The shared file stays the latest key of each
+//! copies the shared file, each line marked `copied` until the adapter
+//! stores its own key of that device: deleting a copied key leaves the
+//! shared file's alone, it is another adapter's). The shared file stays
+//! the latest key of each
 //! device, whichever adapter made it: the adapter files write their keys
 //! through to it, and what reads keys without an adapter (the device list,
 //! the copy to the service) reads it.
@@ -44,7 +47,16 @@ pub struct FileLinkKeyStore {
     entries: Vec<LinkKeyEntry>,
     /// An adapter's file: the shared file its keys are written through to
     shared: Option<PathBuf>,
+    /// An adapter's file: the devices whose key came with the copy of the
+    /// shared file (another adapter may have made it), not from a pairing
+    /// on this adapter
+    copied: Vec<[u8; 6]>,
 }
+
+/// The fourth word of a line in an adapter's file whose key was copied
+/// from the shared file (older builds read three words and only the
+/// shared file)
+const COPIED: &str = "copied";
 
 /// The link key file of the adapter with the public address `local`
 /// (display order), beside the shared file `shared`: `link_keys.txt` ->
@@ -106,10 +118,18 @@ impl FileLinkKeyStore {
 
     fn load(file: &Path) -> FileLinkKeyStore {
         let path = file.to_path_buf();
-        let entries: Vec<LinkKeyEntry> = win_sys::dpapi::read_secret(&path)
-            .map(|bytes| String::from_utf8_lossy(&bytes).lines().filter_map(parse_line).take(MAX_LINK_KEYS).collect())
+        let lines: Vec<(LinkKeyEntry, bool)> = win_sys::dpapi::read_secret(&path)
+            .map(|bytes| {
+                String::from_utf8_lossy(&bytes)
+                    .lines()
+                    .filter_map(|l| Some((parse_line(l)?, l.split_whitespace().nth(3) == Some(COPIED))))
+                    .take(MAX_LINK_KEYS)
+                    .collect()
+            })
             .unwrap_or_default();
-        FileLinkKeyStore { path, entries, shared: None }
+        let copied = lines.iter().filter(|(_, c)| *c).map(|(e, _)| e.addr).collect();
+        let entries = lines.into_iter().map(|(e, _)| e).collect();
+        FileLinkKeyStore { path, entries, shared: None, copied }
     }
 
     /// The keys of the adapter with the public address `local`: its own
@@ -124,6 +144,7 @@ impl FileLinkKeyStore {
         } else {
             let mut store = FileLinkKeyStore::open(shared);
             store.path = path;
+            store.copied = store.entries.iter().map(|e| e.addr).collect();
             store.save();
             tracing::info!("link keys: the first start on this adapter: its keys start as a copy of the shared file");
             store
@@ -154,7 +175,12 @@ impl FileLinkKeyStore {
     fn save(&self) {
         let mut text = String::from("# BTstack link key database \u{2014} do not edit while app is running\n");
         for e in &self.entries {
-            text.push_str(&format_entry(e));
+            let line = format_entry(e);
+            if self.copied.contains(&e.addr) {
+                text.push_str(&format!("{} {COPIED}\n", line.trim_end()));
+            } else {
+                text.push_str(&line);
+            }
         }
         if let Err(e) = win_sys::dpapi::write_secret(&self.path, text.as_bytes()) {
             tracing::error!("link keys: cannot write the file: {e}");
@@ -210,6 +236,8 @@ impl LinkKeyStore for FileLinkKeyStore {
     }
 
     fn put(&mut self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
+        // This adapter's own key from now on
+        self.copied.retain(|a| a != addr);
         match self.entries.iter_mut().find(|e| &e.addr == addr) {
             Some(e) => {
                 e.key = *key;
@@ -217,7 +245,8 @@ impl LinkKeyStore for FileLinkKeyStore {
             }
             None => {
                 if self.entries.len() >= MAX_LINK_KEYS {
-                    self.entries.remove(0);
+                    let oldest = self.entries.remove(0);
+                    self.copied.retain(|a| *a != oldest.addr);
                 }
                 self.entries.push(LinkKeyEntry { addr: *addr, key: *key, key_type });
             }
@@ -234,12 +263,15 @@ impl LinkKeyStore for FileLinkKeyStore {
     fn delete(&mut self, addr: &[u8; 6]) {
         let gone: Vec<LinkKeyEntry> = self.entries.iter().filter(|e| &e.addr == addr).cloned().collect();
         if !gone.is_empty() {
+            let was_copied = self.copied.contains(addr);
+            self.copied.retain(|a| a != addr);
             self.entries.retain(|e| &e.addr != addr);
             self.save();
             tracing::info!("link keys: deleted the key of {}", crate::events::addr_str(addr));
             // The shared file's copy goes with it if it is this pairing's
-            // (another adapter's key of the device stays)
-            if let Some(shared) = &self.shared {
+            // (another adapter's key of the device stays, and so does one
+            // this adapter only copied from the shared file)
+            if let Some(shared) = self.shared.as_ref().filter(|_| !was_copied) {
                 let mut s = FileLinkKeyStore::open(shared);
                 if s.entries.iter().any(|e| gone.contains(e)) {
                     s.delete(addr);
@@ -351,6 +383,15 @@ mod tests {
         assert_eq!(FileLinkKeyStore::open(&shared).get(&dev).unwrap().0, [2; 16]);
         assert_eq!(entries_for_adapter(&shared, Some(&b))[0].key, [2; 16]);
         assert_eq!(entries_for_adapter(&shared, Some(&[0xC3; 6]))[0].key, [2; 16]);
+        // A key an adapter only copied from the shared file (B's here) does
+        // not take the shared file's with it, also after a restart
+        let c = [0xC3; 6];
+        drop(FileLinkKeyStore::open_for_adapter(&shared, &c));
+        let mut on_c = FileLinkKeyStore::open_for_adapter(&shared, &c);
+        assert_eq!(on_c.get(&dev).unwrap().0, [2; 16]);
+        on_c.delete(&dev);
+        assert!(on_c.get(&dev).is_none());
+        assert_eq!(FileLinkKeyStore::open(&shared).get(&dev).unwrap().0, [2; 16]);
         // A's key going does not take B's copy in the shared file
         on_a.delete(&dev);
         assert_eq!(FileLinkKeyStore::open(&shared).get(&dev).unwrap().0, [2; 16]);

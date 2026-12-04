@@ -196,9 +196,6 @@ impl Stack {
         self.le_keys_of_classic(addr).ok_or_else(|| outcome_of(addr))
     }
 
-    /// Adds the LE bond `bond` of the classic device `classic` (keys taken
-    /// from Windows) as SM would after CTKD. A device that has LE keys
-    /// already keeps them (they are the newer ones). Needs LE (SM).
     /// The LE bonds of the identity `addr` with their keys (to put back with
     /// [`Stack::restore_le_bond`]); none without LE
     pub fn le_bonds_of(&self, addr: &[u8; 6]) -> Vec<ImportedLeBond> {
@@ -254,6 +251,9 @@ impl Stack {
         true
     }
 
+    /// Adds the LE bond `bond` of the classic device `classic` (keys taken
+    /// from Windows) as SM would after CTKD. A device that has LE keys
+    /// already keeps them (they are the newer ones). Needs LE (SM).
     pub fn add_le_bond_of_classic(&self, classic: &[u8; 6], bond: &ImportedLeBond) -> LeBondAdded {
         if !self.le_initialized() {
             return LeBondAdded::NoLe;

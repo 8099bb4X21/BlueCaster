@@ -725,13 +725,15 @@ impl DevicePicker {
             cx,
         );
         cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-            let done = task.await.is_some();
+            // How many of its addresses had keys on this adapter
+            let removed = task.await.map(|v| v.as_u64().unwrap_or(0));
             let _ = cx.update(|window, cx| {
                 window.close_dialog(cx);
-                // The keys are gone: what is left to do (the pairing itself
-                // shows on the next connection)
-                if done {
-                    app::notify(t("ui.device.repair_done"), app::NoticeKind::Info, cx);
+                // The keys are gone (or there were none here): what is left
+                // to do (the pairing itself shows on the next connection)
+                if let Some(removed) = removed {
+                    let text = if removed > 0 { t("ui.device.repair_done") } else { t("ui.device.repair_none") };
+                    app::notify(text, app::NoticeKind::Info, cx);
                 }
                 let _ = this.update(cx, |this, cx| {
                     this.busy = false;

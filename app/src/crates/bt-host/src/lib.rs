@@ -59,7 +59,8 @@ use app::{HostApp, Job, Setup};
 pub use btstack_sys::{CtkdOutcome, ImportedLeBond, LeBondAdded, LeKeys, expect_transport_loss, set_ctkd};
 
 /// The pairing keys of a device [`BtHost::take_pairing`] took out of the
-/// stack, kept in memory only (no Debug: they are secrets)
+/// stack (no Debug: they are secrets)
+#[derive(Clone)]
 pub struct PairingBackup {
     pub addr: [u8; 6],
     /// The adapter they were taken from (None: its address was not read)
@@ -69,6 +70,82 @@ pub struct PairingBackup {
 }
 
 impl PairingBackup {
+    /// A backup of a link key alone, as [`BtHost::take_pairing`] makes one
+    /// (for tests of what keeps the backups)
+    #[doc(hidden)]
+    pub fn of_link_key(addr: [u8; 6], adapter: Option<[u8; 6]>, key: [u8; 16], key_type: i32) -> PairingBackup {
+        PairingBackup { addr, adapter, link_key: Some((key, key_type)), le_bonds: Vec::new() }
+    }
+
+    /// The backup as one line of text, for a file encrypted like the link
+    /// keys ([`PairingBackup::from_line`] reads it): the device, the
+    /// adapter (`-`: not known), then `K` key type for the link key and
+    /// `B` ... for each LE bond
+    pub fn to_line(&self) -> String {
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let mut line = format!("{} {}", hex(&self.addr), self.adapter.map_or("-".into(), |a| hex(&a)));
+        if let Some((key, key_type)) = &self.link_key {
+            line.push_str(&format!(" K {} {key_type}", hex(key)));
+        }
+        for b in &self.le_bonds {
+            line.push_str(&format!(
+                " B {} {} {} {} {} {} {} {} {}",
+                b.identity_addr_type,
+                hex(&b.identity_addr),
+                hex(&b.irk),
+                hex(&b.ltk),
+                b.key_size,
+                b.ediv,
+                hex(&b.rand),
+                u8::from(b.authenticated),
+                u8::from(b.secure_connection)
+            ));
+        }
+        line
+    }
+
+    /// A backup from its line ([`PairingBackup::to_line`]); None for a
+    /// line that is not one
+    pub fn from_line(line: &str) -> Option<PairingBackup> {
+        fn bytes<const N: usize>(s: &str) -> Option<[u8; N]> {
+            let s = s.as_bytes();
+            if s.len() != N * 2 {
+                return None;
+            }
+            let digit = |c: u8| char::from(c).to_digit(16);
+            let mut out = [0u8; N];
+            for (i, o) in out.iter_mut().enumerate() {
+                *o = (digit(s[i * 2])? * 16 + digit(s[i * 2 + 1])?) as u8;
+            }
+            Some(out)
+        }
+        let mut t = line.split_whitespace();
+        let addr = bytes::<6>(t.next()?)?;
+        let adapter = match t.next()? {
+            "-" => None,
+            a => Some(bytes::<6>(a)?),
+        };
+        let mut backup = PairingBackup { addr, adapter, link_key: None, le_bonds: Vec::new() };
+        while let Some(kind) = t.next() {
+            match kind {
+                "K" => backup.link_key = Some((bytes::<16>(t.next()?)?, t.next()?.parse().ok()?)),
+                "B" => backup.le_bonds.push(ImportedLeBond {
+                    identity_addr_type: t.next()?.parse().ok()?,
+                    identity_addr: bytes::<6>(t.next()?)?,
+                    irk: bytes::<16>(t.next()?)?,
+                    ltk: bytes::<16>(t.next()?)?,
+                    key_size: t.next()?.parse().ok()?,
+                    ediv: t.next()?.parse().ok()?,
+                    rand: bytes::<8>(t.next()?)?,
+                    authenticated: t.next()? == "1",
+                    secure_connection: t.next()? == "1",
+                }),
+                _ => return None,
+            }
+        }
+        Some(backup)
+    }
+
     /// No key was taken: nothing to put back
     pub fn is_empty(&self) -> bool {
         self.link_key.is_none() && self.le_bonds.is_empty()
@@ -2321,14 +2398,14 @@ impl BtHost {
     }
 
     /// Takes the pairing keys of `addr` out of the running stack, the
-    /// adapter's own ones only (its link key, its LE bonds with `le`), and
-    /// hands them back for [`BtHost::restore_pairing`]: the next connection
-    /// pairs anew, and if that fails the keys go back. The other adapters'
-    /// keys of the device stay (they may still work there). None when the
-    /// stack did not answer.
-    pub fn take_pairing(&self, addr: [u8; 6], le: bool) -> Option<PairingBackup> {
+    /// adapter's own ones only (its link key with `classic`, its LE bonds
+    /// with `le`), and hands them back for [`BtHost::restore_pairing`]: the
+    /// next connection pairs anew, and if that fails the keys go back. The
+    /// other adapters' keys of the device stay (they may still work there).
+    /// None when the stack did not answer.
+    pub fn take_pairing(&self, addr: [u8; 6], classic: bool, le: bool) -> Option<PairingBackup> {
         self.call(Duration::from_secs(2), move |app, s| {
-            let link_key = s.link_key(&addr);
+            let link_key = if classic { s.link_key(&addr) } else { None };
             if link_key.is_some() {
                 s.drop_link_key(&addr);
             }
@@ -2348,12 +2425,14 @@ impl BtHost {
 
     /// Puts back what [`BtHost::take_pairing`] took, where the device has
     /// no new keys yet (a pairing anew that succeeded stays). How many keys
-    /// went back; None when the stack did not answer.
-    pub fn restore_pairing(&self, backup: PairingBackup) -> Option<usize> {
+    /// went back; None when they could not go back now (the stack did not
+    /// answer, or it runs another adapter): the caller keeps the backup.
+    pub fn restore_pairing(&self, backup: &PairingBackup) -> Option<usize> {
+        let backup = backup.clone();
         self.call(Duration::from_secs(2), move |app, s| {
             if backup.adapter.is_some() && app.adapter_address() != backup.adapter {
                 tracing::warn!("pairing of {}: another adapter runs now, not put back", addr_str(&backup.addr));
-                return 0;
+                return None;
             }
             let mut back = 0;
             if let Some((key, key_type)) = backup.link_key
@@ -2366,8 +2445,9 @@ impl BtHost {
                 back += backup.le_bonds.iter().filter(|b| s.restore_le_bond(b)).count();
             }
             tracing::info!("pairing of {}: {back} key(s) put back", addr_str(&backup.addr));
-            back
+            Some(back)
         })
+        .flatten()
     }
 
     /// Drops the LE bond of the identity `addr` (and the SIRK kept with it)
@@ -2864,5 +2944,41 @@ mod local_name_tests {
         assert!(name.len() <= 248, "{}", name.len());
         assert!(name.ends_with(" (BlueCaster)"));
         assert!(name.starts_with("あああ"));
+    }
+}
+
+#[cfg(test)]
+mod pairing_backup_tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_reads_back_from_its_line() {
+        let bond = ImportedLeBond {
+            identity_addr_type: 1,
+            identity_addr: [1, 2, 3, 4, 5, 6],
+            irk: [0x11; 16],
+            ltk: [0x22; 16],
+            key_size: 16,
+            ediv: 0xBEEF,
+            rand: [0x33; 8],
+            authenticated: true,
+            secure_connection: false,
+        };
+        let backup = PairingBackup {
+            addr: [1, 2, 3, 4, 5, 6],
+            adapter: Some([0xA1; 6]),
+            link_key: Some(([0x44; 16], 7)),
+            le_bonds: vec![bond, ImportedLeBond { secure_connection: true, ..bond }],
+        };
+        let read = PairingBackup::from_line(&backup.to_line()).unwrap();
+        assert_eq!((read.addr, read.adapter, read.link_key), (backup.addr, backup.adapter, backup.link_key));
+        assert_eq!(read.le_bonds, backup.le_bonds);
+        // A link key alone, the adapter not known
+        let alone = PairingBackup::of_link_key([9; 6], None, [8; 16], 4);
+        let read = PairingBackup::from_line(&alone.to_line()).unwrap();
+        assert_eq!((read.adapter, read.link_key, read.le_bonds.len()), (None, Some(([8; 16], 4)), 0));
+        for bad in ["", "010203040506", "010203040506 - K 44", "010203040506 - X"] {
+            assert!(PairingBackup::from_line(bad).is_none(), "{bad}");
+        }
     }
 }
