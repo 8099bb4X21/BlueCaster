@@ -28,6 +28,10 @@ pub const MIC_PRESETS: [&str; 16] = [
     "48_2_2", "32_1_gs", "32_2_gs", "48_1_gs", "48_2_gs",
 ];
 
+/// The media presets Developer > Debug offers (le-audio presets.rs)
+pub const MEDIA_PRESETS: [&str; 10] =
+    ["16_2_2", "24_2_2", "32_2_2", "48_2_2", "48_4_2", "48_6_2", "32_2_1", "48_2_1", "48_4_1", "48_6_1"];
+
 /// When vendors' protocols are used, in the order the select lists them
 pub const VENDOR_MODES: [VendorMode; 3] = [VendorMode::Auto, VendorMode::Always, VendorMode::Never];
 
@@ -266,6 +270,7 @@ mod tests {
         assert_eq!(le_number("  ", 15), None);
         assert_eq!(le_number("99", 15), Some(15));
         assert_eq!(MIC_PRESETS.len(), 16);
+        assert_eq!(MEDIA_PRESETS.len(), 10);
     }
 
     #[test]

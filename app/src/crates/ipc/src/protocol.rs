@@ -1543,6 +1543,8 @@ pub struct DevDebug {
     pub le_realign_off: bool,
     /// The LE Audio microphone's preset, taken as it is; empty: as planned
     pub le_mic_preset: String,
+    /// The LE Audio media preset, taken as it is; empty: as planned
+    pub le_media_preset: String,
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,

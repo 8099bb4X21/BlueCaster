@@ -68,16 +68,19 @@
 //! Standing queue: a controller that starts sending late finds the queue
 //! full and, completing one SDU per interval as we send one, keeps it full
 //! for the rest of the stream (a delay of the whole queue). Every window
-//! each CIS's fewest SDUs left in the controller after a completion are
-//! compared with what the stream needs (the lead, one ISO event's SDUs and
-//! one more); [`TRIM_MARGIN`] or more above it on every CIS in
-//! [`TRIM_CONFIRM`] windows in a row, every CIS leaves out the excess (the
-//! same SDUs, so they stay in line). At most [`TRIM_MAX`] times a stream.
+//! each CIS's fewest SDUs ahead after a completion (in the controller and
+//! waiting for room there) are compared with what the stream needs (the
+//! lead, one ISO event's SDUs and one more); [`TRIM_MARGIN`] or more above
+//! it on every CIS in [`TRIM_CONFIRM`] windows in a row, every CIS leaves
+//! out the excess from the next SDU on, by sequence number (the same SDUs,
+//! so they stay in line): waiting ones first, then ones not made yet. At
+//! most [`TRIM_MAX`] times a stream.
 //!
 //! Health: counters are published about once a second
 //! ([`BtHost::le_stream_stats`](crate::BtHost)); every 10 s an "LE stream
 //! health" line per CIS (SDUs per second, late SDUs, completion delay,
 //! queue peak). A CIS without a completion for [`STALL_MS`] while SDUs wait
+//! (before its first one on a MediaTek controller: [`STALL_FIRST_MS_MEDIATEK`])
 //! in the controller is stalled; when every CIS is, the stream is reported
 //! lost ([`IsoSender::take_stall`]), else the others play on and
 //! `LeStreamStats::cis_stalled` says how many do not.
@@ -169,6 +172,19 @@ fn pending_max(budget_ms: u32, frame_us: u32) -> usize {
 /// No SDU completed on a CIS for this long while SDUs wait in the
 /// controller: the CIS is stalled
 pub const STALL_MS: u32 = 2000;
+
+/// On a MediaTek controller, before a CIS's first completion: how long it
+/// may wait for one (issue #86: an MT7925 completed the first SDU of a
+/// stream without a microphone 0.1 to 2 s after the first send, spread up
+/// to the 2 s limit; the starts that reached it were set up again, which
+/// cost more than the wait)
+pub const STALL_FIRST_MS_MEDIATEK: u32 = 6000;
+
+/// How long a CIS may go without a completion: [`STALL_MS`], or
+/// [`STALL_FIRST_MS_MEDIATEK`] before the first one on a MediaTek controller
+fn stall_ms(mediatek: bool, completed: u64) -> u32 {
+    if mediatek && completed == 0 { STALL_FIRST_MS_MEDIATEK } else { STALL_MS }
+}
 
 /// Counters published this often
 const STATS_MS: u32 = 1000;
@@ -290,6 +306,11 @@ fn queue_depth_within(iso_packets: u8, cis: usize, limit: u8) -> u8 {
 pub(crate) fn depth_for_flush(ft: u8, iso_interval_us: u32, sdu_interval_us: u32) -> u8 {
     let held = (u32::from(ft) * iso_interval_us).div_ceil(sdu_interval_us.max(1));
     (held + LEAD_SETS as u32 + 3).clamp(u32::from(MIN_CIS_QUEUE_DEPTH), u32::from(MAX_CIS_QUEUE_DEPTH)) as u8
+}
+
+/// Whether sequence number `a` comes no later than `b` (wrapping)
+fn seq_not_after(a: u16, b: u16) -> bool {
+    (b.wrapping_sub(a) as i16) >= 0
 }
 
 /// SDUs to leave out when at least `low` stood in the controller and the
@@ -495,7 +516,9 @@ impl CisOut {
             }
             self.completed += 1;
         }
-        let left = self.in_flight.len();
+        // The delay ahead of the next SDU: those in the controller and those
+        // waiting for room there
+        let left = self.in_flight.len() + self.pending.len();
         self.low = Some(self.low.map_or(left, |l| l.min(left)));
         self.progress_ms = now;
         if self.stalled {
@@ -633,6 +656,9 @@ pub struct IsoSender {
     trim_windows: u8,
     trim_settle: u8,
     trims: u32,
+    /// A trim: the last sequence number left out on every CIS (those not
+    /// made yet are left out as they come)
+    trim_through: Option<u16>,
     /// LE CIS Established of the recent CIS (any stream)
     links: Vec<LeCisEstablished>,
 
@@ -807,6 +833,7 @@ impl IsoSender {
         // The first window is the stream settling
         self.trim_settle = 1;
         self.trims = 0;
+        self.trim_through = None;
     }
 
     /// A start or an underrun: a CIS may have fallen a frame behind
@@ -1313,6 +1340,17 @@ impl IsoSender {
         let deadline = t0.wrapping_add(interval_end_ms).wrapping_add(self.budget_ms);
         self.produced += 1;
         let set = self.take_set();
+        if let Some(through) = self.trim_through {
+            if seq_not_after(seq, through) {
+                // Trimmed: left out on every CIS
+                if seq == through {
+                    self.trim_through = None;
+                }
+                self.recycle(set);
+                return;
+            }
+            self.trim_through = None;
+        }
         if set.len() == self.cis.len() {
             let max = self.pending_max;
             let lockstep = self.lockstep();
@@ -1410,10 +1448,14 @@ impl IsoSender {
     fn check(&mut self, now: u32) {
         let mut up = 0;
         let mut stalled = 0;
+        let mediatek = MEDIATEK.load(Ordering::Relaxed);
+        let mut limit_ms = 0;
         for c in self.cis.iter_mut().filter(|c| c.alive) {
             up += 1;
             let idle = c.idle_ms(now);
-            if !c.stalled && !c.in_flight.is_empty() && idle >= STALL_MS {
+            let limit = stall_ms(mediatek, c.completed);
+            limit_ms = limit_ms.max(limit);
+            if !c.stalled && !c.in_flight.is_empty() && idle >= limit {
                 c.stalled = true;
                 tracing::warn!(
                     "LE Audio: CIS 0x{:04X}: no SDU completed for {} s ({} SDU(s) in the controller)",
@@ -1426,7 +1468,7 @@ impl IsoSender {
         }
         if up > 0 && stalled == up && !self.stall_reported {
             self.stall_reported = true;
-            let why = format!("no SDU completed on any CIS for {} s", STALL_MS / 1000);
+            let why = format!("no SDU completed on any CIS for {} s", limit_ms / 1000);
             tracing::warn!("LE Audio: ISO sending stalled: {why}");
             self.stall = Some(why);
         } else if stalled > 0 && stalled < up && self.stall.is_none() {
@@ -1538,7 +1580,7 @@ impl IsoSender {
     /// after the queue was full kept 12 SDUs, 100 ms, from then on).
     fn check_backlog(&mut self) {
         let lows: Vec<Option<usize>> = self.cis.iter_mut().filter(|c| c.alive).map(|c| c.low.take()).collect();
-        let busy = self.cis.iter().any(|c| c.alive && c.skip > 0);
+        let busy = self.trim_through.is_some() || self.cis.iter().any(|c| c.alive && c.skip > 0);
         let Some(low) = lows.iter().copied().min().flatten().filter(|_| !busy && self.trims < TRIM_MAX) else {
             self.trim_windows = 0;
             return;
@@ -1561,12 +1603,28 @@ impl IsoSender {
         // The next window still sees the queue as it was
         self.trim_settle = 1;
         self.trims += 1;
+        // From the next SDU to go on any CIS: those waiting first, then the
+        // ones not made yet, by sequence number (the same SDUs everywhere)
+        let made = self.produced as u16;
+        let next = self
+            .cis
+            .iter()
+            .filter(|c| c.alive)
+            .map(|c| c.pending.front().map_or(made, |p| p.seq))
+            .max_by_key(|&seq| made.wrapping_sub(seq))
+            .unwrap_or(made);
+        let through = next.wrapping_add(u16::from(frames) - 1);
         for c in self.cis.iter_mut().filter(|c| c.alive) {
-            c.skip = frames;
+            while c.pending.front().is_some_and(|p| seq_not_after(p.seq, through)) {
+                if let Some(p) = c.pending.pop_front() {
+                    c.free.push(p.sdu);
+                }
+            }
         }
+        self.trim_through = (!seq_not_after(through, made.wrapping_sub(1))).then_some(through);
         tracing::info!(
-            "LE Audio: at least {low} SDUs stood in the controller per CIS (the stream needs {keep}): {frames} SDU(s) \
-             left out on every CIS, {} ms less delay ({} of {TRIM_MAX})",
+            "LE Audio: at least {low} SDUs stood in the controller or waited per CIS (the stream needs {keep}): \
+             {frames} SDU(s) left out on every CIS, {} ms less delay ({} of {TRIM_MAX})",
             u32::from(frames) * self.frame_us / 1000,
             self.trims
         );
@@ -2144,12 +2202,26 @@ mod tests {
     #[test]
     fn a_standing_queue_is_trimmed_on_every_cis_alike() {
         // The controller began 6 frames late on both CIS: the queue stays
-        // full (8) and at least 7 SDUs stand at every completion, the
-        // stream needs 4 (lead 2, BN 1, one more)
+        // full (8) and with the one waiting at least 8 SDUs stand at every
+        // completion, the stream needs 4 (lead 2, BN 1, one more)
         let (s, left_out) = run_placed([0, 0], [6, 6], false);
         assert_eq!(s.trims, 1);
-        assert_eq!(left_out, [3, 3]);
+        assert_eq!(left_out, [4, 4]);
         assert_eq!(s.realigns, 0);
+    }
+
+    #[test]
+    fn a_trim_also_takes_the_sdus_waiting_for_room() {
+        // 9 frames late: the controller queue (8) is full and SDUs wait for
+        // room behind it. Trimming only what comes next would leave those
+        // in the way (the delay of beta.12 stayed 120 ms after a trim)
+        let (s, left_out) = run_placed([0, 0], [9, 9], false);
+        assert!(s.trims >= 1, "{}", s.trims);
+        assert_eq!(left_out[0], left_out[1]);
+        for c in &s.cis {
+            let ahead = c.in_flight.len() + c.pending.len();
+            assert!(ahead <= 4 + TRIM_MARGIN, "{ahead} SDUs ahead of the next one");
+        }
     }
 
     #[test]
@@ -2419,6 +2491,13 @@ mod tests {
         assert_eq!(s.take_stall().as_deref(), Some("no SDU completed on any CIS for 2 s"));
         at(&mut s, &out, 2600);
         assert!(s.take_stall().is_none());
+    }
+
+    #[test]
+    fn a_mediatek_cis_waits_longer_for_its_first_completion() {
+        assert_eq!(stall_ms(true, 0), 6000);
+        assert_eq!(stall_ms(true, 1), STALL_MS);
+        assert_eq!(stall_ms(false, 0), STALL_MS);
     }
 
     #[test]

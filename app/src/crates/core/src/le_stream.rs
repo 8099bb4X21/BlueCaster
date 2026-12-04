@@ -77,8 +77,9 @@ const MEMBER_WAIT: Duration = Duration::from_secs(3);
 /// member joins
 const MEMBER_WAIT_RECONNECT: Duration = Duration::from_secs(1);
 /// A CIS stalled within this of the start never got audio through: the
-/// stream is set up again once
-const STALLED_START: Duration = Duration::from_secs(5);
+/// stream is set up again once (a MediaTek controller waits up to 6 s for
+/// a CIS's first completion, bt_host's STALL_FIRST_MS_MEDIATEK)
+const STALLED_START: Duration = Duration::from_secs(8);
 /// A member that left this recently may still advertise on its way off
 const JUST_LEFT: Duration = Duration::from_secs(5);
 /// How long the rest of a set is looked for when its last earbud left,
@@ -460,12 +461,14 @@ pub fn le_mic_target(
 pub(crate) struct LeDebug {
     /// The microphone's preset, taken as it is; empty: as planned
     pub mic_preset: String,
+    /// The media preset, taken as it is (no low latency); empty: as planned
+    pub media_preset: String,
     /// The retry without the microphone stays on the same link
     pub retry_same_link: bool,
 }
 
 static LE_DEBUG: std::sync::Mutex<LeDebug> =
-    std::sync::Mutex::new(LeDebug { mic_preset: String::new(), retry_same_link: false });
+    std::sync::Mutex::new(LeDebug { mic_preset: String::new(), media_preset: String::new(), retry_same_link: false });
 
 pub(crate) fn set_debug(d: LeDebug) {
     *LE_DEBUG.lock().unwrap_or_else(|e| e.into_inner()) = d;
@@ -475,11 +478,15 @@ fn debug() -> LeDebug {
     LE_DEBUG.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Developer > Debug's microphone preset into the request
+/// Developer > Debug's presets into the request
 fn apply_debug(request: &mut LeStreamRequest, d: &LeDebug) {
     if !d.mic_preset.is_empty() {
         request.source_preset_order = vec![d.mic_preset.clone()];
         request.source_preset_exact = true;
+    }
+    if !d.media_preset.is_empty() {
+        request.preset_order = vec![d.media_preset.clone()];
+        request.sinks_follow_microphone = false;
     }
 }
 
@@ -632,6 +639,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     };
     let le_debug = debug();
     apply_debug(&mut request, &le_debug);
+    // A media preset from Developer > Debug is taken as it is
+    let low_latency = low_latency && le_debug.media_preset.is_empty();
     if le_debug != LeDebug::default() {
         tracing::info!("LE Audio: Developer > Debug: {le_debug:?}");
     }
@@ -2325,8 +2334,17 @@ mod tests {
         let (mut r, _) = stream_request(&le);
         apply_debug(&mut r, &LeDebug::default());
         assert!(!r.source_preset_exact);
-        apply_debug(&mut r, &LeDebug { mic_preset: "32_2_1".into(), retry_same_link: false });
+        apply_debug(&mut r, &LeDebug { mic_preset: "32_2_1".into(), ..LeDebug::default() });
         assert_eq!((r.source_preset_order.as_slice(), r.source_preset_exact), (&["32_2_1".to_string()][..], true));
+    }
+
+    #[test]
+    fn a_developer_media_preset_is_taken_as_it_is() {
+        let (mut r, _) = stream_request(&LeRequest::default());
+        assert!(r.sinks_follow_microphone);
+        apply_debug(&mut r, &LeDebug { media_preset: "32_2_2".into(), ..LeDebug::default() });
+        assert_eq!(r.preset_order, ["32_2_2"]);
+        assert!(!r.sinks_follow_microphone);
     }
 
     #[test]
