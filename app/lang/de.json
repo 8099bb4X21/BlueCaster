@@ -498,7 +498,6 @@
   "ui.dev.volume_mixer_hint": "Nicht empfohlen: kann mit der Windows-Lautstärkeregelung in Konflikt geraten. Verwenden Sie stattdessen VB-CABLE.",
   "ui.dev.all_audio_devices": "Alle Audiogeräte in den Quelllisten anzeigen",
   "ui.dev.hide_cable_warning": "Warnung zu virtuellen Audiogeräten ausblenden",
-  "ui.dev.sound_section": "Klang",
   "ui.dev.crossfeed": "Crossfeed",
   "ui.dev.crossfeed_hint": "Kopfhörer klingen mehr nach Lautsprechern: Jedes Ohr hört auch etwas vom anderen Kanal.",
   "ui.dev.crossfeed_off": "Aus",
