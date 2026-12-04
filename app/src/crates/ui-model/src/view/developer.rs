@@ -3,9 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use ipc::{
-    Crossfeed, DevDebug, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName,
-};
+use ipc::{DevDebug, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName};
 
 use crate::codecs::{PACKET_MAX, PACKET_MIN};
 
@@ -85,7 +83,6 @@ pub fn vendor_with_option(
 pub fn all_default(s: &Settings) -> bool {
     !s.volume_mixer
         && !s.all_audio_devices
-        && s.crossfeed == Crossfeed::Off
         && !s.vb_cable_note_hidden
         && !s.hifi_cable_note_hidden
         && s.dev_overrides == no_overrides()
@@ -98,7 +95,6 @@ pub fn all_default(s: &Settings) -> bool {
 pub fn reset_all(s: &mut Settings) {
     s.volume_mixer = false;
     s.all_audio_devices = false;
-    s.crossfeed = Crossfeed::Off;
     s.vb_cable_note_hidden = false;
     s.hifi_cable_note_hidden = false;
     s.dev_overrides = no_overrides();
@@ -308,7 +304,6 @@ mod tests {
         s.dev_debug.le_rtn_p_to_c = Some(0);
         s.dev_log.keep_days = 365;
         s.volume_mixer = true;
-        s.crossfeed = Crossfeed::ChuMoy;
         s.dev_vendors = vendor_with_mode(&BTreeMap::new(), "oppo", VendorMode::Never);
         assert!(!all_default(&s));
         reset_all(&mut s);

@@ -47,8 +47,8 @@ pub fn mic_processing_row(
     source: MicProcessingSource,
     on_change: MicProcessingSave,
     cx: &App,
-) -> impl IntoElement {
-    ui::nav_row(
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    ui::nav_line(
         id,
         t("ui.mic_processing"),
         t(if mic_processing_on(value) { "ui.state_on" } else { "ui.state_off" }),
