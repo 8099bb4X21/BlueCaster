@@ -21,7 +21,10 @@
 //! An SDU is dropped ("late") only once it can no longer be played in time:
 //! its interval plus the wait budget, the CIG's max transport latency (at
 //! least [`MIN_WAIT_BUDGET_MS`]), has passed. That also bounds the backlog
-//! of a CIS that never completes. Sequence numbers count SDU intervals, so a
+//! of a CIS that never completes. An SDU another CIS sent already is not
+//! dropped but goes late, for another budget at most, so every CIS keeps
+//! the same SDUs and stays in line ([`CisOut::droppable`]). Sequence
+//! numbers count SDU intervals, so a
 //! dropped SDU leaves a gap in the numbers (Core Vol 6 Part G 2: the
 //! controller uses them to place SDUs in their intervals).
 //!
@@ -371,6 +374,15 @@ fn past(t: u32, deadline: u32) -> bool {
     (t.wrapping_sub(deadline) as i32) > 0
 }
 
+/// What keeps the CIS on the same SDUs ([`CisOut::droppable`]): the newest
+/// sequence number any CIS sent, and how long past its deadline an SDU
+/// another CIS sent may still go
+#[derive(Clone, Copy)]
+struct Lockstep {
+    sent_through: Option<u16>,
+    grace_ms: u32,
+}
+
 /// One CIS of the running stream
 struct CisOut {
     handle: u16,
@@ -427,10 +439,11 @@ impl CisOut {
     }
 
     /// The SDU of the next interval: waits for room in the controller
-    /// until `deadline_ms`; at most `max` wait (the oldest dropped beyond)
-    fn give(&mut self, seq: u16, sdu: &[u8], deadline_ms: u32, now: u32, max: usize) {
-        self.drop_expired(now);
-        if self.pending.len() >= max.max(1) {
+    /// until `deadline_ms`; at most `max` wait (the oldest dropped beyond,
+    /// see [`CisOut::droppable`])
+    fn give(&mut self, seq: u16, sdu: &[u8], deadline_ms: u32, now: u32, max: usize, lockstep: Lockstep) {
+        self.drop_expired(now, max, lockstep);
+        if self.pending.len() >= max.max(1) && self.droppable(now, max, lockstep) {
             self.drop_oldest();
         }
         let mut buf = self.free.pop().unwrap_or_default();
@@ -439,11 +452,26 @@ impl CisOut {
         self.pending.push_back(Pending { seq, sdu: buf, deadline_ms });
     }
 
-    /// Drops the waiting SDUs that can no longer be played in time
-    fn drop_expired(&mut self, now: u32) {
-        while self.pending.front().is_some_and(|p| past(now, p.deadline_ms)) {
+    /// Drops the waiting SDUs that can no longer be played in time (see
+    /// [`CisOut::droppable`])
+    fn drop_expired(&mut self, now: u32, max: usize, lockstep: Lockstep) {
+        while self.pending.front().is_some_and(|p| past(now, p.deadline_ms)) && self.droppable(now, max, lockstep) {
             self.drop_oldest();
         }
+    }
+
+    /// Whether the oldest waiting SDU may be dropped. Not while another CIS
+    /// sent it already: the controller plays SDUs as they come, so a CIS
+    /// that drops an SDU the others played moves a frame ahead of them for
+    /// the rest of the stream (issue #86: left and right 3 to 4 frames apart
+    /// after a late start). It goes late instead, for another wait budget
+    /// at most, and while fewer than twice `max` wait.
+    fn droppable(&self, now: u32, max: usize, lockstep: Lockstep) -> bool {
+        let Some(front) = self.pending.front() else { return false };
+        let sent_elsewhere = lockstep.sent_through.is_some_and(|s| (s.wrapping_sub(front.seq) as i16) >= 0);
+        !sent_elsewhere
+            || past(now, front.deadline_ms.wrapping_add(lockstep.grace_ms))
+            || self.pending.len() >= 2 * max.max(1)
     }
 
     fn drop_oldest(&mut self) {
@@ -597,6 +625,9 @@ pub struct IsoSender {
     align_armed: bool,
     align_settle: u8,
     realigns: u32,
+    /// The newest sequence number any CIS sent (expired SDUs are dropped
+    /// on every CIS alike, [`CisOut::droppable`])
+    sent_through: Option<u16>,
     /// Standing queue: the windows in a row it was seen in, the windows
     /// still left out, the trims of this stream
     trim_windows: u8,
@@ -771,6 +802,7 @@ impl IsoSender {
         self.align_armed = false;
         self.align_settle = 0;
         self.realigns = 0;
+        self.sent_through = None;
         self.trim_windows = 0;
         // The first window is the stream settling
         self.trim_settle = 1;
@@ -1283,6 +1315,7 @@ impl IsoSender {
         let set = self.take_set();
         if set.len() == self.cis.len() {
             let max = self.pending_max;
+            let lockstep = self.lockstep();
             for (c, sdu) in self.cis.iter_mut().zip(&set) {
                 if c.skip > 0 {
                     // Left out: the CIS holds one SDU less from now on
@@ -1290,7 +1323,7 @@ impl IsoSender {
                     continue;
                 }
                 if c.alive {
-                    c.give(seq, sdu, deadline, now, max);
+                    c.give(seq, sdu, deadline, now, max, lockstep);
                 }
             }
         } else {
@@ -1309,6 +1342,7 @@ impl IsoSender {
         let depth = usize::from(self.depth);
         let now = out.time_ms();
         let mut sent = false;
+        let mut lockstep = self.lockstep();
         loop {
             let mut any = false;
             for k in 0..n {
@@ -1317,7 +1351,7 @@ impl IsoSender {
                 if !c.alive || c.in_flight.len() >= depth {
                     continue;
                 }
-                c.drop_expired(now);
+                c.drop_expired(now, self.pending_max, lockstep);
                 let Some(p) = c.pending.front() else { continue };
                 let status = out.send(c.handle, p.seq, &p.sdu);
                 tracing::trace!(
@@ -1344,6 +1378,10 @@ impl IsoSender {
                     c.window_sent += 1;
                     self.counters.sdus_sent += 1;
                     self.bytes_sent += p.sdu.len() as u64;
+                    if self.sent_through.is_none_or(|s| (p.seq.wrapping_sub(s) as i16) > 0) {
+                        self.sent_through = Some(p.seq);
+                        lockstep.sent_through = self.sent_through;
+                    }
                 } else {
                     c.late += 1;
                     c.window_late += 1;
@@ -1362,6 +1400,10 @@ impl IsoSender {
         if sent {
             self.next_cis = (self.next_cis + 1) % n;
         }
+    }
+
+    fn lockstep(&self) -> Lockstep {
+        Lockstep { sent_through: self.sent_through, grace_ms: self.budget_ms }
     }
 
     /// Stall watchdog, counters once a second, the health line every 10 s
@@ -2222,6 +2264,28 @@ mod tests {
     }
 
     #[test]
+    fn an_sdu_another_cis_sent_is_not_dropped() {
+        // Both CIS full (queue 4) at the start; the left gets room just in
+        // time for SDU #4, the right only once #4 expired (its interval
+        // plus the 40 ms budget: 90 ms)
+        let out = Fake::default();
+        let mut s = IsoSender::new(Arc::default());
+        s.start(&out, &[0x60, 0x61], queue(2), 10_000, 4, 40);
+        for t in (10..=80).step_by(10) {
+            at(&mut s, &out, t);
+        }
+        out.now.set(89);
+        s.on_hci_event(&out, &completed(0x60, 1));
+        out.now.set(95);
+        s.on_hci_event(&out, &completed(0x61, 1));
+        let sends = out.sends();
+        assert!(sends.iter().any(|l| l.starts_with("send 60 #4 ")), "{sends:?}");
+        // Late, but the right CIS sends it too: both stay on the same SDUs
+        assert!(sends.iter().any(|l| l.starts_with("send 61 #4 ")), "{sends:?}");
+        assert_eq!((s.cis[0].late, s.cis[1].late), (0, 0));
+    }
+
+    #[test]
     fn a_cis_that_never_completes_does_not_stop_the_other() {
         let out = Fake::default();
         let stats = Arc::new(Mutex::new(LeStreamStats::default()));
@@ -2243,12 +2307,12 @@ mod tests {
         assert_eq!(right.len(), 2, "{right:?}");
         let left = s.cis[0].sent;
         assert!(left >= 100, "{left}");
-        // Its SDUs wait as long as they could still be played (100 ms past
-        // their interval), older ones are dropped as late; the numbers of
-        // the right one keep counting intervals
-        assert!(s.cis[1].late >= 80, "{}", s.cis[1].late);
+        // The left CIS sent them: its SDUs wait past the time they could
+        // still be played, for another 100 ms (the wait budget), older
+        // ones are dropped as late; the numbers keep counting intervals
+        assert!(s.cis[1].late >= 70, "{}", s.cis[1].late);
         let seqs: Vec<u16> = s.cis[1].pending.iter().map(|p| p.seq).collect();
-        assert_eq!(seqs, (89..=101).collect::<Vec<u16>>());
+        assert_eq!(seqs, (79..=101).collect::<Vec<u16>>());
         // 2 s without a completion: stalled, the other plays on (no failure)
         at(&mut s, &out, 2010);
         assert!(s.take_stall().is_none());
