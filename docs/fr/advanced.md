@@ -42,7 +42,6 @@ L'écran **Développeur** sert à tester des appareils et à résoudre des probl
 | Réglage | Rôle | Par défaut |
 |:--------|:-----|:-----------|
 | **Utiliser le mélangeur de volume** | Active l'écran **Mélangeur de volume**, la liste des applications du volet et la coupure de la sortie (voir [Mélangeur de volume et coupure de la sortie](#volume-mixer)). Déconseillé : VB-CABLE est un meilleur moyen de garder le PC silencieux | Désactivé |
-| **Crossfeed** | Le casque sonne davantage comme des enceintes : sous la fréquence du préréglage, chaque oreille entend aussi un peu de l'autre canal. Les préréglages sont ceux de bs2b : Par défaut (700 Hz, 4,5 dB), Chu Moy (700 Hz, 6 dB) et Jan Meier (650 Hz, 9,5 dB). Flux stéréo uniquement. Un changement s'applique immédiatement | Désactivé |
 | **Afficher tous les appareils audio dans les listes de sources** | **Source de sortie** et **Source d'entrée** dans **Périphériques audio** proposent tous les périphériques, y compris ceux qui ne conviennent pas (voir [Tous les appareils audio dans les listes de sources](#every-audio-device)) | Désactivé |
 | **Masquer l'avertissement sur les périphériques audio virtuels** | Retire l'avertissement signalant qu'un câble de VB-Audio manque (voir [Câbles virtuels](usage#virtual-cables)) | Désactivé |
 | **Inclure les versions alpha dans les mises à jour** | Propose aussi les versions alpha : des builds publiées entre deux bêtas, par exemple avec la prise en charge d'une nouvelle puce, plus fréquentes et moins testées | Activé dans les versions alpha |
@@ -189,6 +188,14 @@ En tant que récepteur A2DP, PipeWire décode Opus 05 depuis la 0.3.57 et l'Opus
 **Redemander le Hi-Res**, dans les réglages de LHDC V5, oublie ce que l'appareil a annoncé et le fait que BlueCaster a déjà fait la demande. La connexion suivante refait la demande (voir [OPPO Hi-Res](usage#oppo-hi-res)).
 
 ## Options des appareils audio {#developer-audio-options}
+
+### Crossfeed {#crossfeed}
+
+En mode développeur, chaque appareil de **Périphériques audio** a un réglage **Crossfeed** sous **Égaliseur**. Le casque se rapproche du son d'enceintes : sous la fréquence du préréglage, chaque oreille entend aussi un peu de l'autre canal.
+
+- Les préréglages sont ceux de bs2b : **Par défaut** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) et **Jan Meier** (650 Hz, 9,5 dB).
+- Le volet propose un interrupteur **Crossfeed** pour l'appareil utilisé. Si vous le désactivez, le préréglage est conservé.
+- Le crossfeed ne s'applique qu'aux flux stéréo. Un changement s'applique immédiatement, même pendant la lecture.
 
 ### Périphériques par défaut de Windows {#developer-default-devices}
 

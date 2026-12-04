@@ -497,7 +497,6 @@
   "ui.dev.volume_mixer_hint": "No recomendado: puede entrar en conflicto con los controles de volumen de Windows. Use VB-CABLE en su lugar.",
   "ui.dev.all_audio_devices": "Mostrar todos los dispositivos de audio en las listas de fuentes",
   "ui.dev.hide_cable_warning": "Ocultar el aviso de dispositivos de audio virtuales",
-  "ui.dev.sound_section": "Sonido",
   "ui.dev.crossfeed": "Crossfeed",
   "ui.dev.crossfeed_hint": "Los auriculares suenan más como altavoces: cada oído oye también un poco del otro canal.",
   "ui.dev.crossfeed_off": "Desactivado",

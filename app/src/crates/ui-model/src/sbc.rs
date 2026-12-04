@@ -276,6 +276,7 @@ pub(crate) mod mock {
             codec_settings: Default::default(),
             codec_order: Vec::new(),
             media_eq: MediaEq::default(),
+            crossfeed: ipc::CrossfeedSetting::default(),
         }
     }
 
