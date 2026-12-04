@@ -987,7 +987,7 @@ pub fn fix_icon(fix: &FixAction) -> IconName {
         FixAction::Adapter | FixAction::AdapterFirmware => IconName::UsbStick,
         FixAction::FirmwarePage(_) => IconName::Open,
         FixAction::RestartAdapter => IconName::ArrowReset,
-        FixAction::Retry(_) => IconName::ArrowSync,
+        FixAction::Retry(_) | FixAction::Repair { .. } => IconName::ArrowSync,
         FixAction::Codecs => IconName::Headphones,
         FixAction::Devices => IconName::Bluetooth,
         FixAction::Diagnostics => IconName::Pulse,
@@ -1042,7 +1042,56 @@ pub fn run_fix(fix: &FixAction, window: &mut Window, cx: &mut App) -> Task<()> {
             app::navigate(RouteName::Diagnostics, cx);
             Task::ready(())
         }
+        FixAction::Repair { address, le_audio, profile } => {
+            repair_dialog(address.clone(), *le_audio, profile.clone(), window, cx);
+            Task::ready(())
+        }
     }
+}
+
+/// Asks, then pairs the profile's device again: its keys go
+/// (device.repair), then the profile starts and its connection pairs anew
+/// (the device in pairing mode is what the notice asks for). The start is
+/// asked for only once the keys are gone: the core runs requests side by
+/// side, and a start beside the repair connected with the old keys or was
+/// stopped by it. A failure shows as a notice.
+fn repair_dialog(address: String, le_audio: bool, profile: String, window: &mut Window, cx: &mut App) {
+    let name = profile.clone();
+    dialog::ask(
+        Question::new(t("ui.device.repair")).confirm(t("ui.device.repair")),
+        move |_, _| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S2)
+                .child(div().font_weight(FontWeight::BOLD).child(name.clone()))
+                .child(div().child(t("ui.device.repair_confirm")))
+                .into_any_element()
+        },
+        move |_, cx| {
+            let forget = app::run(
+                app::request::<serde_json::Value>(
+                    Method::DeviceRepair { address: address.clone(), le_audio: le_audio.then_some(true) },
+                    cx,
+                ),
+                cx,
+            );
+            let profile = profile.clone();
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                if forget.await.is_none() {
+                    return;
+                }
+                let start = cx.update(|cx| {
+                    app::notify(t("ui.device.repair_connecting"), NoticeKind::Info, cx);
+                    app::run(app::request::<serde_json::Value>(Method::StreamStart { profile }, cx), cx)
+                });
+                start.await;
+            })
+            .detach();
+        },
+        window,
+        cx,
+    );
 }
 
 /// The core's diagnostic info, masked, without its fence ("" when it does

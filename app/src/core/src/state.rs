@@ -3252,6 +3252,41 @@ impl CoreState {
         Ok(Value::Null)
     }
 
+    /// device.repair: the pairing keys of the device (every member of its
+    /// coordinated set) go, its name, profiles and settings stay; a session
+    /// with it ends first (its keys are in use) -> how many of its
+    /// addresses had keys on the adapter in use
+    fn repair_device(&self, address: &str, le_audio: bool) -> Result<Value, ErrorInfo> {
+        let Some(addr) = bt_host::parse_addr(address) else {
+            return Err(err("device.invalid_address", "error.invalid_address_format"));
+        };
+        let mut members = vec![addr];
+        if le_audio && let Some(group) = self.service.known_le_sets().group_of(address) {
+            members.extend(group.iter().filter_map(|m| bt_host::parse_addr(m)).filter(|m| *m != addr));
+        }
+        let (_, s) = self.snapshot();
+        let list = profiles::load(&self.config_dir());
+        let of_it = |p: &CoreProfile| {
+            p.le_audio == le_audio && bt_host::parse_addr(&p.device_address).is_some_and(|a| members.contains(&a))
+        };
+        let streaming = s.stream.profile.as_ref().is_some_and(|n| list.iter().any(|p| p.name == *n && of_it(p)));
+        if streaming && s.stream.state != StreamState::Idle {
+            self.service.disconnect_for(self.service.ticket());
+        }
+        // On this adapter only, kept until the next connection: back if it
+        // fails
+        let had = self
+            .service
+            .repair_pairing(&members, le_audio)
+            .map_err(|m| ErrorInfo { code: "device.repair_failed".into(), message: msg(&m) })?;
+        tracing::info!(
+            "device {}: pairing taken out ({had} of {} address(es) had keys); the next connection pairs anew",
+            bt_host::addr_str(&addr),
+            members.len()
+        );
+        Ok(Value::from(had))
+    }
+
     /// The virtual cables taken into use (issue #86): once one came after it
     /// was missing, the profiles set up by the rules alone are set up again
     /// with what Windows has now, as the first-run setup would: both cables,
@@ -4626,6 +4661,9 @@ impl CoreState {
             }
             Method::DeviceForget { address, le_audio } => {
                 blocking(Box::new(move |me| me.forget_device(&address, le_audio == Some(true)))).await
+            }
+            Method::DeviceRepair { address, le_audio } => {
+                blocking(Box::new(move |me| me.repair_device(&address, le_audio == Some(true)))).await
             }
             Method::DeviceForgetCodecs { address } => {
                 if bt_host::parse_addr(&address).is_none() {

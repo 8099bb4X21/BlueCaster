@@ -65,6 +65,7 @@ pub fn access(m: &Method) -> Access {
         | Method::DeviceWindowsPairedThrough { .. }
         // Audio devices: losing one costs a pairing, nothing more
         | Method::DeviceForget { .. }
+        | Method::DeviceRepair { .. }
         | Method::DeviceRename { .. }
         | Method::DeviceForgetCodecs { .. } => Open,
         // Returns link keys
