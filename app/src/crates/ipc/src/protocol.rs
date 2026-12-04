@@ -158,6 +158,21 @@ pub struct AdapterInfo {
     /// neither is known
     #[serde(default)]
     pub windows_name: Option<String>,
+    /// The firmware BlueCaster loads from the vendor's Windows driver on
+    /// this PC, as its loader last read it (remembered) or, for Realtek's
+    /// driver firmware, as found now; None if it comes from elsewhere
+    #[serde(default)]
+    pub driver_firmware: Option<DriverFirmware>,
+}
+
+/// Firmware from a vendor's Windows driver ([`AdapterInfo::driver_firmware`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct DriverFirmware {
+    /// The firmware file names ("BT_RAM_CODE_MT7925_1_1_hdr.bin")
+    pub files: Vec<String>,
+    /// The driver package's version ("26.40.3.69"), if its INF tells it
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// A Realtek firmware pair found in the settings folder
