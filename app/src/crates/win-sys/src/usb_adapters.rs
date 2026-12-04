@@ -155,10 +155,15 @@ impl UsbDevice {
     /// adapter without a driver is caught only by a VID known to bt-host's
     /// chip table, which the caller adds.
     pub fn looks_like_bluetooth(&self) -> bool {
-        // WinUSB alone is not enough: Windows puts it on other devices too
-        // (a USB-C dock's Billboard Device, class 11)
-        (self.driver_kind == DriverKind::WinUsb && !self.other_class())
-            || self.driver_kind == DriverKind::Bluetooth
+        self.driver_kind == DriverKind::WinUsb || self.says_bluetooth()
+    }
+
+    /// The device itself or its driver says Bluetooth: the Bluetooth class
+    /// or compatible ID, Windows' Bluetooth setup class, or interface 0 read
+    /// through WinUSB. WinUSB alone does not: Windows puts it on other
+    /// devices too (a USB-C dock's Billboard Device, class 11).
+    pub fn says_bluetooth(&self) -> bool {
+        self.driver_kind == DriverKind::Bluetooth
             || self.has_bluetooth_compat_id()
             || self.usb_class == Some(UsbClass::BLUETOOTH)
             || self.winusb_bluetooth().is_some()
@@ -809,13 +814,17 @@ mod tests {
             problem_code: None,
             probe: None,
         };
-        // A USB-C Billboard Device, on WinUSB by Windows: not an adapter
-        assert!(!d.looks_like_bluetooth());
+        // A USB-C Billboard Device, on WinUSB by Windows: it only looks
+        // like an adapter, and says it is something else
+        assert!(d.looks_like_bluetooth());
+        assert!(!d.says_bluetooth());
+        assert!(d.other_class());
         // An adapter put on WinUSB: the Bluetooth or the vendor class
         d.usb_class = Some(UsbClass::BLUETOOTH);
-        assert!(d.looks_like_bluetooth());
+        assert!(d.says_bluetooth());
         d.usb_class = Some(UsbClass::VENDOR_BLUETOOTH);
         assert!(d.looks_like_bluetooth());
+        assert!(!d.other_class());
         // Qualcomm's USB Debug Interface: FF/00/00 with its own driver
         d.vid = 0x0A12;
         d.pid = 0x4000;

@@ -63,19 +63,20 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
             // headset charging, a MediaTek phone, or a debug interface with
             // its own driver (Qualcomm's of an audio dongle)
             let by_vid = chips::is_bluetooth_vendor_vid(d.vid, d.pid);
-            let bluetooth = if filter {
-                d.looks_like_bluetooth()
-                    || realtek_pid.is_some()
-                    || (by_vid && !d.other_class() && !d.vendor_function())
-            } else {
-                // The rules of before: any device on WinUSB, a chip maker's
-                // VID unless its class says otherwise
-                d.looks_like_bluetooth()
-                    || d.driver_kind == win_sys::driver::DriverKind::WinUsb
-                    || realtek_pid.is_some()
-                    || (by_vid && !d.other_class())
-            };
-            if by_vid && !bluetooth {
+            let candidate = is_candidate(&d, realtek_pid.is_some(), by_vid);
+            let hidden = if filter && candidate { hidden_by_filter(&d, realtek_pid.is_some()) } else { None };
+            let bluetooth = candidate && hidden.is_none();
+            if let Some(why) = hidden {
+                tracing::debug!(
+                    "adapter: {:04X}:{:04X} {:?} hidden by the filter: {why} (driver {:?}, class {:?}, functions {:?})",
+                    d.vid,
+                    d.pid,
+                    d.name,
+                    d.driver_kind,
+                    d.usb_class,
+                    d.function_classes
+                );
+            } else if by_vid && !bluetooth {
                 tracing::debug!(
                     "adapter: {:04X}:{:04X} {:?} skipped: {} VID, but class {:?} / functions {:?}",
                     d.vid,
@@ -110,6 +111,38 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
         })
         .collect();
     (adapters, unreadable)
+}
+
+/// A device the adapter list takes without the filter: on WinUSB, saying
+/// Bluetooth, a Realtek chip of the firmware tables, or a chip maker's VID
+/// unless its class says otherwise
+fn is_candidate(d: &UsbDevice, realtek: bool, by_vid: bool) -> bool {
+    d.looks_like_bluetooth() || realtek || (by_vid && !d.other_class())
+}
+
+/// Why Settings::adapter_filter leaves a candidate out, if it does: the
+/// device only looks like an adapter. Never one that says Bluetooth, nor
+/// one whose USB ID a chip table knows.
+fn hidden_by_filter(d: &UsbDevice, realtek: bool) -> Option<&'static str> {
+    if d.says_bluetooth() || realtek || known_adapter_id(d.vid, d.pid) {
+        return None;
+    }
+    if d.driver_kind == win_sys::driver::DriverKind::WinUsb && d.other_class() {
+        return Some("on WinUSB, but its class is not a Bluetooth adapter's");
+    }
+    if d.vendor_function() {
+        return Some("a vendor-class function with a driver of its own");
+    }
+    None
+}
+
+/// The USB ID of an adapter BlueCaster's tables name: a vendor-class
+/// adapter, an OEM adapter with a Realtek chip, an adapter of Broadcom's
+/// Windows driver, or a chip with a loader
+fn known_adapter_id(vid: u16, pid: u16) -> bool {
+    usb_known_ids(&[]).contains(&(vid, pid))
+        || chips::LOADER_CHIPS.iter().any(|c| (c.1, c.2) == (vid, pid))
+        || chips::QUALCOMM_AR30XX.contains(&(vid, pid))
 }
 
 /// A USB device Windows cannot read while no adapter is on WinUSB, after a
@@ -775,6 +808,64 @@ mod tests {
             problem_code: None,
             probe,
         }
+    }
+
+    #[test]
+    fn filter_hides_devices_that_only_look_like_an_adapter() {
+        let class = |c, s, p| Some(UsbClass { class: c, subclass: s, protocol: p });
+        // Listed with the filter on / off
+        let listed = |d: &UsbDevice, filter: bool| {
+            let by_vid = chips::is_bluetooth_vendor_vid(d.vid, d.pid);
+            is_candidate(d, false, by_vid) && !(filter && hidden_by_filter(d, false).is_some())
+        };
+
+        // A USB-C dock's Billboard Device, on WinUSB by Windows
+        let mut billboard = device(0x2109, 0x8822, None);
+        billboard.driver_kind = DriverKind::WinUsb;
+        billboard.usb_class = class(0x11, 0, 0);
+        assert!(!listed(&billboard, true));
+        assert!(listed(&billboard, false));
+
+        // Qualcomm's USB Debug Interface of an audio dongle, its own driver
+        let mut debug = device(0x0A12, 0x4000, None);
+        debug.driver_kind = DriverKind::Other;
+        debug.usb_class = class(0xFF, 0, 0);
+        assert!(!listed(&debug, true));
+        assert!(listed(&debug, false));
+        // The same class without a driver may be an adapter
+        debug.driver_kind = DriverKind::None;
+        assert!(listed(&debug, true));
+
+        // An adapter on WinUSB: Bluetooth class, vendor class, or no class
+        // known (a composite device on WinUSB)
+        let mut adapter = device(0x0A12, 0x0001, None);
+        adapter.driver_kind = DriverKind::WinUsb;
+        for c in [Some(UsbClass::BLUETOOTH), Some(UsbClass::VENDOR_BLUETOOTH), class(0xFF, 0xFF, 0xFF), None] {
+            adapter.usb_class = c;
+            assert!(listed(&adapter, true), "{c:?}");
+        }
+        // Another class on WinUSB, but interface 0 read as Bluetooth
+        adapter.usb_class = class(0x11, 0, 0);
+        assert!(!listed(&adapter, true));
+        adapter.probe = Some(Ok(InterfaceProbe { class: UsbClass::BLUETOOTH, num_endpoints: 3, hci_endpoints: true }));
+        assert!(listed(&adapter, true));
+
+        // A vendor-class adapter a chip table names keeps its place under
+        // its vendor's own driver (a BCM20702A0 before its firmware)
+        let mut known = device(0x0A5C, 0x21E8, None);
+        known.driver_kind = DriverKind::Other;
+        known.usb_class = class(0xFF, 0xFF, 0xFF);
+        assert!(known.vendor_function());
+        assert!(listed(&known, true));
+        // One no table names does not
+        let mut unknown = device(0x0A5C, 0x0001, None);
+        unknown.driver_kind = DriverKind::Other;
+        unknown.usb_class = class(0xFF, 0xFF, 0xFF);
+        assert!(!known_adapter_id(unknown.vid, unknown.pid));
+        assert!(!listed(&unknown, true));
+        assert!(listed(&unknown, false));
+        // A Realtek chip of the firmware tables is never hidden
+        assert!(hidden_by_filter(&unknown, true).is_none());
     }
 
     #[test]

@@ -1230,7 +1230,7 @@
   "ui.adapter.le_audio": "利用可能な場合は LE Audio を使用する（実験的）",
   "ui.adapter.hearing_aids": "補聴器を使用する（実験的）",
   "ui.adapter.hearing_aids_hint": "Android スマートフォン対応の補聴器向けです。",
-  "ui.adapter.filter": "Bluetooth アダプターではないデバイスを隠す",
+  "ui.adapter.filter": "Bluetooth アダプター以外のデバイスを非表示にする",
   "ui.adapter.filter_hint": "アダプターが一覧にない場合はオフにしてください。",
   "ui.adapter.none_hint": "USB Bluetooth アダプターを挿して「再検出」を押してください。PC 内蔵の Bluetooth ではなく、別のアダプターを使います。",
   "ui.adapter.driver": "ドライバー",

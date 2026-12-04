@@ -4908,6 +4908,7 @@ impl CoreState {
                     let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
+                    let filter_toggled = base.adapter_filter != merged.adapter_filter;
                     let developer_off = base.debug_mode && !merged.debug_mode;
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let sync_toggled =
@@ -4921,6 +4922,10 @@ impl CoreState {
                     }
                     if chip {
                         me.reload_adapter();
+                    }
+                    // The adapter list is the one of the old rules
+                    if filter_toggled {
+                        me.refresh_adapters();
                     }
                     if hotkey_changed {
                         me.apply_resync_hotkey();
