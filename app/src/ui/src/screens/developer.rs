@@ -1067,7 +1067,7 @@ impl Developer {
 }
 
 /// Developer > Crossfeed's presets, strongest first
-fn crossfeed_choices() -> Vec<Choice<Crossfeed>> {
+pub(crate) fn crossfeed_choices() -> Vec<Choice<Crossfeed>> {
     vec![
         Choice::new(Crossfeed::Off, t("ui.dev.crossfeed_off")),
         Choice::new(Crossfeed::Default, t("ui.dev.crossfeed_default")),

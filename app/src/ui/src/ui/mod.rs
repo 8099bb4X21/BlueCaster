@@ -23,6 +23,7 @@ pub mod mic_processing;
 pub mod mixer;
 pub mod paired_devices;
 pub mod pairing_dialog;
+pub mod signal_chain;
 pub mod stream;
 
 use std::cell::{Cell, RefCell};
@@ -131,7 +132,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
     disabled: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    select_named(id.into(), None, value, choices, disabled, on_change)
+    select_named(id.into(), None, value, choices, disabled, false, on_change)
 }
 
 /// A [`select`] with a name for screen readers,
@@ -145,7 +146,20 @@ pub fn select_labelled<T: Clone + PartialEq + 'static>(
     disabled: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    select_named(id.into(), Some(label.into()), value, choices, disabled, on_change)
+    select_named(id.into(), Some(label.into()), value, choices, disabled, false, on_change)
+}
+
+/// A [`select_labelled`] as wide as its place (a column of
+/// [`setting_cells`])
+pub fn select_wide<T: Clone + PartialEq + 'static>(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    value: &T,
+    choices: Vec<Choice<T>>,
+    disabled: bool,
+    on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    select_named(id.into(), Some(label.into()), value, choices, disabled, true, on_change)
 }
 
 fn select_named<T: Clone + PartialEq + 'static>(
@@ -154,6 +168,7 @@ fn select_named<T: Clone + PartialEq + 'static>(
     value: &T,
     choices: Vec<Choice<T>>,
     disabled: bool,
+    wide: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let current = choices.iter().find(|c| c.value == *value).map(|c| c.label.clone()).unwrap_or_default();
@@ -163,6 +178,7 @@ fn select_named<T: Clone + PartialEq + 'static>(
     // The menu opens on the press itself; the click handler does nothing but
     // tell assistive technology that the list can be pressed
     let button = Button::new(id).label(current).dropdown_caret(true).disabled(disabled).on_click(|_, _, _| {});
+    let button = if wide { button.w_full() } else { button };
     let button = match name {
         Some(name) => button.accessibility_label(name),
         None => button,
@@ -452,6 +468,39 @@ pub fn field_stacked(
         .child(div().child(text(label)))
         .child(control)
         .when_some(hint_text, |d, h| d.child(hint(h, cx)))
+        .when_some(error, |d, e| d.child(field_error(e, cx)))
+}
+
+/// Several settings side by side in one line of a card (a hairline above
+/// it, as a [`setting_row`]): each a [`cell`], wrapping on a narrow window
+pub fn setting_cells(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap_x(theme::S6)
+        .gap_y(theme::S3)
+        .mx(-theme::S4)
+        .px(theme::S4)
+        .pt(theme::S3)
+        .border_t_1()
+        .border_color(cx.palette().border)
+}
+
+/// The width of a column of [`setting_cells`] lined up with the lines
+/// above and below it
+pub const CELL_COLUMN: Pixels = px(320.);
+
+/// One setting of [`setting_cells`]: its label above its control, an error
+/// under it
+pub fn cell(label: impl Into<SharedString>, error: Option<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .child(div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(label.into()))
+        // A column: a list's popover wrapper stretches, so a wide list fills it
+        .child(div().flex().flex_col().justify_center().min_h(px(32.)).child(control))
         .when_some(error, |d, e| d.child(field_error(e, cx)))
 }
 
