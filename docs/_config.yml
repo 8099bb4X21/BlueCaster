@@ -50,6 +50,8 @@ languages:
     name: Українська
   - code: ru
     name: Русский
+  - code: pt-BR
+    name: Português (Brasil)
 
 defaults:
   - scope:
@@ -92,6 +94,10 @@ defaults:
       path: "ru"
     values:
       lang: ru
+  - scope:
+      path: "pt-BR"
+    values:
+      lang: pt-BR
 
 exclude:
   - Gemfile
