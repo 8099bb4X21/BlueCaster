@@ -104,7 +104,7 @@ Avec **Périphérique par défaut**, le son continue aussi d'être joué sur les
 - **Qualité de liaison et évitement des canaux Wi-Fi** ([Utilisation](usage#link-quality))
 - **Mises à jour automatiques**, installées une fois l'appareil audio déconnecté ([Utilisation](usage#updates))
 - **Diagnostic** pour les rapports de bug
-- **11 langues** : anglais, japonais, chinois simplifié / traditionnel, coréen, allemand, français, espagnol, ukrainien, russe et turc
+- **12 langues** : anglais, japonais, chinois simplifié / traditionnel, coréen, allemand, français, espagnol, ukrainien, russe, turc et portugais du Brésil
 - **LE Audio** (expérimental, mode développeur) ([Utilisation](usage#le-audio))
 
 ## Fonctionnement

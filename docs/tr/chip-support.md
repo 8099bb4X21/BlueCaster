@@ -367,7 +367,7 @@ Bunu Intel'in yaptığı gibi yapın (kodda `intel_loader` arayın):
 10. `app/src/core/src/state.rs`, `vendor_note()`: `MediaTek | Qualcomm` kolundan ayrılan, yeni `firmware.vendor_<vendor>` anahtarlı bir kol ve bu kolun testi.
     - Bu koldan önce işlev, `chip_supported` tarafından reddedilen yongalar için `firmware.vendor_unsupported` döndürür; böylece üreticinin diğer yongaları bu notu korur.
     - Bağdaştırıcılar ekranı, notu `firmware.vendor_unsupported` olmayan her bağdaştırıcıya WinUSB sunar.
-11. `app/lang/*.json` (10 dilin tümü, her birinde aynı satır): Intel'inki gibi yeni anahtar ("Intel adapter. …").
+11. `app/lang/*.json` (12 dilin tümü, her birinde aynı satır): Intel'inki gibi yeni anahtar ("Intel adapter. …").
     - Metin bir düğmeyi veya klasörü adlandırıyorsa aynı dosyadaki o dilin kendi sözcüklerini kullanın (üretici yazılımı klasörünün düğmesi `firmware.open_folder`).
     - Üreticinin tümü: üreticinin adını `firmware.vendor_unsupported` metninden çıkarın.
     - Bazı yongalar: adı orada bırakın, çünkü üreticinin diğer yongaları bu metni göstermeye devam eder.

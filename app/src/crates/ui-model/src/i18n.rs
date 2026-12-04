@@ -21,6 +21,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("uk", "Українська"),
     ("ru", "Русский"),
     ("tr", "Türkçe"),
+    ("pt-BR", "Português (Brasil)"),
 ];
 
 fn source(code: &str) -> Option<&'static str> {
@@ -36,6 +37,7 @@ fn source(code: &str) -> Option<&'static str> {
         "uk" => include_str!("../../../../lang/uk.json"),
         "ru" => include_str!("../../../../lang/ru.json"),
         "tr" => include_str!("../../../../lang/tr.json"),
+        "pt-BR" => include_str!("../../../../lang/pt-BR.json"),
         _ => return None,
     })
 }

@@ -104,7 +104,7 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 - **Bağlantı kalitesi ve Wi-Fi kanallarından kaçınma** ([Bağlantı kalitesi ve AFH](usage#link-quality))
 - Ses cihazının bağlantısı kesilene kadar bekleyen **otomatik güncelleştirmeler** ([Güncelleştirmeler](usage#updates))
 - Hata raporları için **Tanılama**
-- **11 dil**: İngilizce, Japonca, Basitleştirilmiş / Geleneksel Çince, Korece, Almanca, Fransızca, İspanyolca, Ukraynaca, Rusça ve Türkçe
+- **12 dil**: İngilizce, Japonca, Basitleştirilmiş / Geleneksel Çince, Korece, Almanca, Fransızca, İspanyolca, Ukraynaca, Rusça, Türkçe ve Brezilya Portekizcesi
 - **LE Audio** (deneysel, geliştirici modu) ([LE Audio](usage#le-audio))
 
 ## Nasıl çalışır?
