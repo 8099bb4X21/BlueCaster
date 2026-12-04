@@ -507,6 +507,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_buffer_margin: s.dev_debug.le_buffer_margin,
             le_realign_off: s.dev_debug.le_realign_off,
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
+            le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -711,6 +712,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
         le_realign_off: s.dev_debug.le_realign_off,
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
+        le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
