@@ -27,7 +27,7 @@ Herramientas para probar dispositivos, ajustar el enlace y comprobar lo que env�
 
 - la pantalla [Desarrollador](#developer)
 - la **Estructura de las tramas** de SBC en los ajustes del códec (consulte [Opciones de códec](#developer-codec-options))
-- los códecs **Opus (PipeWire)** y **SSC (Samsung)**
+- los códecs **Opus (PipeWire)** y **SSC**
 - las claves de emparejamiento en la etiqueta **Servicios** de **Dispositivos de audio** (consulte [Servicios y claves de emparejamiento](#shared-pairing))
 - **Leer datos del chip** en **Adaptador** (consulte [Chip](#developer-chip))
 - LE Audio (consulte [LE Audio](usage#le-audio))
@@ -163,9 +163,9 @@ Opus 05 es el códec de fabricante Opus A2DP propio de PipeWire (ID de fabricant
 
 Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de Android (`opus_g`) desde la 1.2.0. Ninguno de los dos códecs se ha probado aún con BlueCaster.
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- La tarjeta **SSC (Samsung)** es el códec de Samsung para los Galaxy Buds. SSC significa Samsung Scalable Codec; Samsung llama Samsung Seamless Codec a los modos de 24 bits.
+- La tarjeta **SSC** es el códec de Samsung para los Galaxy Buds. SSC significa Samsung Scalable Codec; Samsung llama Samsung Seamless Codec a los modos de 24 bits.
 - La tarjeta solo aparece en el modo de desarrollador.
 - BlueCaster solo usa SSC si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, SSC no se usa aunque esté elegido.
 - SSC aún no se ha probado con unos Galaxy Buds. SSC supera la prueba de extremo a extremo con un receptor virtual: la transmisión decodificada coincide con el tono de prueba.

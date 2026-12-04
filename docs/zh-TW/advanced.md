@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [開發者](#developer) 畫面
 - 編解碼器設定中 SBC 的 **訊框結構**（請參閱 [編解碼器選項](#developer-codec-options)）
-- **Opus (PipeWire)** 與 **SSC (Samsung)** 編解碼器
+- **Opus (PipeWire)** 與 **SSC** 編解碼器
 - **音訊裝置** 畫面 **服務** 標籤中的配對金鑰（請參閱 [服務與配對金鑰](#shared-pairing)）
 - **介面卡** 畫面的 **讀取晶片資訊**（請參閱 [晶片](#developer-chip)）
 - LE Audio（請參閱 [LE Audio](usage#le-audio)）
@@ -163,9 +163,9 @@ Opus 05 是 PipeWire 自有的 A2DP Opus 廠商編解碼器（廠商 ID 0x000005
 
 作為 A2DP 接收端時，PipeWire 自 0.3.57 起可解碼 Opus 05，自 1.2.0 起可解碼 Android 的 Opus（`opus_g`）。這兩種編解碼器都尚未用 BlueCaster 測試。
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- **SSC (Samsung)** 卡片是 Samsung 用於 Galaxy Buds 的編解碼器。SSC 是 Samsung Scalable Codec 的縮寫；Samsung 將 24 位元模式稱為 Samsung Seamless Codec。
+- **SSC** 卡片是 Samsung 用於 Galaxy Buds 的編解碼器。SSC 是 Samsung Scalable Codec 的縮寫；Samsung 將 24 位元模式稱為 Samsung Seamless Codec。
 - 此卡片僅在開發人員模式下顯示。
 - SSC 無論排在哪裡，都只在您選擇時使用。開發人員模式關閉時，即使已選擇 SSC 也不會使用。
 - SSC 尚未用 Galaxy Buds 測試。SSC 已通過針對虛擬接收端的端對端測試：解碼後的串流與測試音相符。

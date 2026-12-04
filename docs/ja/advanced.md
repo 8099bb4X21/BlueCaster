@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [開発者](#developer)画面
 - コーデックの設定の SBC の **フレーム設定**（[コーデックのオプション](#developer-codec-options)を参照）
-- コーデック **Opus (PipeWire)** と **SSC (Samsung)**
+- コーデック **Opus (PipeWire)** と **SSC**
 - **オーディオデバイス** の **サービス** タグのペアリングキー（[サービスとペアリングキー](#shared-pairing)を参照）
 - **アダプター** の **チップ情報を読む**（[チップ](#developer-chip)を参照）
 - LE Audio（[LE Audio](usage#le-audio)を参照）
@@ -163,9 +163,9 @@ Opus 05 は、PipeWire 独自の A2DP Opus ベンダーコーデックです（�
 
 A2DP シンクとしての PipeWire は、Opus 05 を 0.3.57 から、Android の Opus（`opus_g`）を 1.2.0 からデコードできます。どちらのコーデックも、BlueCaster ではまだ確認していません。
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- **SSC (Samsung)** のカードは、Galaxy Buds 向けの Samsung のコーデックです。SSC は Samsung Scalable Codec の略です。Samsung は 24 ビットのモードを Samsung Seamless Codec と呼んでいます。
+- **SSC** のカードは、Galaxy Buds 向けの Samsung のコーデックです。SSC は Samsung Scalable Codec の略です。Samsung は 24 ビットのモードを Samsung Seamless Codec と呼んでいます。
 - このカードは開発者モードでだけ表示されます。
 - SSC は、どこに置いても、選んだときにだけ使います。開発者モードがオフのときは、選んでいても SSC は使いません。
 - SSC は、Galaxy Buds ではまだ確認していません。仮想シンクとのエンドツーエンドテストには合格していて、デコードした音声はテストトーンと一致します。

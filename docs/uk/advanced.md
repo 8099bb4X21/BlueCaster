@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - екран [Розробник](#developer)
 - **Параметри кадру** SBC у параметрах кодека (див. [Параметри кодеків](#developer-codec-options))
-- кодеки **Opus (PipeWire)** і **SSC (Samsung)**
+- кодеки **Opus (PipeWire)** і **SSC**
 - ключі сполучення під позначкою **Служби** на екрані **Аудіопристрої** (див. [Служби й ключі сполучення](#shared-pairing))
 - **Зчитати дані мікросхеми** на екрані **Адаптери** (див. [Мікросхема](#developer-chip))
 - LE Audio (див. [LE Audio](usage#le-audio))
@@ -163,9 +163,9 @@ Opus 05 — власний вендорний кодек A2DP Opus від PipeWi
 
 PipeWire як A2DP-приймач декодує Opus 05 від версії 0.3.57, а Opus від Android (`opus_g`) — від 1.2.0. Жоден із цих кодеків ще не перевірено з BlueCaster.
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- Картка **SSC (Samsung)** — це кодек Samsung для Galaxy Buds. SSC означає Samsung Scalable Codec; 24-бітні режими Samsung називає Samsung Seamless Codec.
+- Картка **SSC** — це кодек Samsung для Galaxy Buds. SSC означає Samsung Scalable Codec; 24-бітні режими Samsung називає Samsung Seamless Codec.
 - Картку видно лише в режимі розробника.
 - BlueCaster використовує SSC лише тоді, коли його вибрано, незалежно від місця картки. Без режиму розробника SSC не використовується, навіть якщо його вибрано.
 - SSC ще не перевірено з Galaxy Buds. SSC проходить наскрізний тест із віртуальним приймачем: декодований потік збігається з тестовим тоном.

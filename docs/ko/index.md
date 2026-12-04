@@ -40,7 +40,7 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 | SBC | 최대 약 345 kbps | 44.1/48 kHz | 16 bit | 약 150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
-| SSC (Samsung) | 192 kbps (96 kHz: 584), ABR은 88까지 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
+| SSC | 192 kbps (96 kHz: 584), ABR은 88까지 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | 채널당 32--124 kbps | 16/24/32/48 kHz | 16 bit | 약 140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 채널당 64--96 kbps | 32/48 kHz | 16 bit | 약 30 ms |
 
@@ -79,7 +79,7 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 | Opus | Android의 A2DP Opus, 48 kHz, 256 kbps 스테레오입니다. 자동 선택에서는 aptX Adaptive 다음 순위입니다 |
 | SBC XQ | Sony WH-1000XM4(552 kbps)로 확인했습니다. 헤드폰이 거부하면 일반 SBC로 전환합니다 |
 | FastStream | 음악 전용입니다. 자동 선택으로는 쓰이지 않습니다 |
-| SSC (Samsung) | Galaxy Buds용입니다. 개발자 모드에서만 쓸 수 있습니다. 자동 선택으로는 쓰이지 않습니다 |
+| SSC | Galaxy Buds용입니다. 개발자 모드에서만 쓸 수 있습니다. 자동 선택으로는 쓰이지 않습니다 |
 
 {: .warning }
 **aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream**은 아직 실제 헤드폰으로 시험하지 않았습니다.

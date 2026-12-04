@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [개발자](#developer) 화면
 - 코덱 설정의 SBC **프레임 구성**([코덱 옵션](#developer-codec-options) 참조)
-- **Opus (PipeWire)** 코덱과 **SSC (Samsung)** 코덱
+- **Opus (PipeWire)** 코덱과 **SSC** 코덱
 - **오디오 장치**의 **서비스** 태그에 있는 페어링 키([서비스와 페어링 키](#shared-pairing) 참조)
 - **어댑터**의 **칩 정보 읽기**([칩](#developer-chip) 참조)
 - LE Audio([LE Audio](usage#le-audio) 참조)
@@ -163,9 +163,9 @@ Opus 05는 PipeWire 고유의 A2DP Opus 벤더 코덱입니다(벤더 ID 0x00000
 
 PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Opus(`opus_g`)를 디코딩합니다. 두 코덱 모두 BlueCaster로는 아직 시험하지 않았습니다.
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- **SSC (Samsung)** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
+- **SSC** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
 - 이 카드는 개발자 모드에서만 표시됩니다.
 - SSC는 어느 위치에 있든 직접 골랐을 때만 사용됩니다. 개발자 모드가 꺼져 있으면 골라도 사용되지 않습니다.
 - SSC는 아직 Galaxy Buds로 시험하지 않았습니다. 가상 싱크를 상대로 한 엔드투엔드 테스트는 통과했으며, 디코딩한 스트림이 테스트 톤과 일치합니다.
