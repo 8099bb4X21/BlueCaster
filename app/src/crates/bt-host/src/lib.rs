@@ -152,6 +152,7 @@ impl PairingBackup {
     }
 }
 pub use capture::HciCapture;
+pub use driver_files::{LoadedFirmware, loaded_firmware, package_version as driver_package_version};
 pub use events::{addr_str, parse_addr};
 pub use hid::{HidConfig, HidCounters, HidEvent, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
@@ -944,6 +945,8 @@ impl BtHost {
                             afh,
                             le,
                         );
+                        // What this start's loader reads (the Adapters page)
+                        driver_files::reset_loaded();
                         let backend = backend(&transport, voice, on_shared_radio);
                         if let Some(make) = tool {
                             // A tool, no HCI init (also over TCP: the

@@ -597,6 +597,10 @@ struct AdapterCaps {
     /// broadcom loader): while it is this app's, the ROM runs
     #[serde(default, skip_serializing_if = "Option::is_none")]
     broadcom_patch_failed: Option<String>,
+    /// The firmware BlueCaster's loader last read from the vendor's Windows
+    /// driver for it (the Adapters page, issue #86)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    driver_firmware: Option<ipc::DriverFirmware>,
 }
 
 /// The failed-patch marks of bt-host's Broadcom loader, in
@@ -703,6 +707,37 @@ pub fn save_company(dir: &Path, vid: u16, pid: u16, company: u16) {
     }
     entry.company = Some(company);
     tracing::debug!("adapter caps: {} company 0x{company:04X}, saving adapter_caps.json", caps_key(vid, pid));
+    write_caps(dir, &caps);
+}
+
+/// The firmware BlueCaster's loader last read from the vendor's Windows
+/// driver for the adapter with this VID:PID
+pub fn driver_firmware(dir: &Path, vid: u16, pid: u16) -> Option<ipc::DriverFirmware> {
+    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.driver_firmware.clone())
+}
+
+/// Remembers the firmware a stack's loader read for the adapter: from the
+/// vendor's driver, or none once it read the firmware folder's. A loader
+/// that read nothing (the firmware runs already) leaves it as it was.
+pub fn save_loaded_firmware(dir: &Path, vid: u16, pid: u16, loaded: &bt_host::LoadedFirmware) {
+    let firmware = if !loaded.driver_files.is_empty() {
+        Some(ipc::DriverFirmware { files: loaded.driver_files.clone(), version: loaded.driver_version.clone() })
+    } else if loaded.folder {
+        None
+    } else {
+        return;
+    };
+    let mut caps = load_caps(dir);
+    let entry = caps.entry(caps_key(vid, pid)).or_default();
+    if entry.driver_firmware == firmware {
+        return;
+    }
+    tracing::debug!(
+        "adapter caps: {} driver firmware {:?}, saving adapter_caps.json",
+        caps_key(vid, pid),
+        firmware.as_ref().map(|f| (&f.files, &f.version))
+    );
+    entry.driver_firmware = firmware;
     write_caps(dir, &caps);
 }
 
@@ -934,6 +969,30 @@ mod tests {
         // The other values stay
         assert_eq!(address(&dir, 0x0BDA, 0xA729).as_deref(), Some("00:11:22:33:44:55"));
         assert_eq!(le_audio(&dir, 0x0BDA, 0xA729), Some(false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn driver_firmware_remembered_per_adapter() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-driver-fw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let from_driver = bt_host::LoadedFirmware {
+            driver_files: vec!["BT_RAM_CODE_MT7925_1_1_hdr.bin".into()],
+            driver_version: Some("26.40.3.69".into()),
+            folder: false,
+        };
+        save_loaded_firmware(&dir, 0x0E8D, 0x7925, &from_driver);
+        let saved = driver_firmware(&dir, 0x0E8D, 0x7925).unwrap();
+        assert_eq!(saved.files, ["BT_RAM_CODE_MT7925_1_1_hdr.bin"]);
+        assert_eq!(saved.version.as_deref(), Some("26.40.3.69"));
+        assert_eq!(driver_firmware(&dir, 0x0E8D, 0x7922), None);
+        // Nothing read (the firmware ran already): kept
+        save_loaded_firmware(&dir, 0x0E8D, 0x7925, &bt_host::LoadedFirmware::default());
+        assert!(driver_firmware(&dir, 0x0E8D, 0x7925).is_some());
+        // The firmware folder's: dropped
+        let folder = bt_host::LoadedFirmware { folder: true, ..Default::default() };
+        save_loaded_firmware(&dir, 0x0E8D, 0x7925, &folder);
+        assert_eq!(driver_firmware(&dir, 0x0E8D, 0x7925), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -375,6 +375,10 @@ pub struct DevDebug {
     /// The LE Audio microphone's preset ("32_2_1"), taken as it is; empty:
     /// as planned
     pub le_mic_preset: String,
+    /// The LE Audio media preset ("32_2_2"), taken as it is, without low
+    /// latency; empty: as planned (issue #86: does the SDU size or the
+    /// microphone's direction make an MT7925 start at once?)
+    pub le_media_preset: String,
     /// A stream with the microphone that failed is retried without it on
     /// the same link instead of a new one
     pub le_mic_retry_same_link: bool,

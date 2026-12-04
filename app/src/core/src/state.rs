@@ -507,6 +507,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_buffer_margin: s.dev_debug.le_buffer_margin,
             le_realign_off: s.dev_debug.le_realign_off,
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
+            le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -711,6 +712,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
         le_realign_off: s.dev_debug.le_realign_off,
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
+        le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -959,11 +961,19 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
             // Realtek's Windows driver's firmware comes first, with no config
             // file (issue #86): no download is asked for then. Custom
             // firmware: the folder's files as before.
-            let driver_fw = files
-                .as_ref()
-                .and_then(|(fw, _)| bluecaster_core::adapter::realtek_driver_firmware(fw))
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let driver_path = files.as_ref().and_then(|(fw, _)| bluecaster_core::adapter::realtek_driver_firmware(fw));
+            let driver_fw = driver_path.as_ref().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
             let from_driver = driver_fw.is_some() && !settings.realtek_custom_firmware;
+            // The driver's firmware and its version (issue #86): Realtek's
+            // as found now, other vendors' as their loader last read it
+            let driver_firmware = match (&driver_fw, &driver_path) {
+                (Some(name), Some(path)) if from_driver => Some(ipc::DriverFirmware {
+                    files: vec![name.clone()],
+                    version: bt_host::driver_package_version(path),
+                }),
+                _ if driver_fw.is_some() => None,
+                _ => bluecaster_core::adapter::driver_firmware(config_dir, a.device.vid, a.device.pid),
+            };
             if let Some(name) = driver_fw.as_ref().filter(|_| from_driver) {
                 check = Some(chips::FirmwareCheck { present: true, invalid_file: None });
                 file_names = vec![name.clone()];
@@ -1021,6 +1031,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                             .map(str::to_owned)
                     },
                 ),
+                driver_firmware,
             }
         })
         .collect();
@@ -5809,6 +5820,7 @@ mod tests {
             address: None,
             bt_version: None,
             windows_name: None,
+            driver_firmware: None,
         }
     }
 
