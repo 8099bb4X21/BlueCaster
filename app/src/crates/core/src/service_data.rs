@@ -112,6 +112,8 @@ pub const CLASSIFICATION: &[DataFile] = &[
     f(ADAPTER_LINK_KEYS, Place::Machine, Moved::No),
     f("pairing/le_audio_csip.txt", Place::Machine, Moved::Yes),
     f("pairing/windows_le_keys.txt", Place::Machine, Moved::Yes),
+    // There only between a re-pair and the device's next connection
+    f("pairing/repair_backup.txt", Place::Machine, Moved::No),
     // A cache, read again at the next connection
     f("pairing/le_gatt_cache.txt", Place::Machine, Moved::No),
     // There only while the elevated helper runs
@@ -529,6 +531,7 @@ mod tests {
             paths::pairing_dir(r).join("le_audio_csip.txt"),
             paths::pairing_dir(r).join(bt_host::le_gatt_cache::FILE_NAME),
             paths::windows_le_keys_file(r),
+            paths::repair_backup_file(r),
             paths::keys_for_windows_file(r),
             paths::replaced_windows_keys_file(r),
             paths::adapter_caps_file(r),

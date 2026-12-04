@@ -683,6 +683,43 @@ impl Drop for BroadcastGuard {
     }
 }
 
+/// Writes the re-pair backups to their file (none: the file goes): `1` or
+/// `0` for due, then the backup's line
+fn save_repairs(file: &std::path::Path, kept: &[RepairBackup]) {
+    if kept.is_empty() {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!("re-pair: cannot remove the backup file: {e}");
+            }
+            _ => {}
+        }
+        return;
+    }
+    let text: String = kept.iter().map(|b| format!("{} {}\n", u8::from(b.due), b.keys.to_line())).collect();
+    if let Err(e) = win_sys::dpapi::write_secret(file, text.as_bytes()) {
+        tracing::error!("re-pair: cannot write the backup file: {e}");
+    }
+}
+
+/// The re-pair backups a run before left in their file
+fn load_repairs(file: &std::path::Path) -> Vec<RepairBackup> {
+    let kept: Vec<RepairBackup> = win_sys::dpapi::read_secret(file)
+        .map(|bytes| {
+            String::from_utf8_lossy(&bytes)
+                .lines()
+                .filter_map(|l| {
+                    let (due, line) = l.split_once(' ')?;
+                    Some(RepairBackup { keys: bt_host::PairingBackup::from_line(line)?, due: due == "1" })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if !kept.is_empty() {
+        tracing::info!("re-pair: {} backup(s) wait for their device's connection", kept.len());
+    }
+    kept
+}
+
 /// The keys a re-pair took out of one device
 struct RepairBackup {
     keys: bt_host::PairingBackup,
@@ -766,9 +803,10 @@ pub(crate) struct Inner {
     turned_off: AtomicBool,
     /// The source the running A2DP session changes to at its next tick
     source_change: Mutex<Option<SourceRequest>>,
-    /// The keys a re-pair took out ([`Service::repair_pairing`]), in memory
-    /// only: put back when the device's next connection fails, dropped once
-    /// it streams ([`Inner::settle_repair`])
+    /// The keys a re-pair took out ([`Service::repair_pairing`]): put back
+    /// when the device's next connection fails, dropped once it streams
+    /// ([`Inner::settle_repair`]). Also in a file (crate::paths::
+    /// repair_backup_file), so they outlast the app closing or crashing.
     repair_backup: Arc<Mutex<Vec<RepairBackup>>>,
     /// The devices of the session started last (an LE Audio set: every
     /// member): the ones its state is about
@@ -932,17 +970,24 @@ impl Inner {
             return;
         }
         let session = self.session_devices.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let file = crate::paths::repair_backup_file(&self.opts.config_dir);
         match state {
             StreamState::Streaming => {
                 let before = kept.len();
                 kept.retain(|b| !session.contains(&b.keys.addr));
                 if kept.len() != before {
                     tracing::info!("re-pair: the connection after it streams; the old keys are dropped");
+                    save_repairs(&file, &kept);
                 }
             }
             StreamState::Error if !refusal => {
-                for b in kept.iter_mut().filter(|b| session.contains(&b.keys.addr)) {
+                let mut failed = false;
+                for b in kept.iter_mut().filter(|b| !b.due && session.contains(&b.keys.addr)) {
                     b.due = true;
+                    failed = true;
+                }
+                if failed {
+                    save_repairs(&file, &kept);
                 }
             }
             _ => {}
@@ -976,40 +1021,9 @@ impl Inner {
                     kept.push(b);
                 }
             }
+            // The file had them until here: a crash meanwhile tries again
+            save_repairs(&file, &store.lock().unwrap_or_else(|e| e.into_inner()));
         });
-    }
-
-    /// The app closes: a re-pair still waiting for its connection is
-    /// called off and its old keys go back (the backup is in memory only),
-    /// through the stack if one runs, else the link key into its file
-    fn put_back_repairs(&self) {
-        let backups = std::mem::take(&mut *self.repair_backup.lock().unwrap_or_else(|e| e.into_inner()));
-        if backups.is_empty() {
-            return;
-        }
-        let host = self.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let shared = crate::paths::link_keys_file(&self.opts.config_dir);
-        let (mut back, mut lost) = (0, 0);
-        for b in &backups {
-            match &host {
-                Some(h) => match h.restore_pairing(&b.keys) {
-                    Some(_) => back += 1,
-                    None => lost += 1,
-                },
-                None => {
-                    if b.keys.restore_link_key_offline(&shared) {
-                        back += 1;
-                    }
-                    if b.keys.le_bonds() > 0 {
-                        lost += 1;
-                    }
-                }
-            }
-        }
-        tracing::info!("re-pair: closing with {} waiting; old keys put back for {back}", backups.len());
-        if lost > 0 {
-            tracing::warn!("re-pair: the old keys of {lost} device(s) could not be put back");
-        }
     }
 
     /// The settings folder (devices, profiles, pairings)
@@ -1945,6 +1959,7 @@ impl Service {
         }
         apply_dev_overrides(&settings);
         let codecs = crate::devices::load_codecs(&opts.config_dir);
+        let repairs = load_repairs(&crate::paths::repair_backup_file(&opts.config_dir));
         let inner = Arc::new(Inner {
             opts,
             settings: Mutex::new(settings),
@@ -1981,7 +1996,7 @@ impl Service {
             waiting: AtomicBool::new(false),
             turned_off: AtomicBool::new(false),
             source_change: Mutex::new(None),
-            repair_backup: Arc::new(Mutex::new(Vec::new())),
+            repair_backup: Arc::new(Mutex::new(repairs)),
             session_devices: Mutex::new(Vec::new()),
             broadcast_change: Mutex::new(None),
             source_kept: Mutex::new(None),
@@ -2521,6 +2536,7 @@ impl Service {
         let mut kept = self.inner.repair_backup.lock().unwrap_or_else(|e| e.into_inner());
         kept.retain(|b| !members.contains(&b.keys.addr));
         kept.extend(taken);
+        save_repairs(&crate::paths::repair_backup_file(&self.inner.opts.config_dir), &kept);
         Ok(n)
     }
 
@@ -3100,12 +3116,7 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
-        // As shutdown, with the keys of a re-pair that still waits put back
-        // while the stack is up
-        self.inner.hid.hold();
-        self.stop_streaming();
-        self.inner.put_back_repairs();
-        self.inner.shutdown_host();
+        self.shutdown();
     }
 }
 
@@ -3268,9 +3279,15 @@ mod tests {
         assert_eq!(kept(&s), [(x, true)]);
         s.inner.notify(StreamState::Idle, Msg::new("status.ready"));
         assert_eq!(kept(&s), [(x, true)]);
+        // In its file too: the app's next run has it
+        let file = crate::paths::repair_backup_file(&s.inner.opts.config_dir);
+        assert!(win_sys::dpapi::is_encrypted(&std::fs::read(&file).unwrap()));
+        let read: Vec<([u8; 6], bool)> = load_repairs(&file).iter().map(|b| (b.keys.addr, b.due)).collect();
+        assert_eq!(read, [(x, true)]);
         // It streams: the pairing anew worked, the old keys are dropped
         s.inner.notify(StreamState::Streaming, Msg::new("status.ready"));
         assert!(kept(&s).is_empty());
+        assert!(!file.exists());
     }
 
     #[test]
