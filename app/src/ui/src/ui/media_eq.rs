@@ -45,6 +45,7 @@ use ui_model::eq::{
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries, device_key};
 use ui_model::t;
+use ui_model::view::auracast::MixEq;
 use ui_model::view::media_eq::{
     self as rules, EXPORT_NAME, EqKey, FREQ_FIELD, GAIN_FIELD, GRID_DB, GRID_F, H, KeyAction, PLOT_BOTTOM, PLOT_LEFT,
     PLOT_RIGHT, PLOT_TOP, PREVIEW_MS, Q_FIELD, W, add_at, db_axis_label, eq_controls, field_text, freq_axis_label,
@@ -53,6 +54,7 @@ use ui_model::view::media_eq::{
 
 use crate::app;
 use crate::host;
+use crate::screens::auracast_mixer::AuracastMixer;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, menu_command};
@@ -69,7 +71,7 @@ pub fn media_eq_button(device: &Device, cx: &App) -> gpui_kit::component::button
 }
 
 /// The editor of the device's EQ (its key) in a dialog
-fn open_editor(key: String, window: &mut Window, cx: &mut App) {
+pub fn open_editor(key: String, window: &mut Window, cx: &mut App) {
     let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
     dialog::ask(
         dialog::Question::new(t("eq.title")),
@@ -140,9 +142,19 @@ struct NumberField {
     synced: Option<String>,
 }
 
-/// The editor in the dialog (`MediaEqEditor`): the device's EQ by its key
+/// Whose EQ an editor shows and saves
+#[derive(Clone)]
+pub enum EqTarget {
+    /// A device entry's, by its key (ui_model::profile::device_key)
+    Device(String),
+    /// One of a broadcast's outputs (the Auracast mixer's; heard at once)
+    Mixer(WeakEntity<AuracastMixer>, MixEq),
+}
+
+/// The editor in the dialog (`MediaEqEditor`): a device's EQ by its key, or
+/// a broadcast output's
 pub struct MediaEqEditor {
-    key: String,
+    target: EqTarget,
     /// What is shown while a change is on its way (dragged, or saved and not
     /// back in the profile yet)
     draft: Option<MediaEq>,
@@ -158,8 +170,17 @@ pub struct MediaEqEditor {
 impl MediaEqEditor {
     /// The editor of the device entry `key` (ui_model::profile::device_key)
     pub fn new(key: String, window: &mut Window, cx: &mut Context<Self>) -> MediaEqEditor {
+        MediaEqEditor::for_target(EqTarget::Device(key), window, cx)
+    }
+
+    pub fn for_target(target: EqTarget, window: &mut Window, cx: &mut Context<Self>) -> MediaEqEditor {
         let core = app::core(cx);
         let mut subs = vec![cx.observe(&core, |_, _, cx| cx.notify())];
+        if let EqTarget::Mixer(m, _) = &target
+            && let Some(m) = m.upgrade()
+        {
+            subs.push(cx.observe(&m, |_, _, cx| cx.notify()));
+        }
         let graph = cx.new(|cx| EqGraph::new(window, cx));
         subs.push(cx.subscribe_in(&graph, window, |this: &mut Self, _, ev: &EqGraphEvent, _, cx| match ev {
             EqGraphEvent::Select(i) => {
@@ -189,7 +210,7 @@ impl MediaEqEditor {
             fields.push(NumberField { kind, input, synced: None });
         }
         MediaEqEditor {
-            key,
+            target,
             draft: None,
             selected: None,
             last_preview: None,
@@ -202,11 +223,40 @@ impl MediaEqEditor {
     }
 
     fn entry(&self, cx: &App) -> Option<AudioEntry> {
-        entry_of(&self.key, cx)
+        match &self.target {
+            EqTarget::Device(key) => entry_of(key, cx),
+            EqTarget::Mixer(..) => None,
+        }
+    }
+
+    /// The mixer's settings (a broadcast output's EQ)
+    fn mix(&self, cx: &App) -> Option<(ipc::AuracastMix, MixEq)> {
+        let EqTarget::Mixer(m, g) = &self.target else { return None };
+        Some((m.upgrade()?.read(cx).state()?.mix.clone(), *g))
+    }
+
+    /// There is somewhere to save it (a device's profile; a broadcast
+    /// output's own, not the fronts' it follows)
+    fn can_save(&self, cx: &App) -> bool {
+        match &self.target {
+            EqTarget::Device(_) => self.entry(cx).is_some(),
+            EqTarget::Mixer(..) => self.mix(cx).is_some_and(|(mix, g)| !g.as_front(&mix)),
+        }
     }
 
     fn saved(&self, cx: &App) -> MediaEq {
-        self.entry(cx).and_then(|e| e.profile).map(|p| p.media_eq).unwrap_or_default()
+        match &self.target {
+            EqTarget::Device(_) => self.entry(cx).and_then(|e| e.profile).map(|p| p.media_eq).unwrap_or_default(),
+            EqTarget::Mixer(..) => self.mix(cx).map(|(mix, g)| g.get(&mix)).unwrap_or_default(),
+        }
+    }
+
+    /// A broadcast output's EQ to the mixer (heard at once, saved with it)
+    fn to_mixer(&self, eq: MediaEq, cx: &mut Context<Self>) -> bool {
+        let EqTarget::Mixer(m, g) = &self.target else { return false };
+        let g = *g;
+        let _ = m.update(cx, |m, cx| m.change_eq(g, eq, cx));
+        true
     }
 
     fn eq(&self, cx: &App) -> MediaEq {
@@ -219,6 +269,11 @@ impl MediaEqEditor {
         self.pending_preview = None;
         // The executor's clock: the wall clock, and the test clock in tests
         self.last_preview = Some(cx.background_executor().now());
+        if let Some(d) = self.draft.clone()
+            && self.to_mixer(d, cx)
+        {
+            return;
+        }
         let (Some(p), Some(d)) = (self.entry(cx).and_then(|e| e.profile), self.draft.clone()) else { return };
         let core = app::core(cx);
         let Some(snap) = core.read(cx).snap() else { return };
@@ -247,6 +302,9 @@ impl MediaEqEditor {
         self.pending_preview = None;
         self.draft = Some(next.clone());
         cx.notify();
+        if self.to_mixer(next.clone(), cx) {
+            return;
+        }
         let Some(e) = self.entry(cx) else {
             self.draft = None;
             return;
@@ -385,7 +443,7 @@ fn eq_field(label: String, cx: &App) -> Div {
 
 impl Render for MediaEqEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_entry = self.entry(cx).is_some();
+        let has_entry = self.can_save(cx);
         let saved = self.saved(cx);
         if self.draft.as_ref() == Some(&saved) {
             self.draft = None;

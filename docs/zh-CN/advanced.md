@@ -168,7 +168,7 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 - **SSC (Samsung)** 卡片是三星用于 Galaxy Buds 的编解码器。SSC 是 Samsung Scalable Codec 的缩写。三星把 24 位模式称为 Samsung Seamless Codec。
 - 该卡片仅在开发者模式下显示。
 - SSC 无论排在哪里，都只在被选择时使用。关闭开发者模式后，即使已选择 SSC 也不会使用。
-- SSC 尚未在 Galaxy Buds 上测试过。SSC 通过了针对虚拟接收端的端到端测试：解码出的音频与测试音一致。
+- SSC 可以在 Galaxy Buds 2 上播放（参见[已验证的硬件](hardware#headphones)）。其他 Galaxy Buds 型号尚未测试。
 
 | 采样率 | 位深度 | 比特率 | 开启 ABR 时 |
 |:--|:--|:--|:--|
@@ -180,6 +180,8 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 - 在 44.1 kHz 和 48 kHz 下，如果耳塞没有列出 192 kbps，SSC 以 128 kbps 运行。
 - **ABR** 会在连接拥塞时降低比特率，并在连接恢复后重新提高比特率。Galaxy 手机也是这样做的。
 - 在命令行中，使用 `-c ssc`。需要 96 kHz 时，再加上 `--rate 96000`。
+- 在 44.1 kHz 和 48 kHz 下，192 kbps 是最高比特率。只有 96 kHz 模式的比特率更高，而且只有列出 96 kHz 模式的耳塞才能使用。
+- Galaxy Buds 2 列出了 16 位的 44.1 kHz 和 48 kHz，以及 24 位的 48 kHz，但没有列出 96 kHz 模式。因此，SSC 在 Galaxy Buds 2 上以 48 kHz、24 位、192 kbps 运行。
 - BlueCaster 与三星没有关联，BlueCaster 的 SSC 支持也未经三星认证。
 
 ### OPPO Hi-Res {#oppo-hi-res-again}

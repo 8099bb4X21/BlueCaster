@@ -251,7 +251,9 @@ static UNMUTED_PERCENT: Mutex<Option<u32>> = Mutex::new(None);
 const UNMUTE_DEFAULT: u32 = 30;
 
 /// The volume of the device in use; `off`: a device not connected, whose
-/// card keeps the slider disabled so the cards stay alike (issue #86).
+/// card keeps the slider disabled so the cards stay alike (issue #86); or,
+/// with a [`VolumeControl::with_preset`] level, the level the next stream
+/// starts at, set on the slider (a broadcast's).
 /// The speaker mutes and unmutes, as Windows' does (issue #86): volume 0 on
 /// the headphones, then the volume from before.
 pub struct VolumeControl {
@@ -263,6 +265,9 @@ pub struct VolumeControl {
     last_sent: Option<Instant>,
     pending: Option<Task<()>>,
     release: Option<Task<()>>,
+    /// While off: the level (0..127) to start the next stream at; it
+    /// follows the stream's while one runs. None: disabled while off.
+    preset: Option<u8>,
 }
 
 impl VolumeControl {
@@ -288,7 +293,19 @@ impl VolumeControl {
             }
         })
         .detach();
-        VolumeControl { off, slider, held: None, last_sent: None, pending: None, release: None }
+        VolumeControl { off, slider, held: None, last_sent: None, pending: None, release: None, preset: None }
+    }
+
+    /// Settable while off, starting at `level` (0..127): see [`Self::preset`]
+    pub fn with_preset(mut self, level: u8) -> VolumeControl {
+        self.preset = Some(level.min(127));
+        self
+    }
+
+    /// The level the next stream starts at (the last set, or the running
+    /// stream's)
+    pub fn preset(&self) -> Option<u8> {
+        self.preset
     }
 
     /// The card's device is (no longer) the one connected
@@ -300,7 +317,7 @@ impl VolumeControl {
     }
 
     fn volume(&self, cx: &App) -> Option<u8> {
-        if self.off { None } else { app::core(cx).read(cx).snap().and_then(|s| s.stream.volume) }
+        if self.off { self.preset } else { app::core(cx).read(cx).snap().and_then(|s| s.stream.volume) }
     }
 
     fn shown(&self, cx: &App) -> u32 {
@@ -308,6 +325,12 @@ impl VolumeControl {
     }
 
     fn send(&mut self, pct: u32, cx: &mut Context<Self>) {
+        // Off, with a preset: kept for the next stream, nothing goes out
+        if self.off && self.preset.is_some() {
+            self.preset = Some(percent_to_volume(pct).min(127) as u8);
+            cx.notify();
+            return;
+        }
         // At most ten requests a second while dragging, and the final value
         self.pending = None;
         // The executor's clock: the wall clock, and the test clock in tests
@@ -347,6 +370,13 @@ impl VolumeControl {
 impl Render for VolumeControl {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
+        // The running stream's level is where the next one starts
+        if !self.off
+            && self.preset.is_some()
+            && let Some(v) = self.volume(cx)
+        {
+            self.preset = Some(v);
+        }
         let disabled = self.volume(cx).is_none();
         let shown = self.shown(cx);
         if self.held.is_none() && self.slider.read(cx).value().end().round() as u32 != shown {
