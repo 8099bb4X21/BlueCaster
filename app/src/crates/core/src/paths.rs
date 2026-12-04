@@ -344,6 +344,11 @@ pub fn le_sets_file(config: &Path) -> PathBuf {
     devices_dir(config).join("le_audio_sets.txt")
 }
 
+/// The LC3 presets each LE Audio device allowed at its last stream
+pub fn device_le_presets_file(config: &Path) -> PathBuf {
+    devices_dir(config).join("device_le_presets.json")
+}
+
 pub fn device_codecs_file(config: &Path) -> PathBuf {
     devices_dir(config).join("device_codecs.json")
 }

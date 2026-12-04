@@ -5,8 +5,8 @@
 //! ones or type an address. Profiles then pick from this list.
 
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, Styled as _,
-    WeakEntity, Window, div,
+    AppContext as _, AsyncApp, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, ScrollAnchor,
+    ScrollHandle, Styled as _, WeakEntity, Window, div,
 };
 use ipc::{AudioDevice, Method, Settings};
 use ui_model::i18n::t;
@@ -25,6 +25,9 @@ pub struct Devices {
     devices: Option<Vec<AudioDevice>>,
     audio_key: String,
     picker: Entity<DevicePicker>,
+    /// The page's scrolling: the picker scrolls it once to the device in
+    /// use, else the one used last
+    scroll: ScrollHandle,
 }
 
 impl Devices {
@@ -47,8 +50,14 @@ impl Devices {
         })
         .detach();
         let props = DevicePickerProps { manage: true, settings: true, ..Default::default() };
-        let picker = cx.new(|cx| DevicePicker::new(props, window, cx));
-        let mut this = Devices { core, devices: None, audio_key, picker };
+        let scroll = ScrollHandle::new();
+        let anchor = ScrollAnchor::for_handle(scroll.clone());
+        let picker = cx.new(|cx| {
+            let mut p = DevicePicker::new(props, window, cx);
+            p.scroll_to_focus(anchor);
+            p
+        });
+        let mut this = Devices { core, devices: None, audio_key, picker, scroll };
         this.load(cx);
         this
     }
@@ -124,6 +133,7 @@ impl Render for Devices {
         };
         let weak = cx.entity().downgrade();
         ui::page("devices", t("ui.nav.devices"))
+            .scroll(self.scroll.clone())
             .child(cable_notes(self.devices.as_deref(), move |cx| {
                 let _ = weak.update(cx, |this, cx| this.load(cx));
             }))

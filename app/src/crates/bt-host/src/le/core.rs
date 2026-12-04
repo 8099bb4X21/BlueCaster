@@ -335,6 +335,9 @@ pub(crate) struct LeShared {
     /// How long CSIP prepare_group looks for the members of a set not
     /// connected (None: its own time; zero: not at all)
     pub set_member_wait: Mutex<Option<std::time::Duration>>,
+    /// The presets the last planned group's PAC records allow: sinks',
+    /// microphone's ([`le_audio::plan::supported_presets`])
+    pub supported_presets: Mutex<(Vec<String>, Vec<String>)>,
     /// Devices of the running stream that lost their link or CIS while
     /// the others play on
     pub stream_dropped: Mutex<Vec<LeDeviceId>>,
@@ -2299,6 +2302,8 @@ impl<'a> LeCtx<'a> {
             });
         }
         let (packet_length, packet_count) = self.iso_buffers();
+        *self.core.shared.supported_presets.lock().unwrap_or_else(|e| e.into_inner()) =
+            le_audio::plan::supported_presets(&devs, self.presets());
         let plan = plan_stream(&devs, request, self.presets(), IsoLimits { packet_length, packet_count });
         tracing::debug!(
             "LE Audio: plan for devices {:?} ({request:?}, ISO {packet_count} x {packet_length}): {plan:?}",

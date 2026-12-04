@@ -27,7 +27,7 @@ use ipc::{
     AdapterInfo, DiagInfo, DiagInfoParams, ErrorInfo, Method, Msg, NoiseMode, Profile, StreamState, StreamStatus,
     WindowsPairedDevice,
 };
-use ui_model::format::{kbps, khz, percent_to_volume, volume_percent};
+use ui_model::format::{frame_ms, kbps, khz, percent_to_volume, volume_percent};
 use ui_model::i18n::{t, tm};
 use ui_model::links::{BugReport, bug_report_url};
 use ui_model::profile::AudioEntry;
@@ -544,6 +544,9 @@ pub struct CodecBadge {
     pub pill: bool,
     /// On a device's card: the chooser and the details end on one line
     pub stretch: bool,
+    /// Before the details' box, on its line (the card's EQ button, above
+    /// the microphone's button, so both boxes start at one edge)
+    pub lead: Option<AnyElement>,
 }
 
 /// The codec in two lines (issue #86): its name, then what it runs with in
@@ -586,20 +589,23 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
             d.child(div().min_w_0().truncate().text_size(theme::FS_SMALL).text_color(p.text_2).child(note))
         });
 
+    let lead = opts.lead.is_some();
     let mut badge = div()
         .flex()
         .flex_wrap()
         .items_center()
-        .gap_x(theme::S2)
+        // Beside the EQ button: as tight as the microphone's box below it
+        .gap_x(if lead { theme::S1 } else { theme::S2 })
         .max_w_full()
-        .text_size(theme::FS_SMALL)
+        // As the microphone's box below it (12 px)
+        .text_size(if lead { px(12.) } else { theme::FS_SMALL })
         .text_color(p.text_2)
         // As wide as its words first: what is beside it goes below it before
         // the words wrap (German, Korean)
         .when(opts.stretch, |d| d.flex_grow(1.))
         .when(!opts.pill, |d| {
             d.min_h(px(24.))
-                .px(theme::S2)
+                .px(if lead { px(6.) } else { theme::S2 })
                 .border_1()
                 .border_color(p.border_strong)
                 .rounded(theme::RADIUS)
@@ -614,6 +620,9 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
     if !opts.compact {
         badge = badge
             .child(div().child(format!("{} kHz", khz(i.sample_rate))))
+            // LE Audio: the LC3 frame, beside the microphone's (one ISO
+            // interval when they match)
+            .children(i.le.as_ref().and_then(|le| frame_ms(le.frame_us)).map(|f| div().child(f)))
             .when(i.bits > 0, |d| d.child(div().child(t(&format!("bitdepth.{}", i.bits)))));
     }
     // Last, as in the sidebar's line (issue #86)
@@ -634,13 +643,29 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
         .flex()
         .flex_wrap()
         .items_center()
+        // Beside a lead button as the microphone's button is beside its box
         .gap_x(theme::S3)
         .gap_y(theme::S1)
         .min_w_0()
         .max_w_full()
         .when(opts.stretch, |d| d.w_full())
-        .child(badge)
-        .children(opts.aside);
+        .map(|d| match opts.lead {
+            // The button and the box on one line, as the microphone's are:
+            // the box narrows (its words wrap inside it) rather than going
+            // under the button
+            Some(lead) => d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .flex_grow(1.)
+                    .min_w_0()
+                    .child(div().flex_none().child(lead))
+                    .child(badge.flex_1().min_w_0().when(paused, |b| b.opacity(0.45))),
+            ),
+            None => d.child(badge.when(paused, |b| b.opacity(0.45))),
+        })
+        .children(opts.aside.map(|a| div().when(paused, |d| d.opacity(0.45)).child(a)));
 
     let slow_line = (slow.is_some() && !paused).then(|| {
         div()
@@ -672,8 +697,9 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
                     .rounded(theme::RADIUS)
                     .bg(p.surface_2)
             })
-            .when(paused, |d| d.opacity(0.45))
-            .child(name)
+            // Paused for the call link: the codec dimmed, the EQ button
+            // beside it not (it works as ever)
+            .child(name.when(paused, |d| d.opacity(0.45)))
             .child(line)
             .children(slow_line)
             .into_any_element(),
@@ -696,7 +722,10 @@ pub fn mic_badge(id: impl Into<ElementId>, profile: Option<&Profile>, cx: &App) 
         Some(v) => vec![
             div().child(voice_codec_name(&v.codec)).into_any_element(),
             div().child(format!("{} kHz", khz(v.rate))).into_any_element(),
-        ],
+        ]
+        .into_iter()
+        .chain(frame_ms(v.frame_us).map(|f| div().child(f).into_any_element()))
+        .collect(),
         None => vec![div().child(model::mic_idle_text(profile, snap.settings.developer_mode)).into_any_element()],
     };
     Some(
@@ -705,15 +734,21 @@ pub fn mic_badge(id: impl Into<ElementId>, profile: Option<&Profile>, cx: &App) 
             .flex()
             .flex_1()
             .items_center()
-            .gap_x(theme::S2)
+            // Tight, so "Mic: LC3 32 kHz" fits beside the EQ and microphone
+            // buttons on Home's narrow card
+            .gap_x(theme::S1)
             .min_w_0()
             .min_h(px(24.))
-            .px(theme::S2)
+            .px(px(6.))
+            // Beside the EQ and microphone buttons the row can be narrow:
+            // what does not fit is cut, not drawn past the card
+            .overflow_hidden()
+            .whitespace_nowrap()
             .border_1()
             .border_color(p.border_strong)
             .rounded(theme::RADIUS)
             .bg(p.surface_2)
-            .text_size(theme::FS_SMALL)
+            .text_size(px(12.))
             .text_color(if voice.is_some() { p.text } else { p.text_2 })
             .when(voice.is_none(), |d| d.opacity(0.55))
             .when(voice.is_some(), |d| d.tooltip(tip(t("ui.headset_mic_quality"))))
@@ -806,9 +841,25 @@ pub fn headset_chip(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
 }
 
 /// The microphone's button and its line below the codec (Home's card, the
-/// flyout, the navigation's block; issue #86)
+/// flyout; issue #86). The EQ button is on the codec's line there
+/// ([`CodecBadge::lead`]): the two boxes start at one edge and are as wide.
+/// None without a microphone.
 pub fn mic_row(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
-    mic_row_with(entry, theme::S2, px(0.), cx)
+    let core = app::core(cx);
+    if !mic_shown(core.read(cx).snap()?, entry.profile.as_ref()) {
+        return None;
+    }
+    let id: SharedString = format!("mic-badge-{}", entry.key).into();
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(theme::S2)
+            .min_w_0()
+            .children(headset_chip(entry, cx))
+            .children(mic_badge(id, entry.profile.as_ref(), cx))
+            .into_any_element(),
+    )
 }
 
 /// The navigation's block: the button hangs out to the left, under the
@@ -820,10 +871,9 @@ pub fn mic_row_under_dot(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
 
 fn mic_row_with(entry: &AudioEntry, gap: gpui_kit::Pixels, shift: gpui_kit::Pixels, cx: &App) -> Option<AnyElement> {
     let core = app::core(cx);
-    if !mic_shown(core.read(cx).snap()?, entry.profile.as_ref()) {
-        return None;
-    }
+    let mic = mic_shown(core.read(cx).snap()?, entry.profile.as_ref());
     let id: SharedString = format!("mic-badge-{}", entry.key).into();
+    // The device's equalizers at one click, before the microphone's button
     Some(
         div()
             .flex()
@@ -831,8 +881,8 @@ fn mic_row_with(entry: &AudioEntry, gap: gpui_kit::Pixels, shift: gpui_kit::Pixe
             .gap(gap)
             .ml(shift)
             .min_w_0()
-            .children(headset_chip(entry, cx))
-            .children(mic_badge(id, entry.profile.as_ref(), cx))
+            .child(crate::ui::media_eq::eq_chip(entry, cx))
+            .when(mic, |d| d.children(headset_chip(entry, cx)).children(mic_badge(id, entry.profile.as_ref(), cx)))
             .into_any_element(),
     )
 }
@@ -905,8 +955,15 @@ impl Render for QualityIndicator {
     }
 }
 
+/// The sparkline's figure: the mean bit rate of this long, shown anew
+/// once this long has passed (the samples come every 250 ms and jump)
+const SHOWN_RATE_MS: u64 = 3_000;
+
 /// Bandwidth over the last minute, while the view is on screen
-pub struct LinkSparkline;
+pub struct LinkSparkline {
+    /// The figure shown, and the sample time it was taken at
+    shown: Option<(u64, i64)>,
+}
 
 impl LinkSparkline {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> LinkSparkline {
@@ -917,16 +974,33 @@ impl LinkSparkline {
             }
         })
         .detach();
-        LinkSparkline
+        LinkSparkline { shown: None }
     }
 }
 
 impl Render for LinkSparkline {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
-        let values: Vec<Option<f64>> =
-            app::core(cx).read(cx).store.link().iter().map(|s| Some(kbps(s.bytes_per_second))).collect();
-        let latest = values.last().copied().flatten().map(|v| v.round() as i64);
+        let core = app::core(cx);
+        let samples: Vec<(u64, f64)> =
+            core.read(cx).store.link().iter().map(|s| (s.time_ms, kbps(s.bytes_per_second))).collect();
+        let values: Vec<Option<f64>> = samples.iter().map(|(_, v)| Some(*v)).collect();
+        // The mean of the last 3 s, taken anew every 3 s (also once there
+        // is a sample after none, or the samples started over)
+        let last = samples.last().map(|(t, _)| *t);
+        let due = match (self.shown, last) {
+            (_, None) => true,
+            (None, Some(_)) => true,
+            (Some((at, _)), Some(t)) => t < at || t >= at + SHOWN_RATE_MS,
+        };
+        if due {
+            self.shown = last.map(|t| {
+                let recent: Vec<f64> =
+                    samples.iter().filter(|(at, _)| at + SHOWN_RATE_MS > t).map(|(_, v)| *v).collect();
+                (t, (recent.iter().sum::<f64>() / recent.len().max(1) as f64).round() as i64)
+            });
+        }
+        let latest = self.shown.map(|(_, v)| v);
         let text = latest.map_or("–".to_owned(), |v| format!("{v} kbps"));
         div()
             .id("link-mini")

@@ -402,6 +402,12 @@ pub struct Device {
     /// empty while not known
     #[serde(default)]
     pub codec_caps: Vec<CodecDeviceCaps>,
+    /// LE Audio: the LC3 presets it allowed at its last stream (its PAC
+    /// records), the sinks' and the microphone's; empty while not known
+    #[serde(default)]
+    pub le_presets: Vec<String>,
+    #[serde(default)]
+    pub le_mic_presets: Vec<String>,
     /// Codec keys the device may offer only once chosen, whatever `codecs`
     /// says: the UI keeps them choosable (issue #30)
     #[serde(default)]
@@ -873,6 +879,10 @@ pub struct VoiceStatus {
     pub rate: u32,
     /// Microphone output device in use (id), empty while not rendering
     pub mic_device_id: String,
+    /// LC3 frame duration of an LE Audio microphone (7500 / 10000 us); 0
+    /// for the classic call link and from an older core
+    #[serde(default)]
+    pub frame_us: u32,
 }
 
 /// The microphone test (mic_test.*)
@@ -1150,6 +1160,17 @@ pub struct Profile {
     /// by default: LC3); other headsets get the media configuration either way
     #[serde(default)]
     pub le_low_latency: bool,
+    /// LE Audio: the preset chosen on the LC3 manual card, tried first;
+    /// "": Auto
+    #[serde(default)]
+    pub le_preset: String,
+    /// LE Audio: the headphones' preset on that card while the microphone
+    /// runs; "": they follow the microphone (Auto)
+    #[serde(default)]
+    pub le_call_preset: String,
+    /// LE Audio: the microphone's preset chosen on that card; "": Auto
+    #[serde(default)]
+    pub le_mic_preset: String,
     /// LE Audio: left and right swapped; a change takes effect while it
     /// streams
     #[serde(default)]
@@ -1199,6 +1220,11 @@ pub struct Profile {
     /// applies to the running microphone in place
     #[serde(default)]
     pub mic_processing: MicProcessing,
+    /// The call codecs' own microphone processing, by call codec card
+    /// ("cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll", "lc3_manual"): taken
+    /// while that codec carries the microphone; none: `mic_processing`
+    #[serde(default)]
+    pub call_mic_processing: std::collections::BTreeMap<String, MicProcessing>,
     /// SBC / SBC XQ: the bitpool to encode with, within what the device
     /// allows (0 = by quality)
     #[serde(default)]
@@ -1243,6 +1269,10 @@ pub struct Profile {
     /// takes effect without reconnecting
     #[serde(default)]
     pub media_eq: MediaEq,
+    /// The call codecs' own playback EQ while the microphone runs, by call
+    /// codec card (as `call_mic_processing`); none: `media_eq`
+    #[serde(default)]
+    pub call_media_eq: std::collections::BTreeMap<String, MediaEq>,
 }
 
 /// What is done to the headset microphone before apps get it
@@ -1413,6 +1443,24 @@ pub struct DevOverrides {
     pub auto_mic_tick_poll: bool,
     /// ABR climbs faster and higher than Android's (LHDC V5, LDAC)
     pub abr_extended: bool,
+}
+
+/// le_mode "both": one device's choices (Settings.device_modes)
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct DeviceModes {
+    /// The mode it connects in first: "classic" | "le" ("": LE Audio)
+    pub default: String,
+    /// Classic not used, first or as the fallback
+    pub classic_off: bool,
+    /// LE Audio not used
+    pub le_off: bool,
+    /// Codec keys not used ("sbc", "lc3_ll", ...): Auto skips them and the
+    /// lists leave them out
+    pub codecs_off: Vec<String>,
+    /// All of the device's equalizers off (both sides', the call codecs'
+    /// own), their settings kept
+    pub eq_off: bool,
 }
 
 /// Developer mode's override of one vendor's protocol
@@ -1678,6 +1726,17 @@ pub struct Settings {
     /// connection (settings.le_audio_deferred).
     #[serde(default)]
     pub le_audio_experimental: bool,
+    /// The Bluetooth mode of audio devices (experimental, developer mode):
+    /// "classic" | "le" | "both" ("": from le_audio_experimental, on: "le").
+    /// "both": a device with a classic and an LE Audio side is one entry
+    /// with a default mode and the other one as a fallback. A client that
+    /// sets it keeps le_audio_experimental in step (on unless "classic").
+    #[serde(default)]
+    pub le_mode: String,
+    /// le_mode "both": each device's choices by its address in capitals
+    /// (absent: LE Audio first, both modes and every codec used)
+    #[serde(default)]
+    pub device_modes: std::collections::BTreeMap<String, DeviceModes>,
     /// Hearing aids (ASHA, a proof of concept; off by default): hearing aids
     /// in the scan and their streams, with or without LE Audio. Applied like
     /// le_audio_experimental (settings.le_audio_deferred).
@@ -2651,6 +2710,12 @@ pub enum Method {
     /// Nothing happens for another profile or no stream.
     #[serde(rename = "media_eq.preview")]
     MediaEqPreview { name: String, eq: MediaEq },
+    /// The running microphone of the profile `name` with this processing,
+    /// without saving it (a call codec's Bypass); None: what is saved for
+    /// the voice link as it is now. Nothing happens for another profile or
+    /// no stream.
+    #[serde(rename = "mic_processing.preview")]
+    MicProcessingPreview { name: String, processing: Option<MicProcessing> },
     #[serde(rename = "profile.set_active")]
     ProfileSetActive { name: String },
     /// The auracast.* methods: error developer.off while developer mode is
@@ -3971,13 +4036,14 @@ mod tests {
                 link: "hfp".into(),
                 rate: 16000,
                 mic_device_id: "{cable}".into(),
+                frame_us: 0,
             }),
             ..st
         };
         let j = serde_json::to_value(&voice).unwrap();
         assert_eq!(
             j["voice"],
-            serde_json::json!({"codec": "msbc", "link": "hfp", "rate": 16000, "mic_device_id": "{cable}"})
+            serde_json::json!({"codec": "msbc", "link": "hfp", "rate": 16000, "mic_device_id": "{cable}", "frame_us": 0})
         );
         assert_eq!(serde_json::from_value::<StreamStatus>(j).unwrap(), voice);
 

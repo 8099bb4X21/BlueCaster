@@ -37,8 +37,12 @@ use crate::ui::{self, dialog};
 pub type MicProcessingSource = Rc<dyn Fn(&App) -> Option<(MicProcessing, bool)>>;
 /// Saves the processing -> true once saved
 pub type MicProcessingSave = Rc<dyn Fn(MicProcessing, &mut App) -> Task<bool>>;
+/// A call codec's own processing (always on): heard without it while
+/// true, with it again on false (and when the dialog closes); nothing saved
+pub type MicProcessingBypass = Rc<dyn Fn(bool, &mut App)>;
 
-/// A line saying whether the processing is on, with the dialog behind it
+/// A line saying whether the processing is on, with the dialog behind it,
+/// under a hairline
 /// (`off`: the microphone is Off, the line disabled)
 pub fn mic_processing_row(
     id: impl Into<ElementId>,
@@ -47,15 +51,47 @@ pub fn mic_processing_row(
     source: MicProcessingSource,
     on_change: MicProcessingSave,
     cx: &App,
-) -> impl IntoElement {
-    ui::nav_row(
+) -> gpui_kit::Div {
+    ui::nav_rule(processing_row(id, value, off, source, on_change, None, cx), cx)
+}
+
+/// As [`mic_processing_row`] for a call codec's own processing: no on/off
+/// switch (it is on), a Bypass instead
+pub fn mic_processing_row_bypass(
+    id: impl Into<ElementId>,
+    value: &MicProcessing,
+    off: bool,
+    source: MicProcessingSource,
+    on_change: MicProcessingSave,
+    bypass: MicProcessingBypass,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    processing_row(id, value, off, source, on_change, Some(bypass), cx)
+}
+
+fn processing_row(
+    id: impl Into<ElementId>,
+    value: &MicProcessing,
+    off: bool,
+    source: MicProcessingSource,
+    on_change: MicProcessingSave,
+    bypass: Option<MicProcessingBypass>,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    ui::nav_line(
         id,
         t("ui.mic_processing"),
         t(if mic_processing_on(value) { "ui.state_on" } else { "ui.state_off" }),
         off,
         move |_, window, cx| {
-            let (source, on_change) = (source.clone(), on_change.clone());
-            let controls = cx.new(|cx| MicProcessingControls::new(source, on_change, window, cx));
+            let (source, on_change, bypass) = (source.clone(), on_change.clone(), bypass.clone());
+            let controls = cx.new(|cx| {
+                let mut c = MicProcessingControls::new(source, on_change, window, cx);
+                if let Some(b) = bypass {
+                    c.set_bypass(b, cx);
+                }
+                c
+            });
             dialog::ask(
                 dialog::Question::new(t("ui.mic_processing")),
                 move |_, _| controls.clone().into_any_element(),
@@ -136,6 +172,9 @@ pub struct MicProcessingControls {
     source: MicProcessingSource,
     on_change: MicProcessingSave,
     sliders: Vec<MicSlider>,
+    /// A call codec's own processing: its Bypass, and whether it is on
+    bypass: Option<MicProcessingBypass>,
+    bypassed: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -164,7 +203,20 @@ impl MicProcessingControls {
             }));
             sliders.push(MicSlider { state, held: None, pending: None });
         }
-        MicProcessingControls { source, on_change, sliders, _subscriptions: subs }
+        MicProcessingControls { source, on_change, sliders, bypass: None, bypassed: false, _subscriptions: subs }
+    }
+
+    /// A Bypass in place of the on/off switch; a Bypass left on ends with
+    /// the dialog
+    pub fn set_bypass(&mut self, bypass: MicProcessingBypass, cx: &mut Context<Self>) {
+        self.bypass = Some(bypass);
+        self._subscriptions.push(cx.on_release(|this: &mut Self, cx: &mut App| {
+            if this.bypassed
+                && let Some(b) = &this.bypass
+            {
+                b(false, cx);
+            }
+        }));
     }
 
     fn save(&self, s: MicSetting, cx: &mut App) -> Option<Task<bool>> {
@@ -242,6 +294,31 @@ impl Render for MicProcessingControls {
         let Some((p, disabled)) = (self.source)(cx) else { return div() };
         let slider_off = sliders_disabled(&p, disabled);
         let this = cx.entity().downgrade();
+        if self.bypass.is_some() {
+            let mut out = div().flex().flex_col().child(ui::toggle(
+                "mic-processing-bypass",
+                t("ui.bypass"),
+                Some(t("ui.bypass_hint").into()),
+                self.bypassed,
+                false,
+                move |v, _, cx| {
+                    let v = *v;
+                    let _ = this.update(cx, |this, cx| {
+                        this.bypassed = v;
+                        if let Some(b) = this.bypass.clone() {
+                            b(v, cx);
+                        }
+                        cx.notify();
+                    });
+                },
+                cx,
+            ));
+            for (i, which) in Which::ALL.into_iter().enumerate() {
+                let el = self.slider(i, which, &p, disabled, window, cx);
+                out = out.child(el);
+            }
+            return out;
+        }
         let mut out = div().flex().flex_col().child(ui::toggle(
             "mic-processing-enable",
             t("ui.mic_processing_enable"),

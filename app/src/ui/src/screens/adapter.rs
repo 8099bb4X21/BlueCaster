@@ -192,6 +192,33 @@ pub struct Adapter {
     _poll: Task<()>,
 }
 
+/// Bluetooth mode of audio devices: classic, LE Audio, or both with a
+/// fallback (developer mode, an adapter with LE Audio); the Adapters page
+/// and Codecs show it
+pub fn le_mode_pick(snap: &Snapshot) -> Option<AnyElement> {
+    if !le_audio_toggle_shown(&snap.adapter, snap.settings.developer_mode) {
+        return None;
+    }
+    let modes = ["classic", "le", "both"]
+        .into_iter()
+        .map(|m| ui::Choice::new(m.to_owned(), t(&format!("ui.adapter.le_mode_{m}"))))
+        .collect();
+    let chosen = ui_model::profile::le_mode(&snap.settings).to_owned();
+    Some(
+        ui::segmented("le-mode", &chosen, modes, |m: &String, _, cx| {
+            let m = m.clone();
+            app::save_settings(
+                move |s| {
+                    s.le_audio_experimental = m != "classic";
+                    s.le_mode = m;
+                },
+                cx,
+            );
+        })
+        .into_any_element(),
+    )
+}
+
 impl Adapter {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Adapter {
         let core = app::core(cx);
@@ -889,19 +916,15 @@ impl Adapter {
     /// #584); both in developer mode
     fn le_audio_toggle(snap: &Snapshot, cx: &App) -> Option<Div> {
         let mut rows = Vec::new();
-        if le_audio_toggle_shown(&snap.adapter, snap.settings.developer_mode) {
-            rows.push(ui::toggle(
-                "le-audio",
-                t("ui.adapter.le_audio"),
-                None,
-                snap.settings.le_audio_experimental,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.le_audio_experimental = v, cx);
-                },
-                cx,
-            ));
+        if let Some(pick) = le_mode_pick(snap) {
+            rows.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .child(ui::label_hint(t("ui.adapter.le_mode"), t("ui.adapter.le_mode_hint"), cx))
+                    .child(div().child(pick)),
+            );
         }
         if snap.settings.developer_mode {
             rows.push(ui::toggle(

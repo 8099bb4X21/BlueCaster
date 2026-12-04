@@ -184,6 +184,7 @@ impl Flyout {
                         aside: Some(self.quality.clone().into_any_element()),
                         picker: entry.map(|e| codec_picker(e, cx)),
                         stretch: true,
+                        lead: entry.map(|e| crate::ui::media_eq::eq_chip(e, cx)),
                         ..CodecBadge::default()
                     },
                     cx,

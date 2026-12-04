@@ -851,7 +851,7 @@ fn the_call_link_shows_on_the_device_streaming_only() {
     streaming(&mut snap, "WH-1000XM5 (LDAC)", "LDAC");
     snap.stream.voice_codecs = vec!["msbc".into(), "cvsd".into()];
     snap.stream.voice =
-        Some(ipc::VoiceStatus { codec: "msbc".into(), link: "hfp".into(), rate: 16000, mic_device_id: String::new() });
+        Some(ipc::VoiceStatus { codec: "msbc".into(), link: "hfp".into(), rate: 16000, ..Default::default() });
     let mic = mic_view(&snap, &entry(&snap, XM5));
     assert_eq!(mic.call_codec.as_deref(), Some("msbc"));
     assert!(mic.up(false));
@@ -878,7 +878,7 @@ fn the_le_audio_microphones_rate_is_chosen_among_those_the_headphones_allow() {
 
 #[test]
 fn le_audio_has_lc3_and_its_low_latency_card_their_rates_the_streams() {
-    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll"]);
+    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll", "lc3_manual"]);
     assert_eq!(t(LE_CARDS[1].label), "LC3 LL");
     let info = info("LC3", 124);
     assert_eq!(fixed_values(&LE_CARDS[0], "lc3", Some(&info)), ("48000 Hz".into(), "124 kbps".into()));

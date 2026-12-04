@@ -345,6 +345,18 @@ pub fn hint(s: impl Into<SharedString>, cx: &App) -> Div {
     div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(text(s))
 }
 
+/// A section's label with its hint right after it, in one line that
+/// wraps in a narrow window
+pub fn label_hint(label: impl Into<SharedString>, hint_text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_baseline()
+        .gap_x(theme::S3)
+        .child(div().child(text(label)))
+        .child(hint(hint_text, cx))
+}
+
 /// Dimmed text (`.muted`)
 pub fn muted(s: impl Into<SharedString>, cx: &App) -> Div {
     div().text_color(cx.palette().text_2).child(text(s))
@@ -479,18 +491,19 @@ pub fn alert(id: impl Into<ElementId>, words: impl Into<SharedString>, urgent: b
 }
 
 /// A line that opens more settings: its name, its state, an arrow. The
-/// whole line is the button.
-pub fn nav_row(
+/// whole line is the button. Without a hairline: it goes in a cell of a
+/// line that has one (Audio Devices' output and input side by side).
+pub fn nav_line(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     value: impl Into<SharedString>,
     disabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<Div> {
     let p = *cx.palette();
     let (label, value): (SharedString, SharedString) = (label.into(), value.into());
-    let line = row()
+    row()
         .id(id)
         // A button for assistive technology, named "<label>: <value>"
         .role(gpui_kit::Role::Button)
@@ -509,7 +522,24 @@ pub fn nav_row(
                 .text_color(if disabled { p.disabled_text } else { p.text_2 })
                 .child(value)
                 .child(icon(IconName::ChevronRight).small()),
-        );
+        )
+}
+
+/// [`nav_line`] under a hairline across the card: a line of its own
+pub fn nav_row(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    disabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    nav_rule(nav_line(id, label, value, disabled, on_click, cx), cx)
+}
+
+/// A line under a hairline across the card (as [`nav_row`] draws its own)
+pub fn nav_rule(line: impl IntoElement, cx: &App) -> Div {
+    let p = cx.palette();
     div().flex().mx(-theme::S4).px(theme::S2).pt(theme::S3).border_t_1().border_color(p.border).child(line)
 }
 
@@ -549,7 +579,7 @@ pub fn section(title: impl Into<SharedString>, actions: Option<AnyElement>, cx: 
 
 /// A screen: its heading, then its cards, scrolling as one
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Page {
-    Page { id: id.into(), title: title.into(), children: Vec::new() }
+    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None }
 }
 
 /// What [`page`] makes; add the cards with `.child(..)`
@@ -558,6 +588,16 @@ pub struct Page {
     id: ElementId,
     title: SharedString,
     children: Vec<AnyElement>,
+    scroll: Option<ScrollHandle>,
+}
+
+impl Page {
+    /// Scrolls with `handle` (the screen's own, for a ScrollAnchor in it)
+    /// instead of one the page keeps
+    pub fn scroll(mut self, handle: ScrollHandle) -> Self {
+        self.scroll = Some(handle);
+        self
+    }
 }
 
 impl gpui_kit::ParentElement for Page {
@@ -569,7 +609,10 @@ impl gpui_kit::ParentElement for Page {
 impl RenderOnce for Page {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // The page keeps where it was scrolled to while it is shown
-        let scroll = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone();
+        let scroll = match self.scroll {
+            Some(s) => s,
+            None => window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone(),
+        };
         div()
             .relative()
             .size_full()

@@ -395,9 +395,13 @@ pub const LE_MIC_CARD: FixedCard =
     FixedCard { no_bit_rate: true, ..fixed("lc3_mic", "codec.lc3", (3, 4, 4), None, None) };
 
 /// LE Audio's: LC3 as the device offers it best (the default), or its low
-/// latency configuration (the profile's le_low_latency)
-pub const LE_CARDS: [FixedCard; 2] =
-    [fixed("lc3", "codec.lc3", (4, 3, 4), None, None), fixed("lc3_ll", "codec.lc3_ll", (3, 5, 3), None, None)];
+/// latency configuration (the profile's le_low_latency), or a preset
+/// chosen by hand (the profile's le_preset)
+pub const LE_CARDS: [FixedCard; 3] = [
+    fixed("lc3", "codec.lc3", (4, 3, 4), None, None),
+    fixed("lc3_ll", "codec.lc3_ll", (3, 5, 3), None, None),
+    fixed("lc3_manual", "codec.lc3_manual", (4, 4, 4), None, None),
+];
 
 /// A hearing aid's (ASHA, a proof of concept): G.722 at 16 kHz, 64 kbit/s
 /// for each one, nothing to choose

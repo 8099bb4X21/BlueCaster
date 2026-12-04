@@ -74,7 +74,10 @@ pub fn access(m: &Method) -> Access {
         | Method::DevCompareWindowsKeys { .. } => Admin,
         // A .wav microphone output makes the core write that file
         Method::ProfileSave { .. } => Depends,
-        Method::ProfileDelete { .. } | Method::MediaEqPreview { .. } | Method::ProfileSetActive { .. } => Open,
+        Method::ProfileDelete { .. }
+        | Method::MediaEqPreview { .. }
+        | Method::MicProcessingPreview { .. }
+        | Method::ProfileSetActive { .. } => Open,
         // For tools: a switch of a saved profile, by its name. No path, no
         // device, nothing an ordinary client could not set with the window
         Method::ProfileSetHeadsetMic { .. } | Method::ProfileSetMicMuted { .. } | Method::ProfileSetMediaEq { .. } => {

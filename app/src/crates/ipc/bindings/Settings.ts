@@ -3,6 +3,7 @@ import type { Crossfeed } from "./Crossfeed";
 import type { DevDebug } from "./DevDebug";
 import type { DevLog } from "./DevLog";
 import type { DevOverrides } from "./DevOverrides";
+import type { DeviceModes } from "./DeviceModes";
 import type { SharedRadioPeer } from "./SharedRadioPeer";
 import type { VendorOverride } from "./VendorOverride";
 
@@ -179,6 +180,19 @@ afh: string, remote_sink: string,
  * connection (settings.le_audio_deferred).
  */
 le_audio_experimental: boolean, 
+/**
+ * The Bluetooth mode of audio devices (experimental, developer mode):
+ * "classic" | "le" | "both" ("": from le_audio_experimental, on: "le").
+ * "both": a device with a classic and an LE Audio side is one entry
+ * with a default mode and the other one as a fallback. A client that
+ * sets it keeps le_audio_experimental in step (on unless "classic").
+ */
+le_mode: string, 
+/**
+ * le_mode "both": each device's choices by its address in capitals
+ * (absent: LE Audio first, both modes and every codec used)
+ */
+device_modes: { [key in string]: DeviceModes }, 
 /**
  * Hearing aids (ASHA, a proof of concept; off by default): hearing aids
  * in the scan and their streams, with or without LE Audio. Applied like
