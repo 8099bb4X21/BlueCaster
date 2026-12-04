@@ -354,6 +354,10 @@ pub struct Settings {
     /// in capitals; absent: LE Audio first, both modes and every codec used
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub device_modes: BTreeMap<String, DeviceModes>,
+    /// The user's own names of adapters: by the adapter's address in
+    /// capitals, or its Windows instance ID while the address is unknown
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub adapter_labels: BTreeMap<String, String>,
     /// Hearing aids (ASHA, a proof of concept): BTstack starts with
     /// Bluetooth LE for them, with or without LE Audio. Adapters > "Use
     /// hearing aids" (discussion #584); off for new settings.
@@ -554,6 +558,7 @@ impl Default for Settings {
             le_audio_experimental: false,
             le_mode: String::new(),
             device_modes: BTreeMap::new(),
+            adapter_labels: BTreeMap::new(),
             hearing_aids: false,
             le_audio_low_latency: false,
             auto_codec: true,

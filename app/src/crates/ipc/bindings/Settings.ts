@@ -194,6 +194,12 @@ le_mode: string,
  */
 device_modes: { [key in string]: DeviceModes }, 
 /**
+ * The user's own names of adapters (two can share Windows' name,
+ * "Bluetooth Controller"): by the adapter's address in capitals, or by
+ * its Windows instance ID while the address is not known
+ */
+adapter_labels: { [key in string]: string }, 
+/**
  * Hearing aids (ASHA, a proof of concept; off by default): hearing aids
  * in the scan and their streams, with or without LE Audio. Applied like
  * le_audio_experimental (settings.le_audio_deferred).

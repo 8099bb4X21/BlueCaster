@@ -1737,6 +1737,11 @@ pub struct Settings {
     /// (absent: LE Audio first, both modes and every codec used)
     #[serde(default)]
     pub device_modes: std::collections::BTreeMap<String, DeviceModes>,
+    /// The user's own names of adapters (two can share Windows' name,
+    /// "Bluetooth Controller"): by the adapter's address in capitals, or by
+    /// its Windows instance ID while the address is not known
+    #[serde(default)]
+    pub adapter_labels: std::collections::BTreeMap<String, String>,
     /// Hearing aids (ASHA, a proof of concept; off by default): hearing aids
     /// in the scan and their streams, with or without LE Audio. Applied like
     /// le_audio_experimental (settings.le_audio_deferred).

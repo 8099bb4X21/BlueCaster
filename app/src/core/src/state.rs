@@ -553,6 +553,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
                 (a.clone(), m)
             })
             .collect(),
+        adapter_labels: s.adapter_labels.clone(),
         hearing_aids: s.hearing_aids,
         le_audio_low_latency: s.le_audio_low_latency,
         auto_codec: s.auto_codec,
@@ -778,6 +779,13 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
             (a.trim().to_uppercase(), m)
         })
         .filter(|(_, m)| *m != bluecaster_core::settings::DeviceModes::default())
+        .collect();
+    // An empty name is Windows' again: not kept
+    c.adapter_labels = s
+        .adapter_labels
+        .iter()
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .filter(|(k, v)| !k.is_empty() && !v.is_empty())
         .collect();
     c.hearing_aids = s.hearing_aids;
     c.le_audio_low_latency = s.le_audio_low_latency;
