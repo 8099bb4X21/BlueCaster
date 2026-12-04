@@ -1578,6 +1578,7 @@
   "ui.headset_mic_on": "켜기",
   "ui.headset_mic_mute": "마이크 사용 안 함",
   "ui.headset_mic_unmute": "마이크 사용",
+  "ui.headset_mic_right_click": "오른쪽 클릭: 설정",
   "ui.mic_label": "마이크:",
   "status.voice_codec": "음성: %s",
   "codec.cvsd": "CVSD",

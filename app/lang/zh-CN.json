@@ -1578,6 +1578,7 @@
   "ui.headset_mic_on": "开",
   "ui.headset_mic_mute": "禁用麦克风",
   "ui.headset_mic_unmute": "启用麦克风",
+  "ui.headset_mic_right_click": "右键：设置",
   "ui.mic_label": "麦克风：",
   "status.voice_codec": "语音：%s",
   "codec.cvsd": "CVSD",

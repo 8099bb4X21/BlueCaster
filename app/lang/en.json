@@ -1578,6 +1578,7 @@
   "ui.headset_mic_on": "On",
   "ui.headset_mic_mute": "Disable microphone",
   "ui.headset_mic_unmute": "Enable microphone",
+  "ui.headset_mic_right_click": "Right-click: settings",
   "ui.mic_label": "Mic:",
   "status.voice_codec": "Voice: %s",
   "codec.cvsd": "CVSD",

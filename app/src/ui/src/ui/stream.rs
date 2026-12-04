@@ -810,32 +810,43 @@ pub fn headset_chip(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
     let saving = mic_saving(&entry.key);
     let entry = entry.clone();
     let muted = chip.muted;
-    Some(
-        Button::new(id)
-            .ghost()
-            .xsmall()
-            .icon(icon(name).xsmall().text_color(color))
-            .accessibility_label(chip.action)
-            .tooltip(chip.title)
-            .w(px(24.))
-            .h(px(20.))
-            .rounded_full()
-            .border_1()
-            .border_color(line)
-            .when(chip.waiting, |b| b.border_dashed())
-            .disabled(saving)
-            .on_click(move |_, _, cx| {
-                set_mic_saving(&entry.key, true);
-                let task = save_headset_mic(&entry, !muted, cx);
-                let key = entry.key.clone();
-                cx.spawn(async move |cx: &mut AsyncApp| {
-                    task.await;
-                    set_mic_saving(&key, false);
-                    redraw(cx);
-                })
-                .detach();
-                cx.refresh_windows();
+    // A right click opens the adjustments of the microphone in use (as the
+    // EQ button's opens its editor)
+    let tip = format!("{}. {}", chip.title, t("ui.headset_mic_right_click"));
+    let e2 = entry.clone();
+    let button = Button::new(id)
+        .ghost()
+        .xsmall()
+        .icon(icon(name).xsmall().text_color(color))
+        .accessibility_label(chip.action)
+        .tooltip(tip)
+        .w(px(24.))
+        .h(px(20.))
+        .rounded_full()
+        .border_1()
+        .border_color(line)
+        .when(chip.waiting, |b| b.border_dashed())
+        .disabled(saving)
+        .on_click(move |_, _, cx| {
+            set_mic_saving(&entry.key, true);
+            let task = save_headset_mic(&entry, !muted, cx);
+            let key = entry.key.clone();
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                task.await;
+                set_mic_saving(&key, false);
+                redraw(cx);
             })
+            .detach();
+            cx.refresh_windows();
+        });
+    Some(
+        div()
+            .id(SharedString::from(format!("headset-chip-box-{}", e2.key)))
+            .flex_none()
+            .on_mouse_down(gpui_kit::MouseButton::Right, move |_, window, cx| {
+                crate::ui::mic_processing::open_in_use(&e2, window, cx)
+            })
+            .child(button)
             .into_any_element(),
     )
 }

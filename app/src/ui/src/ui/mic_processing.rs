@@ -104,6 +104,82 @@ fn processing_row(
     )
 }
 
+/// The adjustments of the microphone in use for a device entry, in a
+/// dialog (Home's microphone button, right click): while the microphone
+/// runs with a call codec that has its own, those (with a Bypass), else the
+/// device's
+pub fn open_in_use(entry: &ui_model::profile::AudioEntry, window: &mut Window, cx: &mut App) {
+    let key = entry.key.clone();
+    let profile_of = move |cx: &App| -> Option<ipc::Profile> {
+        let snap = app::core(cx).read(cx).snap()?;
+        ui_model::profile::codecs_entries(snap).into_iter().find(|e| e.key == key)?.profile
+    };
+    let card = app::core(cx).read(cx).snap().and_then(|s| {
+        let p = entry.profile.as_ref()?;
+        let card = ui_model::le_presets::call_card(p, s.stream.voice.as_ref()?);
+        ui_model::le_presets::CALL_CARDS.iter().copied().find(|k| *k == card)
+    });
+    let own = card.filter(|c| entry.profile.as_ref().is_some_and(|p| p.call_mic_processing.contains_key(*c)));
+    let e = entry.clone();
+    let save = move |edit: Box<dyn FnOnce(&mut ipc::Profile)>, cx: &mut App| {
+        crate::screens::codecs::save_headset_mic(&e, edit, cx)
+    };
+    let (source, on_change, bypass, title): (
+        MicProcessingSource,
+        MicProcessingSave,
+        Option<MicProcessingBypass>,
+        String,
+    ) = match own {
+        Some(card) => {
+            let p1 = profile_of.clone();
+            let source: MicProcessingSource = Rc::new(move |cx: &App| {
+                let p = p1(cx)?;
+                Some((p.call_mic_processing.get(card).copied().unwrap_or(p.mic_processing), false))
+            });
+            let on_change: MicProcessingSave = Rc::new(move |v: MicProcessing, cx: &mut App| {
+                save(
+                    Box::new(move |p: &mut ipc::Profile| {
+                        p.call_mic_processing.insert(card.to_owned(), v);
+                    }),
+                    cx,
+                )
+            });
+            // Bypass: the microphone without them for now (nothing saved)
+            let p2 = profile_of.clone();
+            let bypass: MicProcessingBypass = Rc::new(move |on: bool, cx: &mut App| {
+                let Some(p) = p2(cx) else { return };
+                let processing = on.then_some(MicProcessing { enabled: false, ..p.mic_processing });
+                app::request::<serde_json::Value>(ipc::Method::MicProcessingPreview { name: p.name, processing }, cx)
+                    .detach();
+            });
+            // Whose they are: "Microphone processing · CVSD · While the microphone is on"
+            let title = format!(
+                "{} \u{b7} {} \u{b7} {}",
+                t("ui.mic_processing"),
+                t(&format!("codec.{card}")),
+                t("ui.codecs.call_own")
+            );
+            (source, on_change, Some(bypass), title)
+        }
+        None => {
+            let p1 = profile_of.clone();
+            let source: MicProcessingSource = Rc::new(move |cx: &App| Some((p1(cx)?.mic_processing, false)));
+            let on_change: MicProcessingSave = Rc::new(move |v: MicProcessing, cx: &mut App| {
+                save(Box::new(move |p: &mut ipc::Profile| p.mic_processing = v), cx)
+            });
+            (source, on_change, None, t("ui.mic_processing"))
+        }
+    };
+    let controls = cx.new(|cx| {
+        let mut c = MicProcessingControls::new(source, on_change, window, cx);
+        if let Some(b) = bypass {
+            c.set_bypass(b, cx);
+        }
+        c
+    });
+    dialog::ask(dialog::Question::new(title), move |_, _| controls.clone().into_any_element(), |_, _| {}, window, cx);
+}
+
 /// One of the sliders: being dragged, then saved and not back from the core yet
 struct MicSlider {
     state: Entity<SliderState>,

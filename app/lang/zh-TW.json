@@ -1578,6 +1578,7 @@
   "ui.headset_mic_on": "開啟",
   "ui.headset_mic_mute": "停用麥克風",
   "ui.headset_mic_unmute": "啟用麥克風",
+  "ui.headset_mic_right_click": "右鍵：設定",
   "ui.mic_label": "麥克風：",
   "status.voice_codec": "語音：%s",
   "codec.cvsd": "CVSD",
