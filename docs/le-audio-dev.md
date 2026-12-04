@@ -624,6 +624,11 @@ Details:
     during a 50-100 ms pause.
   - A CIS that never completes keeps at most budget / interval + 3 SDUs
     waiting.
+  - An SDU that another CIS sent already is not dropped: it goes late, for
+    another budget at most. The controller plays SDUs as they come, so a
+    CIS that drops one SDU more than the others plays a frame ahead of them
+    for the rest of the stream. On an MT7925 that started late, left and
+    right ended up 3 to 4 frames apart (issue #86).
   - A late run loop timer makes the missed intervals at once, skipping only
     those already past the budget.
 - **Refused sends**: BTstack's single HCI packet buffer is often taken (the
