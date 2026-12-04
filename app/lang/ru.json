@@ -1526,6 +1526,8 @@
   "ui.codecs.moved": "%s: позиция %d из %d",
   "ui.devices.none_saved": "Аудиоустройств пока нет. Найдите своё или введите его адрес ниже.",
   "ui.devices.add_title": "Добавление аудиоустройства",
+  "ui.devices.show_saved": "Показывать добавленные",
+  "ui.devices.tag_added": "Уже добавлено",
   "ui.devices.scan_disconnect": "Чтобы искать новые аудиоустройства, отключите %s.",
   "ui.pairing.title": "Сопряжение",
   "ui.pairing.link_key": "Link Key",

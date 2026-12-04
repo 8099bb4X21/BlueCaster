@@ -2,7 +2,7 @@
 //! switches, menus and dialogs in Windows 11's shapes (theme.rs), and the
 //! lines and cards the screens share: [`button`], [`icon_button`],
 //! [`toggle`], [`check`], [`segmented`], [`select`], [`field`], [`section`],
-//! [`banner`], [`nav_row`] and [`help_tip`].
+//! [`banner`], [`nav_line`] and [`help_tip`].
 
 pub mod cable_notes;
 pub mod capture_picker;
@@ -362,6 +362,18 @@ pub fn hint(s: impl Into<SharedString>, cx: &App) -> Div {
     div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(text(s))
 }
 
+/// A section's label with its hint right after it, in one line that
+/// wraps in a narrow window
+pub fn label_hint(label: impl Into<SharedString>, hint_text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_baseline()
+        .gap_x(theme::S3)
+        .child(div().child(text(label)))
+        .child(hint(hint_text, cx))
+}
+
 /// Dimmed text (`.muted`)
 pub fn muted(s: impl Into<SharedString>, cx: &App) -> Div {
     div().text_color(cx.palette().text_2).child(text(s))
@@ -529,18 +541,19 @@ pub fn alert(id: impl Into<ElementId>, words: impl Into<SharedString>, urgent: b
 }
 
 /// A line that opens more settings: its name, its state, an arrow. The
-/// whole line is the button.
-pub fn nav_row(
+/// whole line is the button. Without a hairline: it goes in a cell of a
+/// line that has one (Audio Devices' output and input side by side).
+pub fn nav_line(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     value: impl Into<SharedString>,
     disabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<Div> {
     let p = *cx.palette();
     let (label, value): (SharedString, SharedString) = (label.into(), value.into());
-    let line = row()
+    row()
         .id(id)
         // A button for assistive technology, named "<label>: <value>"
         .role(gpui_kit::Role::Button)
@@ -559,8 +572,7 @@ pub fn nav_row(
                 .text_color(if disabled { p.disabled_text } else { p.text_2 })
                 .child(value)
                 .child(icon(IconName::ChevronRight).small()),
-        );
-    div().flex().mx(-theme::S4).px(theme::S2).pt(theme::S3).border_t_1().border_color(p.border).child(line)
+        )
 }
 
 /// A card (`.card`): children one below the other
@@ -599,7 +611,7 @@ pub fn section(title: impl Into<SharedString>, actions: Option<AnyElement>, cx: 
 
 /// A screen: its heading, then its cards, scrolling as one
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Page {
-    Page { id: id.into(), title: title.into(), children: Vec::new() }
+    Page { id: id.into(), title: title.into(), children: Vec::new(), footer: None }
 }
 
 /// What [`page`] makes; add the cards with `.child(..)`
@@ -608,6 +620,15 @@ pub struct Page {
     id: ElementId,
     title: SharedString,
     children: Vec<AnyElement>,
+    footer: Option<AnyElement>,
+}
+
+impl Page {
+    /// A part kept at the bottom of the page, the rest scrolling above it
+    pub fn footer(mut self, footer: impl IntoElement) -> Self {
+        self.footer = Some(footer.into_any_element());
+        self
+    }
 }
 
 impl gpui_kit::ParentElement for Page {
@@ -620,9 +641,20 @@ impl RenderOnce for Page {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // The page keeps where it was scrolled to while it is shown
         let scroll = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone();
-        div()
+        let footer = self.footer.map(|f| {
+            div()
+                .flex_none()
+                .px(theme::S6)
+                .pt(theme::S3)
+                .pb(theme::S4)
+                .border_t_1()
+                .border_color(cx.palette().border)
+                .child(f)
+        });
+        let body = div()
             .relative()
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .child(
                 div()
                     .id(self.id)
@@ -643,7 +675,8 @@ impl RenderOnce for Page {
                     )
                     .children(self.children),
             )
-            .vertical_scrollbar(&scroll)
+            .vertical_scrollbar(&scroll);
+        div().size_full().flex().flex_col().child(body).children(footer)
     }
 }
 

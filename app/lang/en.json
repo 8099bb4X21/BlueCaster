@@ -1526,6 +1526,8 @@
   "ui.codecs.moved": "%s: position %d of %d",
   "ui.devices.none_saved": "No audio devices yet. Scan for yours, or enter its address below.",
   "ui.devices.add_title": "Add an audio device",
+  "ui.devices.show_saved": "Show added devices",
+  "ui.devices.tag_added": "Added",
   "ui.devices.scan_disconnect": "To scan for new audio devices, %s needs to be disconnected.",
   "ui.pairing.title": "Pairing",
   "ui.pairing.link_key": "Link Key",

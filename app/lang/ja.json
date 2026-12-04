@@ -1526,6 +1526,8 @@
   "ui.codecs.moved": "%s: %d 番目 (全 %d 個)",
   "ui.devices.none_saved": "オーディオデバイスはまだありません。スキャンするか、下にアドレスを入力して追加してください。",
   "ui.devices.add_title": "オーディオデバイスを追加",
+  "ui.devices.show_saved": "追加済みを表示",
+  "ui.devices.tag_added": "追加済み",
   "ui.devices.scan_disconnect": "新しいオーディオデバイスをスキャンするには、%s を切断する必要があります。",
   "ui.pairing.title": "ペアリング",
   "ui.pairing.link_key": "リンクキー",

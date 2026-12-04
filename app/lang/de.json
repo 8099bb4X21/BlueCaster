@@ -1525,6 +1525,8 @@
   "ui.codecs.moved": "%s: Platz %d von %d",
   "ui.devices.none_saved": "Noch keine Audiogeräte. Suchen Sie nach Ihrem Gerät oder geben Sie unten seine Adresse ein.",
   "ui.devices.add_title": "Audiogerät hinzufügen",
+  "ui.devices.show_saved": "Hinzugefügte anzeigen",
+  "ui.devices.tag_added": "Bereits hinzugefügt",
   "ui.devices.scan_disconnect": "Um nach neuen Audiogeräten zu suchen, muss %s getrennt werden.",
   "ui.pairing.title": "Kopplung",
   "ui.pairing.link_key": "Link Key",
