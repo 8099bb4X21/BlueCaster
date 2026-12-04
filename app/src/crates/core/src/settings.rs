@@ -22,7 +22,7 @@ fn v1_schema() -> u32 {
     1
 }
 /// The languages of app/lang
-pub const LANGUAGES: [&str; 11] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru", "pt-BR"];
+pub const LANGUAGES: [&str; 12] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru", "tr", "pt-BR"];
 
 /// One of LANGUAGES for a BCP 47 name ("ja-JP", "zh-Hant-HK", "it-IT"):
 /// None when the app has no strings for it
@@ -696,6 +696,7 @@ mod tests {
         assert_eq!(app_language_for("zh-Hant-TW"), Some("zh-TW"));
         assert_eq!(app_language_for("uk-UA"), Some("uk"));
         assert_eq!(app_language_for("ru-RU"), Some("ru"));
+        assert_eq!(app_language_for("tr-TR"), Some("tr"));
         assert_eq!(app_language_for("pt-BR"), Some("pt-BR"));
         assert_eq!(app_language_for("pt-PT"), Some("pt-BR"));
         assert_eq!(app_language_for("it-IT"), None);

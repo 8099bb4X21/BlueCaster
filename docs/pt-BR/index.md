@@ -1,7 +1,7 @@
 ---
 title: Início
 layout: default
-nav_order: 20
+nav_order: 21
 has_children: true
 has_toc: false
 ---
@@ -104,7 +104,7 @@ Com **Dispositivo padrão**, o som também continua tocando nos alto-falantes do
 - **Qualidade da conexão e opção para evitar canais Wi-Fi** ([Uso](usage#link-quality))
 - **Atualizações automáticas** que aguardam a desconexão do dispositivo de áudio ([Uso](usage#updates))
 - **Diagnóstico** para relatórios de bugs
-- **11 idiomas**: inglês, japonês, chinês simplificado / tradicional, coreano, alemão, francês, espanhol, ucraniano, russo e português do Brasil
+- **12 idiomas**: inglês, japonês, chinês simplificado / tradicional, coreano, alemão, francês, espanhol, ucraniano, russo, turco e português do Brasil
 - **LE Audio** (experimental, modo de desenvolvedor) ([Uso](usage#le-audio))
 
 ## Como funciona

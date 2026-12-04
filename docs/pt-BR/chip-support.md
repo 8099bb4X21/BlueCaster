@@ -367,7 +367,7 @@ Siga o modelo da Intel (procure por `intel_loader`):
 10. `app/src/core/src/state.rs`, `vendor_note()`: um braço com uma nova chave `firmware.vendor_<vendor>`, retirado do braço `MediaTek | Qualcomm`, e o teste correspondente.
     - Antes desse braço, a função retorna `firmware.vendor_unsupported` para os chips que `chip_supported` rejeita, então os demais chips do fabricante mantêm essa nota.
     - A tela **Adaptadores** oferece o WinUSB a todo adaptador cuja nota não seja `firmware.vendor_unsupported`.
-11. `app/lang/*.json` (todos os 11 idiomas, na mesma linha em cada um): a nova chave, como a da Intel ("Intel adapter. …").
+11. `app/lang/*.json` (todos os 12 idiomas, na mesma linha em cada um): a nova chave, como a da Intel ("Intel adapter. …").
     - Onde o texto citar um botão ou uma pasta, use as palavras desse idioma no mesmo arquivo (o botão da pasta de firmware é `firmware.open_folder`).
     - O fabricante inteiro: remova o nome dele de `firmware.vendor_unsupported`.
     - Alguns chips: deixe o nome ali, porque os demais chips do fabricante continuam mostrando esse texto.

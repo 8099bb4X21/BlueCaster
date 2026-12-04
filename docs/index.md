@@ -102,7 +102,7 @@ With **Default device**, the sound also keeps playing on the PC's speakers. See 
 - **Link quality and Wi-Fi channel avoidance** ([Usage](usage#link-quality))
 - **Automatic updates** that wait until the audio device disconnects ([Usage](usage#updates))
 - **Diagnostics** for bug reports
-- **11 languages**: English, Japanese, Simplified / Traditional Chinese, Korean, German, French, Spanish, Ukrainian, Russian and Brazilian Portuguese
+- **12 languages**: English, Japanese, Simplified / Traditional Chinese, Korean, German, French, Spanish, Ukrainian, Russian, Turkish and Brazilian Portuguese
 - **LE Audio** (experimental, developer mode) ([Usage](usage#le-audio))
 
 ## How It Works

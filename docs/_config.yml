@@ -50,6 +50,8 @@ languages:
     name: Українська
   - code: ru
     name: Русский
+  - code: tr
+    name: Türkçe
   - code: pt-BR
     name: Português (Brasil)
 
@@ -94,6 +96,10 @@ defaults:
       path: "ru"
     values:
       lang: ru
+  - scope:
+      path: "tr"
+    values:
+      lang: tr
   - scope:
       path: "pt-BR"
     values:
