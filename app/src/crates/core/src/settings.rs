@@ -269,6 +269,12 @@ pub struct Settings {
     /// `adapter_id` for the next scan or connection; empty: the same as
     /// everything else
     pub auracast_adapter_id: String,
+    /// Adapters > "Hide devices that are not Bluetooth adapters" (on by
+    /// default): the adapter list leaves out USB devices that only look
+    /// like one (a dock's Billboard Device on WinUSB, a chip's debug
+    /// interface with its own driver); off, the looser rules of before
+    /// show them too, in case an adapter is left out (adapter::scan)
+    pub adapter_filter: bool,
 
     /// AFH host channel classification: "auto", "off" or Wi-Fi channels "6,11"
     #[serde(default = "default_afh")]
@@ -483,6 +489,7 @@ impl Default for Settings {
             last_profile: String::new(),
             le_audio_experimental: false,
             hearing_aids: false,
+            adapter_filter: true,
             le_audio_low_latency: false,
             auto_codec: true,
             max_media_payload: None,

@@ -191,6 +191,12 @@ le_audio_low_latency: boolean,
  */
 auto_codec: boolean, 
 /**
+ * Adapters > "Hide devices that are not Bluetooth adapters" (on by
+ * default): off, the adapter list shows USB devices that only look
+ * like an adapter too
+ */
+adapter_filter: boolean, 
+/**
  * Developer mode: keyboards and mice through BlueCaster (experimental,
  * issue #413), in force while developer_mode is on. settings.set can
  * only turn it off; hid.enable turns it on.

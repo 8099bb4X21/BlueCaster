@@ -2,14 +2,14 @@
 //! Audio Devices beside the EQ and switched on or off in the flyout. A
 //! stream of the device takes a change at once.
 
-use gpui_kit::{AnyElement, App, IntoElement as _, Task};
+use gpui_kit::{AnyElement, App, IntoElement as _, Task, Window};
 use ipc::{Crossfeed, CrossfeedSetting, Device};
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries, device_key};
 
 use crate::app;
 use crate::screens::codecs::save_entry;
-use crate::ui::{self, Choice};
+use crate::ui::{self, Choice, dialog};
 
 /// The presets, strongest first
 fn choices() -> Vec<Choice<Crossfeed>> {
@@ -49,7 +49,33 @@ pub fn device_row(device: &Device, cx: &App) -> Option<AnyElement> {
     if !developer(cx) {
         return None;
     }
-    let key = device_key(&device.address, device.le_audio);
+    field_of(device_key(&device.address, device.le_audio), cx)
+}
+
+/// What plays for the device of `key` (Off without a profile)
+pub fn in_force_of(key: &str, cx: &App) -> Crossfeed {
+    app::core(cx)
+        .read(cx)
+        .snap()
+        .and_then(|s| audio_entries(s).into_iter().find(|e| e.key == key))
+        .and_then(|e| e.profile)
+        .and_then(|p| p.crossfeed.in_force())
+        .unwrap_or(Crossfeed::Off)
+}
+
+/// The device's crossfeed in a dialog (Developer > TWS's signal chain)
+pub fn open_dialog(key: String, window: &mut Window, cx: &mut App) {
+    dialog::ask(
+        dialog::Question::new(t("ui.dev.crossfeed")),
+        move |_, cx| field_of(key.clone(), cx).unwrap_or_else(|| gpui_kit::div().into_any_element()),
+        |_, _| {},
+        window,
+        cx,
+    );
+}
+
+/// The list of the device of `key`
+fn field_of(key: String, cx: &App) -> Option<AnyElement> {
     let entry = audio_entries(app::core(cx).read(cx).snap()?).into_iter().find(|e| e.key == key)?;
     let cur = entry.profile.as_ref().map(|p| p.crossfeed).unwrap_or_default();
     let value = cur.in_force().unwrap_or(Crossfeed::Off);
