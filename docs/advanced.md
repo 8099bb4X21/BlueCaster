@@ -41,7 +41,6 @@ The **Developer** screen is for testing devices and troubleshooting. Some of its
 | Setting | What it does | Default |
 |:--------|:-------------|:--------|
 | **Use the Volume Mixer** | Turns on the **Volume Mixer** screen, the flyout's app list and the output mute (see [Volume Mixer and output mute](#volume-mixer)). Not recommended: VB-CABLE is a better way to keep the PC silent | Off |
-| **Crossfeed** | Headphones sound more like speakers: each ear also hears a little of the other channel, below the preset's frequency. The presets are bs2b's: Default (700 Hz, 4.5 dB), Chu Moy (700 Hz, 6 dB) and Jan Meier (650 Hz, 9.5 dB). Stereo streams only. A change applies at once | Off |
 | **Show every audio device in the source lists** | **Output Source** and **Input Source** on **Audio Devices** offer every device, including unsuitable ones (see [Every audio device in the source lists](#every-audio-device)) | Off |
 | **Hide the virtual audio device warning** | Removes the warning about a missing VB-Audio cable (see [Virtual cables](usage#virtual-cables)) | Off |
 | **Include Alphas in Update Checks** | Also offers alpha releases: builds between betas, for example with new chip support, released more often and tested less | On in alpha builds |
@@ -188,6 +187,14 @@ As an A2DP sink, PipeWire has decoded Opus 05 since 0.3.57 and Android's Opus (`
 **Ask for Hi-Res again**, in LHDC V5's settings, forgets what the device listed and that BlueCaster already asked. The next connection then asks again (see [OPPO Hi-Res](usage#oppo-hi-res)).
 
 ## Audio Device Options {#developer-audio-options}
+
+### Crossfeed {#crossfeed}
+
+In developer mode, each device on **Audio Devices** has a **Crossfeed** setting below **Equalizer**. This makes headphones sound more like speakers: below the preset's frequency, each ear also hears a little of the other channel.
+
+- The presets come from bs2b: **Default** (700 Hz, 4.5 dB), **Chu Moy** (700 Hz, 6 dB) and **Jan Meier** (650 Hz, 9.5 dB).
+- The flyout has a **Crossfeed** switch for the device in use. Turning it off keeps the preset.
+- Crossfeed only affects stereo streams. Changes apply immediately, even during playback.
 
 ### Windows default devices {#developer-default-devices}
 

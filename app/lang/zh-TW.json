@@ -498,7 +498,6 @@
   "ui.dev.volume_mixer_hint": "不建議使用：可能與 Windows 的音量控制衝突。請改用 VB-CABLE。",
   "ui.dev.all_audio_devices": "在來源清單中顯示所有音訊裝置",
   "ui.dev.hide_cable_warning": "隱藏虛擬音訊裝置警告",
-  "ui.dev.sound_section": "音效",
   "ui.dev.crossfeed": "交叉饋送 (Crossfeed)",
   "ui.dev.crossfeed_hint": "讓耳機聽起來更像喇叭：每隻耳朵也會聽到少量另一聲道的聲音。",
   "ui.dev.crossfeed_off": "關閉",

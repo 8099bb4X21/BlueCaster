@@ -275,6 +275,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         codec_settings: p.codec_settings.iter().map(|(c, v)| (c.clone(), to_ipc_codec_values(v))).collect(),
         codec_order: p.codec_order.clone(),
         media_eq: p.media_eq.to_ipc(),
+        crossfeed: p.crossfeed,
     }
 }
 
@@ -399,6 +400,7 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     // SSC too, which Auto and the fallback never take); the UI sends none for
     // the default order; aptX Adaptive LL's card has its own place
     c.media_eq = MediaEq::from_ipc(&p.media_eq);
+    c.crossfeed = p.crossfeed;
     c.codec_order = Vec::new();
     let keys = p.codec_order.iter().filter_map(|k| {
         if k.eq_ignore_ascii_case(profiles::APTXAD_LL_CARD) {
@@ -442,7 +444,6 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         mute_output: s.mute_output,
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
-        crossfeed: s.crossfeed,
         developer_mode: s.debug_mode,
         shared_radio_enabled: s.shared_radio_enabled,
         shared_radio_adapter: s.shared_radio_adapter.clone(),
@@ -638,7 +639,6 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.mute_output = s.mute_output;
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
-    c.crossfeed = s.crossfeed;
     c.debug_mode = s.developer_mode;
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
@@ -3147,7 +3147,7 @@ impl CoreState {
     pub(crate) fn reload_from_disk(&self) {
         let settings = self.service.reload_saved();
         crate::logging::set_dev(&settings.log());
-        bluecaster_core::crossfeed::apply(settings.crossfeed());
+        self.apply_crossfeed();
         self.publish(Event::Settings(to_ipc_settings(&settings)));
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> =
@@ -3404,16 +3404,29 @@ impl CoreState {
     fn save_settings(&self, s: CoreSettings) -> Result<(), ErrorInfo> {
         s.save(&self.config_dir()).map_err(|_| err("settings.save_failed", "error.settings_save"))?;
         crate::logging::set_dev(&s.log());
-        bluecaster_core::crossfeed::apply(s.crossfeed());
         let ui = to_ipc_settings(&s);
         let hid_on = s.hid_host();
         self.service.set_settings(s);
+        // Developer mode on / off: the crossfeed of the profile in use
+        self.apply_crossfeed();
         self.publish(Event::Settings(ui));
         // Turned off: the keyboards and mice found are out of date
         if !hid_on && !self.snapshot().1.hid_candidates.is_empty() {
             self.publish(Event::HidCandidates(Vec::new()));
         }
         Ok(())
+    }
+
+    /// The crossfeed of the profile streaming (none without one), as the
+    /// settings say now: developer mode on or off
+    fn apply_crossfeed(&self) {
+        let (_, s) = self.snapshot();
+        let saved = s
+            .stream
+            .profile
+            .as_deref()
+            .and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
     }
 
     /// The Bluetooth LE keyboards and mice of a scan; published if they
@@ -3782,7 +3795,7 @@ impl CoreState {
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(saved.as_ref().map(|p| &p.media_eq));
-        bluecaster_core::crossfeed::apply(self.service.settings().crossfeed());
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
         bluecaster_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
@@ -3909,6 +3922,7 @@ impl CoreState {
         // on (also when it starts again below)
         if restart_after_save(&s.stream, &key) {
             media_eq::apply(Some(&in_order.media_eq));
+            bluecaster_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().debug_mode);
             bluecaster_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             bluecaster_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);

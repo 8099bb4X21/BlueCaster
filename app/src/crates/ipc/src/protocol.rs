@@ -1266,6 +1266,37 @@ pub struct Profile {
     /// takes effect without reconnecting
     #[serde(default)]
     pub media_eq: MediaEq,
+    /// Crossfeed for this device (developer mode): a change saved while it
+    /// streams takes effect without reconnecting
+    #[serde(default)]
+    pub crossfeed: CrossfeedSetting,
+}
+
+/// A device's crossfeed (issue #699): on or off, and the preset (kept while
+/// off). In force only in developer mode, on stereo streams.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct CrossfeedSetting {
+    pub enabled: bool,
+    /// Default, ChuMoy or JanMeier (Off reads as Default)
+    pub preset: Crossfeed,
+}
+
+impl Default for CrossfeedSetting {
+    fn default() -> Self {
+        CrossfeedSetting { enabled: false, preset: Crossfeed::Default }
+    }
+}
+
+impl CrossfeedSetting {
+    /// The preset that plays, None while off
+    pub fn in_force(&self) -> Option<Crossfeed> {
+        match (self.enabled, self.preset) {
+            (false, _) => None,
+            (true, Crossfeed::Off) => Some(Crossfeed::Default),
+            (true, p) => Some(p),
+        }
+    }
 }
 
 /// What is done to the headset microphone before apps get it
@@ -1543,12 +1574,14 @@ impl Default for DevLog {
     }
 }
 
-/// Developer > Crossfeed (issue #699): how much of each channel the other
-/// ear hears, for headphones. The presets are bs2b's: the cut frequency and
-/// how far under the channel's own the other one arrives below it.
+/// A crossfeed preset (issue #699): how much of each channel the other ear
+/// hears, for headphones. The presets are bs2b's: the cut frequency and how
+/// far under the channel's own the other one arrives below it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Crossfeed {
+    /// None (3.0.5-beta.11's global setting off; a profile's `preset` is
+    /// never this)
     #[default]
     Off,
     /// 700 Hz, 4.5 dB
@@ -1641,10 +1674,6 @@ pub struct Settings {
     /// is on
     #[serde(default)]
     pub all_audio_devices: bool,
-    /// Developer > Crossfeed for stereo streams (off by default), in force
-    /// while developer_mode is on; a change applies to the stream running
-    #[serde(default)]
-    pub crossfeed: Crossfeed,
     /// Developer mode: receiver test, HCI capture, debug details
     pub developer_mode: bool,
     /// Adapter > Share with Windows (experimental): sharing is on. In
