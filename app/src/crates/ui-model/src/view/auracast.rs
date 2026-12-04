@@ -1714,6 +1714,7 @@ mod tests {
             address: address.map(str::to_owned),
             bt_version: None,
             windows_name: None,
+            driver_firmware: None,
         }
     }
 

@@ -3296,6 +3296,7 @@ fn read_firmware_file(dir: &Path, vendor_dir: &str, name: &str) -> Option<Vec<u8
     [dir.join(name), dir.join(vendor_dir).join(name)].iter().find_map(|path| match std::fs::read(path) {
         Ok(data) => {
             tracing::debug!("firmware file {}: {} bytes", path.display(), data.len());
+            crate::driver_files::note_folder_file();
             Some(data)
         }
         Err(_) => None,

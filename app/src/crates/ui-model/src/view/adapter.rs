@@ -150,6 +150,18 @@ pub fn adapter_ids(a: &AdapterInfo) -> String {
     parts.join(" | ")
 }
 
+/// The firmware box's line for firmware from the vendor's Windows driver:
+/// the files and the driver's version ("BT_RAM_CODE_MT7925_1_1_hdr.bin ·
+/// Driver 26.40.3.69"); the files only without a version (issue #86)
+pub fn driver_firmware_line(a: &AdapterInfo) -> Option<String> {
+    let fw = a.driver_firmware.as_ref().filter(|f| !f.files.is_empty())?;
+    let files = fw.files.join(", ");
+    Some(match fw.version.as_deref().filter(|v| !v.is_empty()) {
+        Some(v) => format!("{files} · {}", t!("ui.adapter.driver_version", v)),
+        None => files,
+    })
+}
+
 /// Why adapter_ids lacks the address or the Bluetooth version: neither
 /// Windows' Bluetooth (it runs one radio only) nor BlueCaster has
 /// used the adapter yet (issue #86); None when both are known
@@ -439,6 +451,7 @@ mod tests {
             address: None,
             bt_version: None,
             windows_name: None,
+            driver_firmware: None,
         }
     }
 
@@ -730,5 +743,23 @@ mod tests {
         assert!(!script_runnable(Some(&denied), true));
         let errors = ScriptCheck { errors: vec!["line 1".into()], ..ok };
         assert!(!script_runnable(Some(&errors), true));
+    }
+
+    #[test]
+    fn driver_firmware_line_names_the_files_and_the_driver_version() {
+        let a = adapter("MediaTek (0x0E8D:0x7925)", "MediaTek");
+        assert_eq!(driver_firmware_line(&a), None);
+        let fw = |files: &[&str], version: Option<&str>| AdapterInfo {
+            driver_firmware: Some(ipc::DriverFirmware {
+                files: files.iter().map(|f| f.to_string()).collect(),
+                version: version.map(str::to_owned),
+            }),
+            ..a.clone()
+        };
+        let line = driver_firmware_line(&fw(&["BT_RAM_CODE_MT7925_1_1_hdr.bin"], Some("26.40.3.69"))).unwrap();
+        assert!(line.starts_with("BT_RAM_CODE_MT7925_1_1_hdr.bin · "), "{line}");
+        assert!(line.ends_with("26.40.3.69"), "{line}");
+        assert_eq!(driver_firmware_line(&fw(&["a.dfu", "b.bin"], None)).as_deref(), Some("a.dfu, b.bin"));
+        assert_eq!(driver_firmware_line(&fw(&[], Some("1.0"))), None);
     }
 }
