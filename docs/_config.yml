@@ -50,6 +50,8 @@ languages:
     name: Українська
   - code: ru
     name: Русский
+  - code: tr
+    name: Türkçe
 
 defaults:
   - scope:
@@ -92,6 +94,10 @@ defaults:
       path: "ru"
     values:
       lang: ru
+  - scope:
+      path: "tr"
+    values:
+      lang: tr
 
 exclude:
   - Gemfile
