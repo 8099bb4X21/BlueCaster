@@ -60,6 +60,7 @@ pub use btstack_sys::{CtkdOutcome, ImportedLeBond, LeBondAdded, LeKeys, expect_t
 
 /// The pairing keys of a device [`BtHost::take_pairing`] took out of the
 /// stack, kept in memory only (no Debug: they are secrets)
+#[derive(Clone)]
 pub struct PairingBackup {
     pub addr: [u8; 6],
     /// The adapter they were taken from (None: its address was not read)
@@ -69,6 +70,13 @@ pub struct PairingBackup {
 }
 
 impl PairingBackup {
+    /// A backup of a link key alone, as [`BtHost::take_pairing`] makes one
+    /// (for tests of what keeps the backups)
+    #[doc(hidden)]
+    pub fn of_link_key(addr: [u8; 6], adapter: Option<[u8; 6]>, key: [u8; 16], key_type: i32) -> PairingBackup {
+        PairingBackup { addr, adapter, link_key: Some((key, key_type)), le_bonds: Vec::new() }
+    }
+
     /// No key was taken: nothing to put back
     pub fn is_empty(&self) -> bool {
         self.link_key.is_none() && self.le_bonds.is_empty()
@@ -2321,14 +2329,14 @@ impl BtHost {
     }
 
     /// Takes the pairing keys of `addr` out of the running stack, the
-    /// adapter's own ones only (its link key, its LE bonds with `le`), and
-    /// hands them back for [`BtHost::restore_pairing`]: the next connection
-    /// pairs anew, and if that fails the keys go back. The other adapters'
-    /// keys of the device stay (they may still work there). None when the
-    /// stack did not answer.
-    pub fn take_pairing(&self, addr: [u8; 6], le: bool) -> Option<PairingBackup> {
+    /// adapter's own ones only (its link key with `classic`, its LE bonds
+    /// with `le`), and hands them back for [`BtHost::restore_pairing`]: the
+    /// next connection pairs anew, and if that fails the keys go back. The
+    /// other adapters' keys of the device stay (they may still work there).
+    /// None when the stack did not answer.
+    pub fn take_pairing(&self, addr: [u8; 6], classic: bool, le: bool) -> Option<PairingBackup> {
         self.call(Duration::from_secs(2), move |app, s| {
-            let link_key = s.link_key(&addr);
+            let link_key = if classic { s.link_key(&addr) } else { None };
             if link_key.is_some() {
                 s.drop_link_key(&addr);
             }
@@ -2348,12 +2356,14 @@ impl BtHost {
 
     /// Puts back what [`BtHost::take_pairing`] took, where the device has
     /// no new keys yet (a pairing anew that succeeded stays). How many keys
-    /// went back; None when the stack did not answer.
-    pub fn restore_pairing(&self, backup: PairingBackup) -> Option<usize> {
+    /// went back; None when they could not go back now (the stack did not
+    /// answer, or it runs another adapter): the caller keeps the backup.
+    pub fn restore_pairing(&self, backup: &PairingBackup) -> Option<usize> {
+        let backup = backup.clone();
         self.call(Duration::from_secs(2), move |app, s| {
             if backup.adapter.is_some() && app.adapter_address() != backup.adapter {
                 tracing::warn!("pairing of {}: another adapter runs now, not put back", addr_str(&backup.addr));
-                return 0;
+                return None;
             }
             let mut back = 0;
             if let Some((key, key_type)) = backup.link_key
@@ -2366,8 +2376,9 @@ impl BtHost {
                 back += backup.le_bonds.iter().filter(|b| s.restore_le_bond(b)).count();
             }
             tracing::info!("pairing of {}: {back} key(s) put back", addr_str(&backup.addr));
-            back
+            Some(back)
         })
+        .flatten()
     }
 
     /// Drops the LE bond of the identity `addr` (and the SIRK kept with it)

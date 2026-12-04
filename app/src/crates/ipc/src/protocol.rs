@@ -2629,7 +2629,8 @@ pub enum Method {
     },
     /// Forgets a saved device's pairing keys alone (its name, profiles and
     /// settings stay): its next connection pairs anew, the device in
-    /// pairing mode; `le_audio` as in device.forget -> null
+    /// pairing mode; `le_audio` as in device.forget -> how many of its
+    /// addresses had keys on the adapter in use (0: nothing was removed)
     #[serde(rename = "device.repair")]
     DeviceRepair {
         address: String,
