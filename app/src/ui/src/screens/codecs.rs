@@ -82,9 +82,9 @@ use ui_model::profile::{
 use ui_model::sbc::known_sbc_caps;
 use ui_model::t;
 use ui_model::view::codecs::{
-    FixedCard, LE_CARDS, LE_MIC_CARD, MicView, REOPEN_WAIT_MS, SAVE_DELAY_MS, SETTLE_MAX_MS, SETTLE_MIN_MS, call_cards,
-    chosen_profile, device_cards, fixed_values, forced_for, mic_view, moved_by, only_bitpools,
-    order_keys, placed, shown_in_default_order, shown_profile, values_of,
+    FixedCard, LE_CARDS, MicView, REOPEN_WAIT_MS, SAVE_DELAY_MS, SETTLE_MAX_MS, SETTLE_MIN_MS, call_cards,
+    chosen_profile, device_cards, fixed_values, forced_for, mic_view, moved_by, only_bitpools, order_keys, placed,
+    shown_in_default_order, shown_profile, values_of,
 };
 use ui_model::view::stream::{entry_state, state_label};
 
@@ -1751,11 +1751,8 @@ impl DeviceCodecs {
     }
 
     /// The card a fixed group shows chosen
-    fn fixed_picked(&self, snap: &ipc::Snapshot, e: &AudioEntry, card: &FixedCard) -> String {
+    fn fixed_picked(&self, snap: &ipc::Snapshot, e: &AudioEntry) -> String {
         let shown = shown_profile(snap, e);
-        if card.id == LE_MIC_CARD.id {
-            return card.id.to_owned();
-        }
         if e.le_audio {
             return le_presets::card_of(&shown).to_owned();
         }
@@ -1764,8 +1761,8 @@ impl DeviceCodecs {
     }
 
     /// A read-only card's "...": as an A2DP codec's settings, read only, with
-    /// the same descriptions (issue #86); the LE Audio microphone's rate is
-    /// chosen there with Auto-select off
+    /// the same descriptions (issue #86); LC3 manual's holds the presets,
+    /// the microphone's among them
     fn open_fixed(weak: WeakEntity<Self>, card: FixedCard, window: &mut Window, cx: &mut App) {
         let title = t!("ui.profile.codec_settings", t(card.label));
         dialog::ask(
@@ -1775,10 +1772,7 @@ impl DeviceCodecs {
                 let this = this.read(cx);
                 let Some(snap) = this.core.read(cx).snap() else { return div().into_any_element() };
                 let Some(e) = this.current.as_ref() else { return div().into_any_element() };
-                let mic = mic_view(snap, e);
-                let rate_shown = mic.le_mic_rate.or_else(|| this.reopening.as_ref().map(|r| r.rate).filter(|r| *r > 0));
-                let card = if card.id == LE_MIC_CARD.id { FixedCard { rate: rate_shown, ..card } } else { card };
-                let picked = this.fixed_picked(snap, e, &card);
+                let picked = this.fixed_picked(snap, e);
                 // LE Audio's rate and bit rate are the stream's, while it plays
                 let st = &snap.stream;
                 let info = st.info.as_ref().filter(|_| {
@@ -1787,23 +1781,15 @@ impl DeviceCodecs {
                 let (rate, kbps) = fixed_values(&card, &picked, info);
                 let shown = shown_profile(snap, e);
                 let locked = this.locked(cx);
-                let mono = card.id == LE_MIC_CARD.id || !e.le_audio;
-                let le_mic = card.id == LE_MIC_CARD.id && e.le_audio && !e.device.hearing_aid;
-                // The microphone's own adjustments and EQ: a classic call
-                // codec's on its card; LE Audio's on the microphone's card,
-                // for the LE card in use (everything of the microphone in
-                // one place)
-                let call_card: Option<&'static str> = if e.device.hearing_aid {
-                    None
-                } else if e.le_audio {
-                    le_mic.then(|| le_presets::card_of(&shown))
-                } else {
-                    le_presets::CALL_CARDS.contains(&card.id).then_some(card.id)
-                };
-                let mut call = call_card.map(|c| call_section(weak.clone(), c, e, &shown, cx));
+                let mono = !e.le_audio;
+                // A call codec's (an LE card's too) own microphone
+                // adjustments and EQ, on its card
+                let mut call = (le_presets::CALL_CARDS.contains(&card.id) && !e.device.hearing_aid)
+                    .then(|| call_section(weak.clone(), card.id, e, &shown, cx));
                 // LE Audio's microphone: its preset (rate and frame), Auto
-                // first
-                let mic_preset = le_mic.then(|| {
+                // first; LC3 manual's only (LC3 and LC3 LL take it as the
+                // headphones offer it)
+                let mic_preset = (card.id == "lc3_manual" && !e.device.hearing_aid).then(|| {
                     let w = weak.clone();
                     ui::field(
                         t("ui.codecs.le_from_mic"),
@@ -1823,7 +1809,8 @@ impl DeviceCodecs {
                         cx,
                     )
                 });
-                // LC3 manual: the presets without and with the microphone
+                // LC3 manual: the presets without and with the microphone,
+                // the microphone's own
                 let manual = (card.id == "lc3_manual").then(|| {
                     let (sinks, _, known) = le_presets::choices(&e.device);
                     let options = |names: &[&'static str], auto: Option<&str>| -> Vec<Choice<String>> {
@@ -1880,6 +1867,7 @@ impl DeviceCodecs {
                             ),
                             cx,
                         ))
+                        .children(mic_preset)
                         .children(call.take())
                         .child(ui::hint(
                             t(if known { "ui.codecs.le_preset_hint" } else { "ui.codecs.le_preset_unknown" }),
@@ -1894,7 +1882,6 @@ impl DeviceCodecs {
                     .flex()
                     .flex_col()
                     .gap(theme::S3)
-                    .children(mic_preset)
                     .when(!card.no_bit_rate, |d| {
                         d.child(ui::field(
                             t("connection.quality"),
@@ -1999,20 +1986,6 @@ impl DeviceCodecs {
             d.child(ui::banner(BannerKind::Warn, None, Some(div().child(text).into_any_element()), None, None, cx))
         })
     }
-
-    /// LE Audio's microphone card (on the right, as a classic device's call
-    /// codecs): its rate while it runs, else the one chosen (Auto: none);
-    /// the rate is chosen in its "..." with Auto-select off
-    fn le_mic(&mut self, snap: &ipc::Snapshot, e: &AudioEntry, cx: &mut Context<Self>) -> Div {
-        let mic: MicView = mic_view(snap, e);
-        let chosen = shown_profile(snap, e).mic_rate;
-        let rate = mic
-            .le_mic_rate
-            .or_else(|| self.reopening.as_ref().map(|r| r.rate).filter(|r| *r > 0))
-            .or((chosen > 0).then_some(chosen));
-        let card = FixedCard { rate, ..LE_MIC_CARD };
-        self.fixed_cards("mic", &[(card, None)], LE_MIC_CARD.id, true, None, None, cx)
-    }
 }
 
 /// "Show only supported codecs", on unless turned off (kept across starts
@@ -2035,20 +2008,17 @@ impl Render for DeviceCodecs {
         // A device saved on both sides: a part of the device's card (Codecs
         // draws its name once above both parts)
         let part = codecs_entries(snap).iter().any(|x| x.address == e.address && x.le_audio != e.le_audio);
-        let body = if e.le_audio && e.device.hearing_aid {
+        // LE Audio (and a hearing aid): its cards, the microphone's settings
+        // in LC3 manual's
+        let body = if e.le_audio {
             self.microphone(snap, &e, cx)
         } else {
-            // The music codecs (classic: A2DP) on the left, the call codecs
-            // (classic: HFP; LE Audio: its microphone) on the right, below
-            // them when the row is too narrow
+            // The music codecs (A2DP) on the left, the call codecs (HFP) on
+            // the right, below them when the row is too narrow
             let text_2 = cx.palette().text_2;
             let heading = move |key: &str| div().text_size(theme::FS_SMALL).text_color(text_2).child(t(key));
             self.fixed_grid = true;
-            let (music, calls, n_music, n_calls, keys) = if e.le_audio {
-                let music = self.microphone(snap, &e, cx);
-                let calls = self.le_mic(snap, &e, cx);
-                (music, calls, LE_CARDS.len(), 1, ("ui.codecs.section_music_le", "ui.diag.mic_title"))
-            } else {
+            let (music, calls, n_music, n_calls, keys) = {
                 let music = self.music(snap, &e, window, cx);
                 let calls = self.microphone(snap, &e, cx);
                 let n_music =

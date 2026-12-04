@@ -390,10 +390,6 @@ pub const VOICE_CARDS: [FixedCard; 3] = [
     fixed("cvsd", "codec.cvsd", (1, 4, 5), Some(8000), Some(64)),
 ];
 
-/// The LE Audio microphone: LC3, one channel, at the rate it runs at
-pub const LE_MIC_CARD: FixedCard =
-    FixedCard { no_bit_rate: true, ..fixed("lc3_mic", "codec.lc3", (3, 4, 4), None, None) };
-
 /// LE Audio's: LC3 as the device offers it best (the default), or its low
 /// latency configuration (the profile's le_low_latency), or a preset
 /// chosen by hand (the profile's le_preset)

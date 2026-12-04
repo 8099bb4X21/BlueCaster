@@ -870,10 +870,6 @@ fn the_le_audio_microphones_rate_is_chosen_among_those_the_headphones_allow() {
     assert_eq!(options.last().map(|o| o.label.clone()), Some(t!("ui.profile.sbc_not_offered", "24000 Hz")));
     // Nothing to choose: one rate, or none known
     assert!(mic_rate_options(0, &[32000]).is_none());
-    // No bit rate shown, the rate the microphone runs at
-    let mic = FixedCard { rate: Some(32000), ..LE_MIC_CARD };
-    assert!(mic.no_bit_rate);
-    assert_eq!(fixed_values(&mic, "lc3_mic", None).0, "32000 Hz");
 }
 
 #[test]

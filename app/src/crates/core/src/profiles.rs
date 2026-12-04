@@ -833,7 +833,10 @@ impl Profile {
                 low_latency: self.le_low_latency,
                 preferred_preset: (!self.le_preset.is_empty()).then(|| self.le_preset.clone()),
                 preferred_call_preset: (!self.le_call_preset.is_empty()).then(|| self.le_call_preset.clone()),
-                preferred_mic_preset: (!self.le_mic_preset.is_empty()).then(|| self.le_mic_preset.clone()),
+                // LC3 manual's only: LC3 and LC3 LL take the microphone as
+                // the headphones offer it
+                preferred_mic_preset: (!self.le_preset.is_empty() && !self.le_mic_preset.is_empty())
+                    .then(|| self.le_mic_preset.clone()),
                 ..bt_host::LeRequest::default()
             }),
             asha: self.asha_request(),
