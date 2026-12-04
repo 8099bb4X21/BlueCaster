@@ -77,6 +77,25 @@ impl PairingBackup {
         PairingBackup { addr, adapter, link_key: Some((key, key_type)), le_bonds: Vec::new() }
     }
 
+    /// Puts the link key back in its adapter's file `shared` belongs to
+    /// while no stack holds that file (the app closes; a running stack:
+    /// [`BtHost::restore_pairing`]), unless the device has a key there
+    /// again. True when it went back. LE bonds only go back through a
+    /// stack: [`PairingBackup::le_bonds`] of them stay out.
+    pub fn restore_link_key_offline(&self, shared: &std::path::Path) -> bool {
+        let Some((key, key_type)) = self.link_key else { return false };
+        if link_keys::entries_for_adapter(shared, self.adapter.as_ref()).iter().any(|e| e.addr == self.addr) {
+            return false;
+        }
+        link_keys::store_for_adapter(shared, self.adapter.as_ref(), &self.addr, &key, key_type);
+        true
+    }
+
+    /// How many LE bonds the backup holds
+    pub fn le_bonds(&self) -> usize {
+        self.le_bonds.len()
+    }
+
     /// No key was taken: nothing to put back
     pub fn is_empty(&self) -> bool {
         self.link_key.is_none() && self.le_bonds.is_empty()

@@ -979,6 +979,39 @@ impl Inner {
         });
     }
 
+    /// The app closes: a re-pair still waiting for its connection is
+    /// called off and its old keys go back (the backup is in memory only),
+    /// through the stack if one runs, else the link key into its file
+    fn put_back_repairs(&self) {
+        let backups = std::mem::take(&mut *self.repair_backup.lock().unwrap_or_else(|e| e.into_inner()));
+        if backups.is_empty() {
+            return;
+        }
+        let host = self.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let shared = crate::paths::link_keys_file(&self.opts.config_dir);
+        let (mut back, mut lost) = (0, 0);
+        for b in &backups {
+            match &host {
+                Some(h) => match h.restore_pairing(&b.keys) {
+                    Some(_) => back += 1,
+                    None => lost += 1,
+                },
+                None => {
+                    if b.keys.restore_link_key_offline(&shared) {
+                        back += 1;
+                    }
+                    if b.keys.le_bonds() > 0 {
+                        lost += 1;
+                    }
+                }
+            }
+        }
+        tracing::info!("re-pair: closing with {} waiting; old keys put back for {back}", backups.len());
+        if lost > 0 {
+            tracing::warn!("re-pair: the old keys of {lost} device(s) could not be put back");
+        }
+    }
+
     /// The settings folder (devices, profiles, pairings)
     pub fn config_dir(&self) -> &std::path::Path {
         &self.opts.config_dir
@@ -3067,7 +3100,12 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
-        self.shutdown();
+        // As shutdown, with the keys of a re-pair that still waits put back
+        // while the stack is up
+        self.inner.hid.hold();
+        self.stop_streaming();
+        self.inner.put_back_repairs();
+        self.inner.shutdown_host();
     }
 }
 
