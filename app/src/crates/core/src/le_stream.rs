@@ -349,6 +349,7 @@ pub struct LeMicPath {
     output: Option<MicOutput>,
     target: MicTarget,
     rate: u32,
+    frame_us: u32,
 }
 
 impl LeMicPath {
@@ -356,12 +357,13 @@ impl LeMicPath {
     /// it, through the processing `dsp` asks for
     pub fn start(rx: LeRxHandle, target: &MicTarget, dsp: voice_link::MicDsp) -> Result<LeMicPath, String> {
         let rate = rx.sample_rate;
+        let frame_us = rx.frame_us;
         let mut output = MicOutput::open(target, rate)?;
         let mut producer = output.producer().ok_or("the microphone output has no producer")?;
         producer.set_processing(dsp, rate);
         let pipeline = LeRxPipeline::start(rx, Box::new(ProducerOut(producer)))?;
         tracing::info!("LE Audio: microphone to {target} at {rate} Hz");
-        Ok(LeMicPath { pipeline: Some(pipeline), output: Some(output), target: target.clone(), rate })
+        Ok(LeMicPath { pipeline: Some(pipeline), output: Some(output), target: target.clone(), rate, frame_us })
     }
 
     /// The microphone's sampling rate
@@ -380,6 +382,7 @@ impl LeMicPath {
             link: "le".into(),
             rate: self.rate,
             mic_device_id: self.target.device_id().to_string(),
+            frame_us: self.frame_us,
         }
     }
 
@@ -497,10 +500,21 @@ pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
         // An explicit preset is the sinks' one, microphone or not
         request.sinks_follow_microphone = false;
     }
+    // The profile's own preset: first, the usual ones after it
+    let preferred = le.preset.is_none().then_some(le.preferred_preset.as_ref()).flatten();
+    if let Some(p) = preferred {
+        request.preset_order.retain(|x| x != p);
+        request.preset_order.insert(0, p.clone());
+        request.sinks_follow_microphone = false;
+    }
+    if let Some(p) = &le.preferred_mic_preset {
+        request.source_preset_order.retain(|x| x != p);
+        request.source_preset_order.insert(0, p.clone());
+    }
     request.conversational = le.headset_mic == bt_host::HeadsetMic::On;
     request.source_rate = le.mic_rate;
-    // The profile's choice (or --le-low-latency); an explicit preset wins
-    let low_latency = le.low_latency && le.preset.is_none();
+    // The profile's choice (or --le-low-latency); a preset chosen wins
+    let low_latency = le.low_latency && le.preset.is_none() && preferred.is_none();
     (request, low_latency)
 }
 
@@ -625,6 +639,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
     let mut mic_note = mic_note;
     let (mut request, low_latency) = stream_request(&le);
+    // With the microphone: the headphones' own preset for it
+    let (mut call_request, _) =
+        stream_request(&LeRequest { preferred_preset: le.preferred_call_preset.clone(), ..le.clone() });
+    call_request.conversational = true;
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
     let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);
@@ -639,12 +657,20 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     };
     let le_debug = debug();
     apply_debug(&mut request, &le_debug);
+    apply_debug(&mut call_request, &le_debug);
     // A media preset from Developer > Debug is taken as it is
     let low_latency = low_latency && le_debug.media_preset.is_empty();
     if le_debug != LeDebug::default() {
         tracing::info!("LE Audio: Developer > Debug: {le_debug:?}");
     }
     tracing::debug!("le stream: stream request {request:?}, low latency {low_latency}");
+    tracing::debug!("le stream: with the microphone {call_request:?}");
+    // The request without or with the microphone
+    let ask = |mic: bool| -> LeStreamRequest {
+        let mut r = if mic { call_request.clone() } else { request.clone() };
+        r.conversational = mic;
+        r
+    };
     host.le_set_low_latency(low_latency);
     let mut devices = vec![req.device];
     devices.extend(le.extra_devices.iter().copied());
@@ -673,8 +699,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         let ids = connect_devices(&host, &devices, &others, skip, &req.device_name, &stopped)?;
         tracing::debug!("le stream: connected {ids:?} in {} ms, starting the stream", t.elapsed().as_millis());
         let t = Instant::now();
-        let mut asked = request.clone();
-        asked.conversational = mic_live.get() && !mic_refused.get();
+        let mut asked = ask(mic_live.get() && !mic_refused.get());
         let mut r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
         if let Err(e) = &r
             && asked.conversational
@@ -684,7 +709,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             tracing::warn!("LE Audio: the stream with the microphone failed ({e}): trying without it");
             host.le_stop_stream();
             mic_refused.set(true);
-            asked.conversational = false;
+            asked = ask(false);
             // On a new link: right after the refused CIS, EarFun earbuds
             // left ASE 2 in Enabling on the same link, while a fresh
             // connection streamed every time (issue #86). Developer > Debug
@@ -718,8 +743,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // for or connected
     let stream_to = |ids: Vec<LeDeviceId>| -> Result<LeStreamStarted, Msg> {
         host.le_set_member_wait(Some(Duration::ZERO));
-        let mut asked = request.clone();
-        asked.conversational = mic_live.get() && !mic_refused.get();
+        let asked = ask(mic_live.get() && !mic_refused.get());
         host.le_start_stream(ids, asked, &le_silence_set).map_err(|e| {
             host.le_stop_stream();
             Msg::with("error.le_audio_stream", &[&e])
@@ -782,6 +806,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             // or its link went down)
             inner.notify(StreamState::Streaming, note.cloned().unwrap_or_else(|| set_status(&host, started, &[], 0)));
             let details = LeStreamDetails::of(started);
+            let (sinks, mics) = host.le_supported_presets();
+            crate::devices::keep_le_presets(inner.config_dir(), &addr, sinks, mics);
             let plan = &started.status.plan;
             let channels = plan.channel_count() as u32;
             let rate = plan.preset.sampling_hz;
@@ -2481,6 +2507,26 @@ mod tests {
         // The microphone's rate chosen
         let le = LeRequest { headset_mic: bt_host::HeadsetMic::On, mic_rate: Some(16000), ..LeRequest::default() };
         assert_eq!(stream_request(&le).0.source_rate, Some(16000));
+    }
+
+    #[test]
+    fn a_preset_chosen_by_hand_comes_first_then_the_usual_ones() {
+        let le = LeRequest {
+            preferred_preset: Some("48_4_2".into()),
+            preferred_mic_preset: Some("16_2_1".into()),
+            low_latency: true,
+            ..LeRequest::default()
+        };
+        let (r, ll) = stream_request(&le);
+        assert!(!ll, "the preset chosen wins over LC3 LL");
+        assert_eq!(r.preset_order, ["48_4_2", "48_6_2", "48_2_2", "32_2_2", "24_2_2", "16_2_2"]);
+        assert!(!r.sinks_follow_microphone);
+        assert_eq!(r.source_preset_order[0], "16_2_1");
+        assert_eq!(r.source_preset_order.iter().filter(|p| *p == "16_2_1").count(), 1);
+        assert!(!r.source_preset_exact);
+        // --le-preset wins over the profile's
+        let (r, _) = stream_request(&LeRequest { preset: Some("24_2_2".into()), ..le });
+        assert_eq!(r.preset_order, ["24_2_2"]);
     }
 
     #[test]

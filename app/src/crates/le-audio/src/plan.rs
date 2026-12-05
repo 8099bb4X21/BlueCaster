@@ -830,6 +830,29 @@ fn plan_source(
 /// channels an ASE may carry. Supported_Max_Codec_Frames_Per_SDU (default 1
 /// when absent) counts codec frames per channel in one SDU, i.e. it limits
 /// Codec_Frame_Blocks_Per_SDU (always 1 here), not the channel count.
+/// The presets the devices' PAC records allow, by name in table order:
+/// the sinks' (every device with sink records takes it; the GMAP
+/// microphone presets left out) and the microphone's (every device with
+/// source records; the low-latency and GMAP microphone presets)
+pub fn supported_presets(devices: &[PlanDevice], presets: &PresetTable) -> (Vec<String>, Vec<String>) {
+    let all = |pacs: fn(&PlanDevice) -> &[PacRecord], keep: fn(&str) -> bool| -> Vec<String> {
+        let with: Vec<&[PacRecord]> = devices.iter().map(pacs).filter(|r| !r.is_empty()).collect();
+        if with.is_empty() {
+            return Vec::new();
+        }
+        presets
+            .presets()
+            .iter()
+            .filter(|p| keep(&p.name) && with.iter().all(|r| pacs_support(r, p, 1)))
+            .map(|p| p.name.clone())
+            .collect()
+    };
+    (
+        all(|d| &d.sink_pacs, |n| !n.ends_with("_gs")),
+        all(|d| &d.source_pacs, |n| n.ends_with("_1") || n.ends_with("_gs")),
+    )
+}
+
 fn device_supports(d: &PlanDevice, p: &StreamPreset, channels_per_ase: u32) -> bool {
     pacs_support(&d.sink_pacs, p, channels_per_ase)
 }
@@ -957,6 +980,23 @@ mod tests {
 
     fn conversational() -> StreamRequest {
         StreamRequest { conversational: true, ..StreamRequest::default() }
+    }
+
+    #[test]
+    fn lists_the_presets_every_devices_pac_records_allow() {
+        let table = PresetTable::new();
+        let mut left = with_mic(sink(1, LOCATION_FRONT_LEFT, 1, 0x01), LOCATION_FRONT_LEFT);
+        let right = sink(2, LOCATION_FRONT_RIGHT, 1, 0x01);
+        let (sinks, mics) = supported_presets(&[left.clone(), right.clone()], &table);
+        assert!(sinks.contains(&"48_6_2".to_owned()) && sinks.contains(&"48_3_gr".to_owned()));
+        assert!(!sinks.iter().any(|n| n.ends_with("_gs")));
+        // 16 + 32 kHz, 10 ms, 40-80 octets
+        assert_eq!(mics, ["16_2_1", "32_2_1", "32_2_gs"]);
+        // A device that takes less narrows the list for the group
+        left.sink_pacs[0].caps.sampling_frequencies = SF_BIT_16000 | SF_BIT_32000;
+        let (sinks, _) = supported_presets(&[left, right], &table);
+        assert!(sinks.iter().all(|n| n.starts_with("16_") || n.starts_with("32_")), "{sinks:?}");
+        assert!(supported_presets(&[], &table).0.is_empty());
     }
 
     const FL: u32 = LOCATION_FRONT_LEFT;

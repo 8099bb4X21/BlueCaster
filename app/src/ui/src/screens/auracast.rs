@@ -575,7 +575,7 @@ impl Render for Auracast {
         let chosen = snap.settings.auracast_adapter_id.clone();
         let adapters = &snap.adapter.adapters;
         let adapter = show_adapter(adapters, &chosen).then(|| {
-            let (value, options) = auracast_adapter_choices(adapters, &chosen);
+            let (value, options) = auracast_adapter_choices(adapters, &chosen, &snap.settings.adapter_labels);
             ui::cell(
                 t("ui.dev.auracast_adapter"),
                 None,

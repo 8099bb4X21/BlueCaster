@@ -575,6 +575,12 @@ pub fn nav_line(
         )
 }
 
+/// A line (as [`nav_line`]) under a hairline across the card: a line of its own
+pub fn nav_rule(line: impl IntoElement, cx: &App) -> Div {
+    let p = cx.palette();
+    div().flex().mx(-theme::S4).px(theme::S2).pt(theme::S3).border_t_1().border_color(p.border).child(line)
+}
+
 /// A card (`.card`): children one below the other
 pub fn card(cx: &App) -> Div {
     let p = cx.palette();
@@ -611,7 +617,7 @@ pub fn section(title: impl Into<SharedString>, actions: Option<AnyElement>, cx: 
 
 /// A screen: its heading, then its cards, scrolling as one
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Page {
-    Page { id: id.into(), title: title.into(), children: Vec::new(), footer: None }
+    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None, footer: None }
 }
 
 /// What [`page`] makes; add the cards with `.child(..)`
@@ -620,10 +626,18 @@ pub struct Page {
     id: ElementId,
     title: SharedString,
     children: Vec<AnyElement>,
+    scroll: Option<ScrollHandle>,
     footer: Option<AnyElement>,
 }
 
 impl Page {
+    /// Scrolls with `handle` (the screen's own, for a ScrollAnchor in it)
+    /// instead of one the page keeps
+    pub fn scroll(mut self, handle: ScrollHandle) -> Self {
+        self.scroll = Some(handle);
+        self
+    }
+
     /// A part kept at the bottom of the page, the rest scrolling above it
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
@@ -640,7 +654,10 @@ impl gpui_kit::ParentElement for Page {
 impl RenderOnce for Page {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // The page keeps where it was scrolled to while it is shown
-        let scroll = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone();
+        let scroll = match self.scroll {
+            Some(s) => s,
+            None => window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone(),
+        };
         let footer = self.footer.map(|f| {
             div()
                 .flex_none()

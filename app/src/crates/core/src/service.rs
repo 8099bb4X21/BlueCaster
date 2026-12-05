@@ -948,7 +948,10 @@ impl Inner {
         // on a refused device saved 7 and pushed the useful ones out)
         let refusal = matches!(msg.key, "error.le_audio_disabled" | "error.le_audio_developer");
         self.settle_repair(state, refusal);
-        if matches!(state, StreamState::Error | StreamState::Reconnecting) && !refusal {
+        // A microphone that did not open (playback goes on): what went over
+        // the air too
+        let mic_failed = msg.key == "status.headset_mic_failed";
+        if (matches!(state, StreamState::Error | StreamState::Reconnecting) || mic_failed) && !refusal {
             let dir = crate::paths::recorder_dir(&self.opts.config_dir);
             let what = format!("{state:?}-{}", msg.key.trim_start_matches("error."));
             self.opts.capture.save_recent(&dir, &crate::paths::local_stamp(), &what, false);
@@ -2401,6 +2404,12 @@ impl Service {
     /// The microphone test's state (keeps it alive)
     pub fn mic_test_status(&self) -> ipc::MicTestState {
         self.inner.mic_test.status()
+    }
+
+    /// The running microphone with `p` for now (a Bypass), not kept for
+    /// the stream's next start as [`Service::set_mic_processing`] is
+    pub fn preview_mic_processing(&self, p: ipc::MicProcessing) {
+        self.inner.apply_mic_processing(&p);
     }
 
     /// Other processing for the headset microphone: the running microphone

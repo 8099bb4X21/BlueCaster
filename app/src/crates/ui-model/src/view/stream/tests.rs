@@ -415,8 +415,13 @@ fn the_headset_chip_shows_auto_waiting_linked_and_muted() {
     assert_eq!(mic_idle_text(&snap.profiles[0], false), "Auto");
 
     let mut linked = snap.clone();
-    linked.stream.voice =
-        Some(VoiceStatus { codec: "msbc".into(), link: "hfp".into(), rate: 16000, mic_device_id: "{cable}".into() });
+    linked.stream.voice = Some(VoiceStatus {
+        codec: "msbc".into(),
+        link: "hfp".into(),
+        rate: 16000,
+        mic_device_id: "{cable}".into(),
+        frame_us: 0,
+    });
     let chip = headset_chip(&linked, &audio_entries(&linked)[0]).unwrap();
     assert!(chip.on && chip.linked && !chip.waiting);
     assert_eq!(chip.title, "Disable microphone (mSBC)");

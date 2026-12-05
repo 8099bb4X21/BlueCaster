@@ -4,6 +4,8 @@
 //! chip tools may run a script. The window draws them (app/src/ui:
 //! screens/adapter.rs and chip_tools.rs).
 
+use std::collections::BTreeMap;
+
 use ipc::{ActiveAdapter, AdapterInfo, AdapterState, AdapterStatus, DriverKind, LoaderStatus, ScriptCheck, Settings};
 
 use crate::chips::{
@@ -134,6 +136,50 @@ pub fn adapter_name(a: &AdapterInfo) -> String {
     match a.realtek_chip.as_deref().filter(|c| !c.is_empty()) {
         Some(chip) if !name.to_uppercase().contains(&chip.to_uppercase()) => format!("{name} ({chip})"),
         _ => name.to_owned(),
+    }
+}
+
+/// Where the user's own name of an adapter is kept (Settings.adapter_labels):
+/// its address in capitals, or its Windows instance ID while the address is
+/// not known (that one changes with the USB port)
+pub fn adapter_label_key(a: &AdapterInfo) -> String {
+    match a.address.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(address) => address.to_uppercase(),
+        None => a.instance_id.clone(),
+    }
+}
+
+/// The user's own name of an adapter: by its address, else by its instance
+/// ID (named before its address was known); None without one
+pub fn adapter_label<'a>(a: &AdapterInfo, s: &'a Settings) -> Option<&'a str> {
+    label_in(a, &s.adapter_labels)
+}
+
+fn label_in<'a>(a: &AdapterInfo, labels: &'a BTreeMap<String, String>) -> Option<&'a str> {
+    let by = |k: &str| labels.get(k).map(|l| l.trim()).filter(|l| !l.is_empty());
+    by(&adapter_label_key(a)).or_else(|| by(&a.instance_id))
+}
+
+/// The adapter's name to show: the user's own, else [`adapter_name`]
+pub fn adapter_title(a: &AdapterInfo, s: &Settings) -> String {
+    adapter_title_in(a, &s.adapter_labels)
+}
+
+/// [`adapter_title`] from Settings.adapter_labels alone
+pub fn adapter_title_in(a: &AdapterInfo, labels: &BTreeMap<String, String>) -> String {
+    label_in(a, labels).map(str::to_owned).unwrap_or_else(|| adapter_name(a))
+}
+
+/// Gives the adapter the user's own name (empty: Windows' again); a name
+/// kept by its instance ID moves to its address once that is known
+pub fn set_adapter_label(s: &mut Settings, a: &AdapterInfo, label: &str) {
+    let key = adapter_label_key(a);
+    s.adapter_labels.remove(&a.instance_id);
+    let label = label.trim();
+    if label.is_empty() {
+        s.adapter_labels.remove(&key);
+    } else {
+        s.adapter_labels.insert(key, label.to_owned());
     }
 }
 
@@ -476,6 +522,27 @@ mod tests {
     }
 
     // ---- adapter names ----
+
+    #[test]
+    fn adapter_labels() {
+        let mut a = AdapterInfo { address: None, ..adapter("Bluetooth Controller", "ASUS") };
+        let mut s = settings();
+        assert_eq!(adapter_label(&a, &s), None);
+        // Named while its address is unknown: by the instance ID
+        set_adapter_label(&mut s, &a, "  Left dongle ");
+        assert_eq!(adapter_label(&a, &s), Some("Left dongle"));
+        // The address known: still found, and moved to it when named again
+        a.address = Some("aa:bb:cc:dd:ee:ff".into());
+        assert_eq!(adapter_label(&a, &s), Some("Left dongle"));
+        set_adapter_label(&mut s, &a, "Hub dongle");
+        assert_eq!(s.adapter_labels.len(), 1);
+        assert_eq!(s.adapter_labels.get("AA:BB:CC:DD:EE:FF").map(String::as_str), Some("Hub dongle"));
+        assert_eq!(adapter_title(&a, &s), "Hub dongle");
+        // Empty: Windows' name again
+        set_adapter_label(&mut s, &a, " ");
+        assert!(s.adapter_labels.is_empty());
+        assert_eq!(adapter_title(&a, &s), adapter_name(&a));
+    }
 
     #[test]
     fn adapter_names() {

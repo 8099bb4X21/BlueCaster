@@ -24,8 +24,8 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Div, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, WeakEntity, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollAnchor, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px,
 };
 use ipc::{AudioDevice, Device, Method, Snapshot, StreamState, WindowsPairedDevice};
 use ui_model::format::parse_address;
@@ -263,6 +263,10 @@ pub struct DevicePicker {
     /// settings of one device showed on, and were saved into, the next one
     /// once the core's list changed order)
     settings: HashMap<String, Entity<DeviceSettings>>,
+    /// With manage: the saved list scrolls once to the device in use, else
+    /// the one used last (the owner's page scrolls with the anchor's handle)
+    focus: Option<ScrollAnchor>,
+    drawn: bool,
     /// The card to add devices lists the saved devices the scan found too
     /// (marked): whether one is in the list already, or is not found
     show_saved: bool,
@@ -308,6 +312,8 @@ impl DevicePicker {
             new_name,
             rename_tried: false,
             settings: HashMap::new(),
+            focus: None,
+            drawn: false,
             show_saved: false,
         };
         if start {
@@ -957,6 +963,12 @@ impl DevicePicker {
                 .icon(icon(if scanning { IconName::Stop } else { IconName::Search }))
                 .on_click(cx.listener(|this, _, window, cx| this.scan_clicked(window, cx)))
         };
+        // Beside Scan on Audio Devices: the Bluetooth mode (classic, LE
+        // Audio, both; as on Adapters and Codecs) decides what it finds
+        let mode = (self.props.manage && !self.props.saved_only)
+            .then(|| crate::screens::adapter::le_mode_pick(snap))
+            .flatten()
+            .map(|pick| div().id("scan-le-mode").tooltip(super::stream::tip(t("ui.adapter.le_mode_hint"))).child(pick));
         // Beside Scan in the card to add devices: the saved devices it found
         // too
         let show_saved = (self.props.manage && !self.props.saved_only).then(|| {
@@ -978,7 +990,16 @@ impl DevicePicker {
             .justify_between()
             .gap(theme::S3)
             .child(div().text_color(cx.palette().text_2).child(text))
-            .child(div().flex().items_center().gap(theme::S4).children(show_saved).child(action))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::S4)
+                    .children(mode)
+                    .children(show_saved)
+                    .child(action),
+            )
     }
 
     fn manual_field(&self, cx: &mut Context<Self>) -> Div {
@@ -1045,6 +1066,12 @@ impl DevicePicker {
         )
     }
 
+    /// The saved list scrolls `anchor`'s page to the device in use (else
+    /// the one used last) once it is drawn
+    pub fn scroll_to_focus(&mut self, anchor: ScrollAnchor) {
+        self.focus = Some(anchor);
+    }
+
     /// The Audio Devices screen (issue #86): the saved devices, each with
     /// its settings, then a card to add one (scan, or the address by hand).
     /// The saved ones are those Home and Codecs show (LE Audio entries on an
@@ -1061,8 +1088,15 @@ impl DevicePicker {
         // One device, one entry (issue #86): its settings view goes by its key
         let keys: Vec<String> = saved.iter().map(|d| device_key(&d.address, d.le_audio)).collect();
         self.settings.retain(|k, _| keys.contains(k));
+        // The entry to scroll to: none for the first (the page shows it)
+        let focus = self.focus.as_ref().and_then(|_| crate::screens::codecs::focus_address(snap));
+        let focus_at = focus.and_then(|f| {
+            saved.iter().position(|d| {
+                d.address.eq_ignore_ascii_case(&f) || d.set_addresses.iter().any(|a| a.eq_ignore_ascii_case(&f))
+            })
+        });
         let mut entries = Vec::new();
-        for (d, key) in saved.iter().zip(&keys) {
+        for (at, (d, key)) in saved.iter().zip(&keys).enumerate() {
             let settings = self.props.settings.then(|| {
                 let view = self
                     .settings
@@ -1072,16 +1106,30 @@ impl DevicePicker {
                 view.update(cx, |s, _| s.set_device(d.clone()));
                 view
             });
+            let anchor = self.focus.clone().filter(|_| focus_at == Some(at) && at > 0);
             entries.push(
                 div()
+                    .id(SharedString::from(format!("saved-{key}")))
                     .border_1()
                     .border_color(p.border)
                     .rounded(theme::RADIUS)
                     .bg(p.surface)
+                    .when_some(anchor, |x, a| x.anchor_scroll(Some(a)))
                     .child(self.row(d, "s", cx))
                     .when_some(settings, |x, s| x.child(s)),
             );
         }
+        if let Some(anchor) = self.focus.clone() {
+            match focus_at.filter(|&at| at > 0) {
+                Some(_) if self.drawn => {
+                    self.focus = None;
+                    anchor.scroll_to(window, cx);
+                }
+                Some(_) => cx.on_next_frame(window, |_, _, cx| cx.notify()),
+                None => self.focus = None,
+            }
+        }
+        self.drawn = true;
         let saved_list = div().flex().flex_col().gap(theme::S3).map(|x| {
             if entries.is_empty() {
                 x.child(Self::empty_line(t("ui.devices.none_saved"), cx))

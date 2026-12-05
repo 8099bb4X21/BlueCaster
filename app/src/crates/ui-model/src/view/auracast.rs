@@ -10,7 +10,7 @@ use ipc::{
     DriverKind, Method, SourceInfo, StreamState, StreamStatus,
 };
 
-use super::adapter::adapter_name;
+use super::adapter::adapter_title_in;
 use crate::format::js_trim;
 use crate::i18n::{js_number, t, tm};
 use crate::series::to_fixed;
@@ -921,13 +921,17 @@ fn hex4(n: u16) -> String {
 /// adapters can share a name, "Bluetooth Controller"), VID:PID while its
 /// address is not known yet, and a chosen one that is not there. The value
 /// returned is the option the setting names, whatever its case.
-pub fn auracast_adapter_choices(list: &[AdapterInfo], chosen: &str) -> (String, Vec<(String, String)>) {
+pub fn auracast_adapter_choices(
+    list: &[AdapterInfo],
+    chosen: &str,
+    labels: &std::collections::BTreeMap<String, String>,
+) -> (String, Vec<(String, String)>) {
     let winusb: Vec<&AdapterInfo> = list.iter().filter(|a| a.driver == DriverKind::Winusb).collect();
     let id = js_trim(chosen);
     let mut options = vec![(String::new(), t("ui.dev.auracast_adapter_current"))];
     options.extend(winusb.iter().map(|a| {
         let at = a.address.clone().unwrap_or_else(|| format!("{}:{}", hex4(a.vid), hex4(a.pid)));
-        (a.instance_id.clone(), format!("{} · {at}", adapter_name(a)))
+        (a.instance_id.clone(), format!("{} · {at}", adapter_title_in(a, labels)))
     }));
     let found = winusb.iter().find(|a| !id.is_empty() && a.instance_id.to_lowercase() == id.to_lowercase());
     if !id.is_empty() && found.is_none() {
@@ -1725,7 +1729,7 @@ mod tests {
             adapter("USB\\B", None, DriverKind::Winusb),
             adapter("USB\\C", Some("11:22:33:44:55:66"), DriverKind::Bluetooth),
         ];
-        let (value, options) = auracast_adapter_choices(&list, "");
+        let (value, options) = auracast_adapter_choices(&list, "", &Default::default());
         assert_eq!(value, "");
         let labels: Vec<&str> = options.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(labels[0], t("ui.dev.auracast_adapter_current"));
@@ -1733,8 +1737,8 @@ mod tests {
         assert!(labels[2].ends_with(" · 8087:0033"));
         assert_eq!(labels.len(), 3);
         // Whatever its case; a chosen one that is not there
-        assert_eq!(auracast_adapter_choices(&list, "usb\\b").0, "USB\\B");
-        let (value, options) = auracast_adapter_choices(&list, " USB\\Z ");
+        assert_eq!(auracast_adapter_choices(&list, "usb\\b", &Default::default()).0, "USB\\B");
+        let (value, options) = auracast_adapter_choices(&list, " USB\\Z ", &Default::default());
         assert_eq!(value, "USB\\Z");
         assert_eq!(options.last().map(|(_, l)| l.clone()), Some(t("ui.dev.auracast_adapter_missing")));
         // Offered with several adapters, or one chosen
