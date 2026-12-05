@@ -643,6 +643,18 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let (mut call_request, _) =
         stream_request(&LeRequest { preferred_preset: le.preferred_call_preset.clone(), ..le.clone() });
     call_request.conversational = true;
+    if req.developer_codecs
+        && le.call_game
+        && let (Some(sink), Some(mic)) = (&le.preferred_call_preset, &le.preferred_mic_preset)
+        && let Some(source_rate) = le_audio::presets::PresetTable::new().find(mic).map(|preset| preset.sampling_hz)
+    {
+        call_request.duplex_sinks = Some(le_audio::plan::DuplexSinks {
+            presets: vec![sink.clone()],
+            contexts: le_audio::defs::CONTEXT_GAME,
+            source_rate,
+            source_preset: Some(mic.clone()),
+        });
+    }
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
     let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);

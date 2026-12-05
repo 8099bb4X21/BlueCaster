@@ -1206,6 +1206,9 @@ pub struct Profile {
     /// runs; "": they follow the microphone (Auto)
     #[serde(default)]
     pub le_call_preset: String,
+    /// Use the Game context for manual LE playback while the microphone runs.
+    #[serde(default)]
+    pub le_call_game: bool,
     /// LE Audio: the microphone's preset chosen on that card; "": Auto
     #[serde(default)]
     pub le_mic_preset: String,
