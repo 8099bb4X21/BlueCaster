@@ -501,6 +501,8 @@
   "ui.dev.crossfeed": "Crossfeed",
   "ui.dev.crossfeed_hint": "Faz os fones soarem mais como alto-falantes: cada ouvido também recebe um pouco do outro canal.",
   "ui.dev.crossfeed_off": "Desativado",
+  "ui.dev.crossfeed_very_strong": "Muito forte (1000 Hz, 2 dB)",
+  "ui.dev.crossfeed_strong": "Forte (700 Hz, 3 dB)",
   "ui.dev.crossfeed_default": "Padrão (700 Hz, 4,5 dB)",
   "ui.dev.crossfeed_chu_moy": "Chu Moy (700 Hz, 6 dB)",
   "ui.dev.crossfeed_jan_meier": "Jan Meier (650 Hz, 9,5 dB)",

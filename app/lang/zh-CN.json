@@ -501,6 +501,8 @@
   "ui.dev.crossfeed": "交叉馈送 (Crossfeed)",
   "ui.dev.crossfeed_hint": "让耳机听起来更像音箱：每只耳朵也会听到少量另一声道的声音。",
   "ui.dev.crossfeed_off": "关闭",
+  "ui.dev.crossfeed_very_strong": "非常强 (1000 Hz, 2 dB)",
+  "ui.dev.crossfeed_strong": "强 (700 Hz, 3 dB)",
   "ui.dev.crossfeed_default": "默认 (700 Hz, 4.5 dB)",
   "ui.dev.crossfeed_chu_moy": "Chu Moy (700 Hz, 6 dB)",
   "ui.dev.crossfeed_jan_meier": "Jan Meier (650 Hz, 9.5 dB)",

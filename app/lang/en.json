@@ -501,6 +501,8 @@
   "ui.dev.crossfeed": "Crossfeed",
   "ui.dev.crossfeed_hint": "Makes headphones sound more like speakers: each ear also hears a little of the other channel.",
   "ui.dev.crossfeed_off": "Off",
+  "ui.dev.crossfeed_very_strong": "Very strong (1000 Hz, 2 dB)",
+  "ui.dev.crossfeed_strong": "Strong (700 Hz, 3 dB)",
   "ui.dev.crossfeed_default": "Default (700 Hz, 4.5 dB)",
   "ui.dev.crossfeed_chu_moy": "Chu Moy (700 Hz, 6 dB)",
   "ui.dev.crossfeed_jan_meier": "Jan Meier (650 Hz, 9.5 dB)",

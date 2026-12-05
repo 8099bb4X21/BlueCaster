@@ -501,6 +501,8 @@
   "ui.dev.crossfeed": "크로스피드",
   "ui.dev.crossfeed_hint": "헤드폰 소리를 스피커에 가깝게 만듭니다. 각 귀에 반대쪽 채널 소리가 조금 들립니다.",
   "ui.dev.crossfeed_off": "끔",
+  "ui.dev.crossfeed_very_strong": "매우 강함 (1000Hz, 2dB)",
+  "ui.dev.crossfeed_strong": "강함 (700Hz, 3dB)",
   "ui.dev.crossfeed_default": "기본값 (700Hz, 4.5dB)",
   "ui.dev.crossfeed_chu_moy": "Chu Moy (700Hz, 6dB)",
   "ui.dev.crossfeed_jan_meier": "Jan Meier (650Hz, 9.5dB)",

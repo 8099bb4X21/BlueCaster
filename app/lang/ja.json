@@ -501,6 +501,8 @@
   "ui.dev.crossfeed": "クロスフィード",
   "ui.dev.crossfeed_hint": "ヘッドホンの音をスピーカーに近づけます。左右それぞれの耳に、反対側のチャンネルの音が少し聞こえます。",
   "ui.dev.crossfeed_off": "オフ",
+  "ui.dev.crossfeed_very_strong": "かなり強め (1000 Hz, 2 dB)",
+  "ui.dev.crossfeed_strong": "強め (700 Hz, 3 dB)",
   "ui.dev.crossfeed_default": "既定 (700 Hz, 4.5 dB)",
   "ui.dev.crossfeed_chu_moy": "Chu Moy (700 Hz, 6 dB)",
   "ui.dev.crossfeed_jan_meier": "Jan Meier (650 Hz, 9.5 dB)",
