@@ -2960,7 +2960,9 @@ impl CoreState {
                 );
                 let me = self.clone();
                 std::thread::spawn(move || {
-                    if let Err(e) = me.start_profile(&other) {
+                    // Not remembered: the next connection starts in the
+                    // device's first mode again
+                    if let Err(e) = me.start_profile_as(&other, false) {
                         tracing::warn!("both modes: the other mode did not start: {}", e.message.key);
                     }
                 });
@@ -3652,9 +3654,17 @@ impl CoreState {
     }
 
     fn set_active_profile(&self, name: Option<String>) {
+        self.set_active_profile_as(name, true);
+    }
+
+    /// The profile in use, published; `remember`: also the one the next
+    /// start of the app connects (Settings.last_profile). Not so for a
+    /// fallback to a device's other mode ([`CoreState::fall_back`])
+    fn set_active_profile_as(&self, name: Option<String>, remember: bool) {
         let tx = self.service.settings_tx();
         let mut s = self.service.settings();
         if let Some(n) = &name
+            && remember
             && s.last_profile != *n
         {
             s.last_profile = n.clone();
@@ -3754,6 +3764,12 @@ impl CoreState {
 
     /// Starts streaming a profile (tray and UI)
     pub fn start_profile(&self, name: &str) -> Result<(), ErrorInfo> {
+        self.start_profile_as(name, true)
+    }
+
+    /// [`CoreState::start_profile`]; `remember`: the profile is the one the
+    /// next start of the app connects
+    fn start_profile_as(&self, name: &str, remember: bool) -> Result<(), ErrorInfo> {
         let dir = self.config_dir();
         let settings = self.service.settings();
         let list = profiles::load(&dir);
@@ -3800,7 +3816,7 @@ impl CoreState {
         set_headset_mic(&mut req, headset_mic, &p.mic_device_id);
         // The microphone's codec chosen, as the codec: only with Auto-select off
         set_mic_codec(&mut req, p, settings.auto_codec);
-        self.set_active_profile(Some(name.to_string()));
+        self.set_active_profile_as(Some(name.to_string()), remember);
         self.begin_stream(req, Some(name.to_string()));
         Ok(())
     }
