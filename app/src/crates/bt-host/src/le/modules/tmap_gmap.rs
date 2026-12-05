@@ -505,8 +505,9 @@ impl LeGroupHooks for TmapGmapHooks {
             // LC3 LL with the microphone can use Game playback on sinks
             // that advertise the context without a GMAP role (issue #743:
             // without a rate chosen for the microphone too, the Codecs
-            // page has none to choose with LC3 LL)
-            if request.conversational {
+            // page has none to choose with LC3 LL). Not after a stream
+            // with it failed.
+            if request.conversational && !request.duplex_refused {
                 // Available Sink Contexts of the devices with a sink ASE
                 let ids = devices.to_vec();
                 let sinks = host

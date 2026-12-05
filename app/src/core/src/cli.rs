@@ -2069,7 +2069,19 @@ fn le_setup(
 ) -> Result<bt_host::LeStreamStarted, String> {
     // (a failed connection printed why)
     let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
-    host.le_start_stream(ids, request.clone(), &bluecaster_core::le_silence_set)
+    let r = host.le_start_stream(ids, request.clone(), &bluecaster_core::le_silence_set);
+    // The Game context next to the microphone failed: the usual
+    // configuration on a new link, as the app does
+    let Err(e) = &r else { return r };
+    if !host.le_duplex_failed() {
+        return r;
+    }
+    tracing::warn!("LE Audio: {}", bluecaster_core::duplex_failed_line(e));
+    host.le_stop_stream();
+    host.le_disconnect_all();
+    let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
+    let usual = bt_host::LeStreamRequest { duplex_refused: true, ..request.clone() };
+    host.le_start_stream(ids, usual, &bluecaster_core::le_silence_set)
 }
 
 /// The LE Audio source of the command line: the test tone, a virtual
