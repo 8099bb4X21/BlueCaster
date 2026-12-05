@@ -454,10 +454,12 @@ pub const LOW_LATENCY_PRESENTATION_DELAY_US: u32 = 10_000;
 
 /// The sinks' presentation delay for `preset` within `range`, the delays
 /// every sink ASE supports (lowest, highest): the preset's, at most
-/// [`LOW_LATENCY_PRESENTATION_DELAY_US`] for a low-latency preset
-fn sink_presentation_delay(preset: &StreamPreset, range: (u32, u32)) -> u32 {
+/// [`LOW_LATENCY_PRESENTATION_DELAY_US`] for a low-latency preset, but
+/// not below `preferred_min`, the lowest delay every sink ASE prefers
+/// (0: none named one)
+fn sink_presentation_delay(preset: &StreamPreset, range: (u32, u32), preferred_min: u32) -> u32 {
     let wanted = if preset.target_latency == TARGET_LATENCY_LOW {
-        preset.presentation_delay_us.min(LOW_LATENCY_PRESENTATION_DELAY_US)
+        preset.presentation_delay_us.min(LOW_LATENCY_PRESENTATION_DELAY_US.max(preferred_min))
     } else {
         preset.presentation_delay_us
     };
@@ -1090,6 +1092,8 @@ impl Unicast {
         // Per direction: presentation delay range, max transport latency
         // (sink ASEs: C->P, source ASEs: P->C); framing and PHY for all
         let mut range = [(0u32, 0xFF_FFFFu32); 2];
+        // The lowest presentation delay every sink ASE prefers
+        let mut preferred_pd_min = 0u32;
         let src = plan.source.as_ref();
         // One max transport latency for both directions, the larger of the
         // two presets: the controller picks one ISO interval for the whole
@@ -1134,6 +1138,9 @@ impl Unicast {
             if a.pd_max_us != 0 {
                 range[dir].1 = range[dir].1.min(a.pd_max_us);
             }
+            if pa.sink {
+                preferred_pd_min = preferred_pd_min.max(a.pref_pd_min_us);
+            }
             if a.pref_max_latency_ms != 0 {
                 latency[dir] = latency[dir].min(a.pref_max_latency_ms);
                 rtn_pref[dir] = rtn_pref[dir].min(a.pref_rtn);
@@ -1142,7 +1149,7 @@ impl Unicast {
                 phy = PHY_1M;
             }
         }
-        let pd = sink_presentation_delay(&plan.preset, range[0]);
+        let pd = sink_presentation_delay(&plan.preset, range[0], preferred_pd_min);
         let mut latency = [latency[0].max(5), latency[1].max(5)];
         let mut rtn =
             [plan.preset.rtn.min(rtn_pref[0]), src.map_or(plan.preset.rtn, |s| s.preset.rtn).min(rtn_pref[1])];
@@ -2317,13 +2324,17 @@ mod tests {
         let t = PresetTable::default();
         let (ll, hr, gr) = (t.find("48_6_1").unwrap(), t.find("48_6_2").unwrap(), t.find("48_4_gr").unwrap());
         // Earbuds that take 8 to 40 ms (issue #86)
-        assert_eq!(sink_presentation_delay(ll, (8_000, 40_000)), 10_000);
-        assert_eq!(sink_presentation_delay(hr, (8_000, 40_000)), 40_000);
-        assert_eq!(sink_presentation_delay(gr, (8_000, 40_000)), 10_000);
+        assert_eq!(sink_presentation_delay(ll, (8_000, 40_000), 0), 10_000);
+        assert_eq!(sink_presentation_delay(hr, (8_000, 40_000), 0), 40_000);
+        assert_eq!(sink_presentation_delay(gr, (8_000, 40_000), 0), 10_000);
         // Within what the sinks support
-        assert_eq!(sink_presentation_delay(ll, (20_000, 40_000)), 20_000);
-        assert_eq!(sink_presentation_delay(ll, (0, 5_000)), 5_000);
-        assert_eq!(sink_presentation_delay(hr, (0, 0xFF_FFFF)), 40_000);
+        assert_eq!(sink_presentation_delay(ll, (20_000, 40_000), 0), 20_000);
+        assert_eq!(sink_presentation_delay(ll, (0, 5_000), 0), 5_000);
+        assert_eq!(sink_presentation_delay(hr, (0, 0xFF_FFFF), 0), 40_000);
+        // Not below what the sinks prefer, up to the preset's own delay
+        assert_eq!(sink_presentation_delay(ll, (8_000, 40_000), 20_000), 20_000);
+        assert_eq!(sink_presentation_delay(ll, (8_000, 60_000), 50_000), 40_000);
+        assert_eq!(sink_presentation_delay(hr, (8_000, 40_000), 20_000), 40_000);
     }
 
     #[test]
