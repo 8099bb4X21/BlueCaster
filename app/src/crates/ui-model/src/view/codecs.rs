@@ -430,26 +430,6 @@ pub fn fixed_values(card: &FixedCard, picked: &str, info: Option<&StreamInfo>) -
     )
 }
 
-/// The LE Audio microphone's rates to choose between: Auto with the one it
-/// takes, then each the headphones allow (one chosen they no longer allow
-/// stays, marked); None while not known or only one
-pub fn mic_rate_options(value: u32, rates: &[u32]) -> Option<Vec<Opt<u32>>> {
-    if rates.len() < 2 {
-        return None;
-    }
-    let label = |hz: u32| format!("{hz} Hz");
-    let mut listed = rates.to_vec();
-    if value != 0 && !rates.contains(&value) {
-        listed.push(value);
-    }
-    let mut out = vec![Opt { value: 0, label: t!("codec.auto_value", label(rates[0])) }];
-    out.extend(listed.into_iter().map(|hz| Opt {
-        value: hz,
-        label: if rates.contains(&hz) { label(hz) } else { t!("ui.profile.sbc_not_offered", label(hz)) },
-    }));
-    Some(out)
-}
-
 // ---- a codec's "..." dialog --------------------------------------------------------
 
 /// The SBC / SBC XQ bitpool range the dialog offers

@@ -415,6 +415,7 @@
   "eq.title": "Equalizador",
   "eq.enable": "Usar o equalizador",
   "eq.graph_label": "Curva do equalizador",
+  "eq.graph_hint": "Clique duas vezes para adicionar um ponto, role sobre um ponto para mudar a largura e use o botão direito para o tipo.",
   "eq.point_label": "Ponto %d: %s",
   "eq.point": "Ponto",
   "eq.type": "Tipo",

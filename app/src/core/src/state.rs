@@ -396,7 +396,9 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.mic_default_input = p.mic_default_input;
     // A call codec not known reads as none chosen
     c.voice_codec = bluecaster_core::VoiceCodec::from_name(&p.voice_codec).map_or(String::new(), |v| v.name().into());
-    c.mic_rate = p.mic_rate;
+    // No longer chosen (LC3 manual's microphone preset sets the rate): one
+    // an older version saved goes with the next save
+    c.mic_rate = 0;
     c.mic_processing = clamp_mic_processing(p.mic_processing);
     c.sbc_bitpool = p.sbc_bitpool;
     c.sbcxq_bitpool = p.sbcxq_bitpool;
@@ -2451,13 +2453,11 @@ fn set_headset_mic(req: &mut StreamRequest, mode: HeadsetMic, mic_device_id: &st
 }
 
 /// The microphone's codec chosen into a profile's request, with Auto-select
-/// (`auto_select`) off: the best call codec (classic), the microphone's rate
-/// (LE Audio). Auto-select on: Auto for both, the choice stays saved.
+/// (`auto_select`) off: the best call codec (classic; LE Audio's microphone
+/// goes by its card and LC3 manual's preset). Auto-select on: Auto, the
+/// choice stays saved.
 fn set_mic_codec(req: &mut StreamRequest, p: &CoreProfile, auto_select: bool) {
     req.voice_codec = p.voice_codec_in_force(auto_select);
-    if let Some(le) = req.le.as_mut().filter(|le| le.broadcast.is_none()) {
-        le.mic_rate = p.mic_rate_in_force(auto_select);
-    }
 }
 
 /// What a save that changed only the headset mode, the microphone output or
@@ -2481,12 +2481,10 @@ fn is_mic_note(key: &str) -> bool {
 }
 
 /// Whether the microphone's codec chosen on a profile matters to its stream:
-/// headset mode in force and a call codec (classic) or microphone rate (LE
-/// Audio) chosen. Auto-select turned on or off then changes what it uses.
+/// headset mode in force and a call codec chosen (classic). Auto-select
+/// turned on or off then changes what it uses.
 fn mic_choice_matters(p: &CoreProfile) -> bool {
-    p.headset_mic_mode().is_on()
-        && !p.mic_device_id.is_empty()
-        && if p.le_audio { p.mic_rate != 0 } else { !p.voice_codec.is_empty() }
+    p.headset_mic_mode().is_on() && !p.mic_device_id.is_empty() && !p.le_audio && !p.voice_codec.is_empty()
 }
 
 /// The save changed only `headset_mic` / `mic_device_*` / the microphone's
@@ -6711,14 +6709,14 @@ mod tests {
         assert!(mic_choice_matters(&classic));
         assert!(!mic_choice_matters(&CoreProfile { voice_codec: String::new(), ..classic.clone() }));
         assert!(!mic_choice_matters(&CoreProfile { headset_mic: "off".into(), ..classic.clone() }));
-        // LE Audio: the microphone's rate
+        // LE Audio: a rate an older version saved is not asked for, and
+        // goes with the next save
         let le = CoreProfile { le_audio: true, mic_rate: 16000, ..classic };
         let mut req = le.to_request(1000).unwrap();
         set_mic_codec(&mut req, &le, false);
-        assert_eq!((req.voice_codec, req.le.as_ref().unwrap().mic_rate), (None, Some(16000)));
-        set_mic_codec(&mut req, &le, true);
-        assert_eq!(req.le.as_ref().unwrap().mic_rate, None);
-        assert!(mic_choice_matters(&le));
+        assert_eq!((req.voice_codec, req.le.as_ref().unwrap().mic_rate), (None, None));
+        assert!(!mic_choice_matters(&le));
+        assert_eq!(merge_profile(Some(&le), &to_ipc_profile(&le, 1000)).mic_rate, 0);
         // The UI's value as saved: a call codec not known is none chosen
         let saved = merge_profile(None, &Profile { voice_codec: "lc3".into(), ..to_ipc_profile(&le, 1000) });
         assert_eq!(saved.voice_codec, "");

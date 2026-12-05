@@ -415,6 +415,7 @@
   "eq.title": "均衡器",
   "eq.enable": "使用均衡器",
   "eq.graph_label": "均衡器曲线",
+  "eq.graph_hint": "双击可添加点，在点上滚动滚轮可调整宽度，右键单击可选择类型。",
   "eq.point_label": "点 %d：%s",
   "eq.point": "点",
   "eq.type": "类型",

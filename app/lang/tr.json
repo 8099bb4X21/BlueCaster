@@ -415,6 +415,7 @@
   "eq.title": "Ekolayzer",
   "eq.enable": "Ekolayzeri kullan",
   "eq.graph_label": "Ekolayzer eğrisi",
+  "eq.graph_hint": "Nokta eklemek için çift tıklayın, genişliği değiştirmek için noktanın üzerinde kaydırın, tür için sağ tıklayın.",
   "eq.point_label": "Nokta %d: %s",
   "eq.point": "Nokta",
   "eq.type": "Tür",

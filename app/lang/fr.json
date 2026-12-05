@@ -415,6 +415,7 @@
   "eq.title": "Égaliseur",
   "eq.enable": "Utiliser l'égaliseur",
   "eq.graph_label": "Courbe de l'égaliseur",
+  "eq.graph_hint": "Double-clic pour ajouter un point, molette sur un point pour changer sa largeur, clic droit pour choisir son type.",
   "eq.point_label": "Point %d : %s",
   "eq.point": "Point",
   "eq.type": "Type",

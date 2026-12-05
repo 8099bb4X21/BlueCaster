@@ -148,9 +148,8 @@ mic_default_input: boolean,
  */
 voice_codec: string, 
 /**
- * LE Audio: the microphone's sampling rate chosen with Auto-select off
- * (Hz; 0 = none chosen). One the headphones do not allow falls back
- * to Auto's. Kept but not used while Auto-select is on.
+ * LE Audio: the microphone's sampling rate older versions let choose
+ * (Hz). No longer used: `le_mic_preset` sets the rate. The core saves 0.
  */
 mic_rate: number, 
 /**

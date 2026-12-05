@@ -415,6 +415,7 @@
   "eq.title": "Equalizer",
   "eq.enable": "Use the equalizer",
   "eq.graph_label": "Equalizer curve",
+  "eq.graph_hint": "Double-click to add a point, scroll over a point to change its width, right-click for its type.",
   "eq.point_label": "Point %d: %s",
   "eq.point": "Point",
   "eq.type": "Type",

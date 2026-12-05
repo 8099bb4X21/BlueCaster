@@ -254,8 +254,9 @@ pub struct Profile {
     /// the best the voice link may use ([`Profile::voice_codec_in_force`])
     #[serde(skip_serializing_if = "String::is_empty")]
     pub voice_codec: String,
-    /// LE Audio: the microphone's sampling rate chosen with Auto-select off
-    /// (Hz; 0 = none, written only when chosen)
+    /// LE Audio: the microphone's sampling rate older versions let choose
+    /// (Hz). Read from their profiles and no longer used: LC3 manual's
+    /// microphone preset sets the rate (`le_mic_preset`). A save writes 0.
     #[serde(skip_serializing_if = "is_zero_u32")]
     pub mic_rate: u32,
     /// The microphone's gain, noise suppression and gate (written only when
@@ -732,12 +733,6 @@ impl Profile {
     /// profile, or a name not known).
     pub fn voice_codec_in_force(&self, auto_select: bool) -> Option<voice_link::VoiceCodec> {
         if auto_select || self.le_audio { None } else { voice_link::VoiceCodec::from_name(&self.voice_codec) }
-    }
-
-    /// LE Audio: the microphone's rate chosen, while Auto-select is off.
-    /// None: Auto.
-    pub fn mic_rate_in_force(&self, auto_select: bool) -> Option<u32> {
-        (!auto_select && self.le_audio && self.mic_rate != 0).then_some(self.mic_rate)
     }
 
     /// Why headset mode must not run with this profile's microphone output:
@@ -2327,15 +2322,11 @@ mod tests {
         // A change of it alone goes the headset microphone's way
         assert!(p.only_headset_mic_differs(&msbc));
         assert!(!p.only_headset_mic_differs(&Profile { codec: "sbc".into(), ..msbc.clone() }));
-        // LE Audio: the microphone's rate
+        // LE Audio: no call codec; a rate an older version saved counts as
+        // a change of the microphone alone when it goes
         let le = Profile { le_audio: true, ..p.clone() };
         let rate = Profile { mic_rate: 16000, ..le.clone() };
-        assert_eq!(serde_json::to_value(&rate).unwrap()["mic_rate"], 16000);
-        assert_eq!((rate.mic_rate_in_force(false), rate.mic_rate_in_force(true)), (Some(16000), None));
-        assert_eq!(le.mic_rate_in_force(false), None);
         assert!(le.only_headset_mic_differs(&rate));
-        // Neither applies to the other kind of device
-        assert_eq!(Profile { mic_rate: 16000, ..p.clone() }.mic_rate_in_force(false), None);
         assert_eq!(Profile { voice_codec: "msbc".into(), ..le }.voice_codec_in_force(false), None);
     }
 

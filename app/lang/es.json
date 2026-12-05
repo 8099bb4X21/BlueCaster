@@ -415,6 +415,7 @@
   "eq.title": "Ecualizador",
   "eq.enable": "Usar el ecualizador",
   "eq.graph_label": "Curva del ecualizador",
+  "eq.graph_hint": "Doble clic para añadir un punto, rueda sobre un punto para cambiar su ancho, clic derecho para elegir su tipo.",
   "eq.point_label": "Punto %d: %s",
   "eq.point": "Punto",
   "eq.type": "Tipo",

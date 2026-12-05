@@ -37,9 +37,8 @@
 //! Auto-select they show what the link took (a call codec card clicked
 //! offers to turn Auto-select off); off, a call codec card is chosen (the
 //! profile's voice_codec: the best the link may use, the next lower one the
-//! headphones list otherwise), and the LE Audio microphone's "..." chooses
-//! its rate among those the headphones allow (the profile's mic_rate, 0 =
-//! Auto). The choice stays in the profile while Auto-select is on. The
+//! headphones list otherwise); the LE Audio microphone's preset is in LC3
+//! manual's "...". The choice stays in the profile while Auto-select is on. The
 //! microphone stays mono. The call codec cards say which the headphones
 //! list (CVSD always) while the unsupported ones show. While the call link
 //! opens again with another codec (A2DP in between) or the LE Audio stream
@@ -891,8 +890,6 @@ pub struct DeviceCodecs {
     reopening: Option<Reopening>,
     reopen_timer: Option<Task<()>>,
     went_down: bool,
-    /// The rates the headphones allow, kept while the stream is set up again
-    last_mic_rates: Vec<u32>,
     last_auto: Option<bool>,
     // ---- the device's order (issue #86 round 8) ----
     /// The device's order while it is being dragged (None: the saved one)
@@ -935,7 +932,6 @@ impl DeviceCodecs {
             reopening: None,
             reopen_timer: None,
             went_down: false,
-            last_mic_rates: Vec::new(),
             last_auto: None,
             drag_order: None,
             last_order: Vec::new(),
@@ -978,14 +974,11 @@ impl DeviceCodecs {
                 self.end_reopen();
             }
         }
-        if !mic.mic_rates.is_empty() {
-            self.last_mic_rates = mic.mic_rates.clone();
-        }
         // Auto-select switched while the microphone runs with a codec chosen:
         // it opens again (Auto's or the one chosen, as the core)
         let auto = snap.settings.auto_codec;
         if self.last_auto.is_some_and(|a| a != auto) {
-            let chosen = if e.le_audio { shown.mic_rate != 0 } else { !shown.voice_codec.is_empty() };
+            let chosen = !e.le_audio && !shown.voice_codec.is_empty();
             if mic.up(e.le_audio) && chosen {
                 self.await_reopen(mic.call_codec.clone().unwrap_or_default(), mic.le_mic_rate.unwrap_or(0), cx);
             }
@@ -1210,7 +1203,7 @@ impl DeviceCodecs {
 
     /// The microphone's codec chosen (issue #86): the call link (or the LE
     /// stream) opens again with it
-    fn save_mic(&mut self, voice_codec: Option<String>, mic_rate: Option<u32>, cx: &mut Context<Self>) {
+    fn save_mic(&mut self, voice_codec: Option<String>, cx: &mut Context<Self>) {
         let core = self.core.clone();
         let Some(snap) = core.read(cx).snap() else { return };
         let Some(e) = self.current.clone() else { return };
@@ -1228,9 +1221,6 @@ impl DeviceCodecs {
                     move |p| {
                         if let Some(c) = voice_codec {
                             p.voice_codec = c;
-                        }
-                        if let Some(r) = mic_rate {
-                            p.mic_rate = r;
                         }
                     },
                     cx,
@@ -1943,7 +1933,7 @@ impl DeviceCodecs {
             })
         } else {
             Rc::new(move |id, _, cx| {
-                let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), None, cx));
+                let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), cx));
             })
         };
         let w = weak.clone();
@@ -1951,7 +1941,7 @@ impl DeviceCodecs {
             let w = w.clone();
             ask_auto_off(
                 Rc::new(move |_, cx| {
-                    let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), None, cx));
+                    let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), cx));
                 }),
                 window,
                 cx,

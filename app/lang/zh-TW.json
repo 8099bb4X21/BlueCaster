@@ -415,6 +415,7 @@
   "eq.title": "等化器",
   "eq.enable": "使用等化器",
   "eq.graph_label": "等化器曲線",
+  "eq.graph_hint": "按兩下可新增點，在點上捲動滑鼠滾輪可調整寬度，按右鍵可選擇類型。",
   "eq.point_label": "點 %d：%s",
   "eq.point": "點",
   "eq.type": "類型",

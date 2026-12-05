@@ -803,6 +803,7 @@ impl Render for MediaEqEditor {
             .gap(theme::S3)
             .child(switch)
             .child(self.graph.clone())
+            .child(ui::hint(t("eq.graph_hint"), cx))
             .child(fields)
             .child(actions)
             .when_some(self.export_error.clone(), |d, e| {

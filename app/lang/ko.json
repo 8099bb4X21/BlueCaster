@@ -415,6 +415,7 @@
   "eq.title": "이퀄라이저",
   "eq.enable": "이퀄라이저 사용",
   "eq.graph_label": "이퀄라이저 곡선",
+  "eq.graph_hint": "두 번 클릭하여 포인트를 추가하고, 포인트 위에서 휠로 폭을 바꾸고, 오른쪽 클릭으로 종류를 선택합니다.",
   "eq.point_label": "포인트 %d: %s",
   "eq.point": "포인트",
   "eq.type": "종류",

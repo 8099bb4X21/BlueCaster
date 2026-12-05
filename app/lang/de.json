@@ -415,6 +415,7 @@
   "eq.title": "Equalizer",
   "eq.enable": "Equalizer verwenden",
   "eq.graph_label": "Equalizer-Kurve",
+  "eq.graph_hint": "Doppelklick fügt einen Punkt hinzu, das Mausrad über einem Punkt ändert dessen Breite, ein Rechtsklick wählt den Typ.",
   "eq.point_label": "Punkt %d: %s",
   "eq.point": "Punkt",
   "eq.type": "Typ",

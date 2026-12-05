@@ -1249,9 +1249,8 @@ pub struct Profile {
     /// headphones list. Kept but not used while Auto-select is on.
     #[serde(default)]
     pub voice_codec: String,
-    /// LE Audio: the microphone's sampling rate chosen with Auto-select off
-    /// (Hz; 0 = none chosen). One the headphones do not allow falls back
-    /// to Auto's. Kept but not used while Auto-select is on.
+    /// LE Audio: the microphone's sampling rate older versions let choose
+    /// (Hz). No longer used: `le_mic_preset` sets the rate. The core saves 0.
     #[serde(default)]
     pub mic_rate: u32,
     /// The headset microphone's processing (all off by default); a change
