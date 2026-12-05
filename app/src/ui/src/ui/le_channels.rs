@@ -4,7 +4,10 @@
 //! profile (`le_swap_channels`, `le_alone_channel`); a stream of it takes a
 //! change in place, from the next frame.
 
-use gpui_kit::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div};
+use gpui_kit::{
+    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, div,
+};
 use ipc::{Device, Profile};
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries, device_key};
@@ -105,18 +108,17 @@ pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
             save(&key, move |p| p.le_alone_channel = v.saved().to_owned(), cx);
         },
     );
-    // Only a set has an earbud that can be left alone; its hint after the
-    // label, as the sources' (read by everyone: a tooltip on text shows
-    // under a mouse only)
+    // Only a set has an earbud that can be left alone; its hint as the
+    // label's tooltip, so that the EQ's whole line fits one row
     let alone_field = in_set(device).then(|| {
         div()
+            .id("le-alone-field")
             .flex()
-            .flex_wrap()
             .items_center()
             .gap_x(theme::S2)
-            .gap_y(theme::S1)
-            .child(super::label_hint(t("ui.profile.le_alone_channel"), t("ui.profile.le_alone_channel_hint"), cx))
+            .child(super::text(t("ui.profile.le_alone_channel")))
             .child(div().min_w(gpui_kit::px(170.)).child(alone_select.into_any_element()))
+            .tooltip(super::stream::tip(t("ui.profile.le_alone_channel_hint")))
             .into_any_element()
     });
     std::iter::once(swap.into_any_element()).chain(alone_field).collect()

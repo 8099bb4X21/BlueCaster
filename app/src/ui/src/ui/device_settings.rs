@@ -26,8 +26,9 @@ use ui_model::profile::{
     AppCaptureSupport, DeviceFields, audio_entries, device_fields, device_fields_complete, device_key, profiles_of,
 };
 use ui_model::view::devices::{
-    AudioLists, CaptureFormat, bits_text, capture_format, capture_hint, capture_value, device_profile_updates,
-    device_sources, first_device_profile, format_warning, le_only, mic_device, newest_base, with_capture,
+    AudioLists, CaptureFormat, DefaultSwitch, bits_text, capture_format, capture_hint, capture_value,
+    device_profile_updates, device_sources, first_device_profile, format_warning, le_only, mic_device, newest_base,
+    output_default_switch, with_capture,
 };
 
 use super::capture_picker::capture_text;
@@ -37,10 +38,67 @@ use crate::app;
 use crate::core::Core;
 use crate::theme::{self, ActivePalette as _};
 
+/// The "Default" switch beside a device list: that device becomes Windows'
+/// default while connected (`long`: what it does, its tooltip). Greyed out
+/// where it has nothing to do (`state`), kept in place so the rows look
+/// alike.
+pub fn default_switch(
+    id: &'static str,
+    state: DefaultSwitch,
+    on: bool,
+    busy: bool,
+    long: String,
+    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> gpui_kit::AnyElement {
+    match state {
+        DefaultSwitch::Free => switch_tipped(id, on, busy, false, long, on_change),
+        DefaultSwitch::Already => switch_tipped(id, true, true, true, t("ui.default_switch_already"), |_, _, _| {}),
+        DefaultSwitch::App => switch_tipped(id, false, true, true, t("ui.default_switch_app"), |_, _, _| {}),
+    }
+}
+
+/// This device streams now (either side): a default it made is its own
+/// doing, which its switch may undo
+pub fn streaming_here(snap: &Snapshot, address: &str) -> bool {
+    ui_model::profile::side_in_use(snap).is_some_and(|(a, _)| a.eq_ignore_ascii_case(address))
+}
+
+/// What follows a device list in its line (the format, Refresh, the mode,
+/// the Default switch): one group that wraps under the list as a whole, so
+/// the output's and the input's lines wrap alike
+pub fn trailing() -> Div {
+    div().flex_none().flex().items_center().gap(theme::S2)
+}
+
+fn switch_tipped(
+    id: &'static str,
+    on: bool,
+    disabled: bool,
+    idle: bool,
+    tip: String,
+    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> gpui_kit::AnyElement {
+    div()
+        .id(SharedString::from(format!("{id}-tip")))
+        .flex_none()
+        .relative()
+        // Read out with what it does: "Default" alone says too little
+        .child(super::check(id, t("ui.default_switch"), on, disabled, on_change).accessibility_label(tip.clone()))
+        // Nothing to do here, nothing refused: the ordinary pointer over it
+        // rather than the switch's "not allowed"
+        .when(idle, |d| d.child(div().absolute().inset_0().cursor_default()))
+        .tooltip(super::stream::tip(tip))
+        .into_any_element()
+}
+
 /// A small warning under a control (`.field-warn`), with its mark or without
 pub fn field_warn(text: impl Into<SharedString>, with_icon: bool, cx: &App) -> Div {
     let p = *cx.palette();
+    // No width of its own, the column's at the end: a long warning wraps
+    // rather than widening the column (its text measured in one line)
     div()
+        .w_0()
+        .min_w_full()
         .flex()
         .items_center()
         .gap(theme::S1)
@@ -78,8 +136,8 @@ pub struct DeviceSettings {
     audio_key: String,
     app_support: AppCaptureSupport,
     /// The input side, a view per line ([`InputPart`]): the source, the
-    /// default input, the microphone adjustments
-    input: [Entity<InputSource>; 3],
+    /// microphone adjustments
+    input: [Entity<InputSource>; 2],
 }
 
 impl DeviceSettings {
@@ -92,7 +150,7 @@ impl DeviceSettings {
             (device_fields(&newest_base(&profiles)), seen, super::audio_devices_key(snap))
         };
         let busy = cx.new(|_| InputBusy::default());
-        let input = [InputPart::Source, InputPart::DefaultInput, InputPart::Processing]
+        let input = [InputPart::Source, InputPart::Processing]
             .map(|part| cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), part, busy.clone(), cx)));
         cx.observe(&core, |this: &mut Self, core, cx| {
             let Some(snap) = core.read(cx).snap() else { return };
@@ -324,6 +382,29 @@ impl Render for DeviceSettings {
         let format = capture_format(&device_fields(&shown), &profiles, devices, &snap);
         let eq = super::media_eq::media_eq_button(&self.device, cx);
         let (source_icon, _) = capture_text(&shown);
+        // Windows' default output while connected, beside the device it
+        // makes the default (developer mode; on for everyone else)
+        let default_out = app::devices_switch_shown(Some(&snap.settings)).then(|| {
+            let is_default = devices.iter().any(|d| d.id == self.f.audio_device_id && d.is_default);
+            let on = self.f.auto_switch_device;
+            let state = output_default_switch(
+                &self.f.capture_mode,
+                is_default,
+                on,
+                streaming_here(&snap, &self.device.address),
+            );
+            default_switch(
+                "auto-switch",
+                state,
+                on,
+                false,
+                t("capture.auto_switch"),
+                cx.listener(|this, v: &bool, _, cx| {
+                    let v = *v;
+                    this.apply(move |f| f.auto_switch_device = v, cx);
+                }),
+            )
+        });
         let control = div()
             .flex()
             .flex_wrap()
@@ -338,10 +419,15 @@ impl Render for DeviceSettings {
                 false,
                 cx.listener(|this, v: &String, _, cx| this.choose_source(v, cx)),
             )))
-            .when_some(format.as_ref(), |d, c| d.child(capture_format_box(c, cx)))
+            // What follows the list wraps as one, as the input's does
             .child(
-                super::icon_button("capture-refresh", IconName::ArrowSync, t("capture.app_refresh"))
-                    .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
+                trailing()
+                    .when_some(format.as_ref(), |d, c| d.child(capture_format_box(c, cx)))
+                    .child(
+                        super::icon_button("capture-refresh", IconName::ArrowSync, t("capture.app_refresh"))
+                            .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
+                    )
+                    .children(default_out),
             );
         // What the capture source does, in line with its label (each line of
         // the text a part of its own: no separator to get wrong in a language)
@@ -353,11 +439,7 @@ impl Render for DeviceSettings {
             .gap_x(theme::S3)
             .child(div().child(super::text(t("capture.mode"))))
             .children(
-                about
-                    .split('\n')
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(|l| super::hint(l.to_owned(), cx).min_w_0()),
+                about.split('\n').map(str::trim).filter(|l| !l.is_empty()).map(|l| super::hint(l.to_owned(), cx)),
             );
         // Output on the left, input on the right, line by line, so that the
         // two halves of a line are as high; one under the other where the
@@ -410,21 +492,6 @@ impl Render for DeviceSettings {
                     cx,
                 ))
             });
-        let switches = app::devices_switch_shown(Some(&snap.settings));
-        let auto_switch = (switches && app::switchable_source(&self.f.capture_mode)).then(|| {
-            super::first_row(super::toggle(
-                "auto-switch",
-                t("capture.auto_switch"),
-                None,
-                self.f.auto_switch_device,
-                false,
-                cx.listener(|this, v: &bool, _, cx| {
-                    let v = *v;
-                    this.apply(move |f| f.auto_switch_device = v, cx);
-                }),
-                cx,
-            ))
-        });
         // The equalizer, the crossfeed (developer mode) and an earbud
         // pair's channels in one line, as high as the microphone
         // adjustments' line beside it
@@ -438,7 +505,7 @@ impl Render for DeviceSettings {
             .child(eq)
             .children(super::crossfeed::device_pick(&self.device, cx))
             .children(super::le_channels::le_channels(&self.device, cx));
-        let [input_source, default_input, processing] = self.input.clone();
+        let [input_source, processing] = self.input.clone();
         // A device without an input side (no microphone to show) has no
         // right halves
         let input = input_source.read(cx).shown(cx);
@@ -448,7 +515,6 @@ impl Render for DeviceSettings {
             .flex()
             .flex_col()
             .children(line(Some(output), right(input_source)))
-            .children(line(auto_switch.map(|a| half(false).child(a)), right(default_input).filter(|_| switches)))
             .children(line(Some(half(false).child(sound)), right(processing)))
             .children(line(beside, None))
     }
