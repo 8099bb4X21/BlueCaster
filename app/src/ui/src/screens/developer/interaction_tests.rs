@@ -46,13 +46,13 @@ fn settings(h: &Harness) -> serde_json::Value {
 fn numbers_take_digits_only_and_are_held_to_their_range(cx: &mut TestAppContext) {
     let (mut h, w, d) = open(cx);
     tab(&mut h, cx, w, &d, Tab::Codecs);
-    type_into(&mut h, cx, w, &d, Num::AacBitrate, "9x9-9.9");
-    assert_eq!(shown(&d, cx, Num::AacBitrate), "9999");
+    type_into(&mut h, cx, w, &d, Num::QueueWait, "9x9-9.9");
+    assert_eq!(shown(&d, cx, Num::QueueWait), "9999");
     assert!(h.calls("settings.set").is_empty(), "saved while typing");
     h.on(cx, w, |window, cx| window.press("enter", cx));
-    assert_eq!(settings(&h)["dev_overrides"]["aac_bitrate_kbps"], 512);
-    assert_eq!(shown(&d, cx, Num::AacBitrate), "512");
-    // The queue limit: raised to its least, empty = the default
+    assert_eq!(settings(&h)["dev_overrides"]["queue_max_wait_ms"], 2000);
+    assert_eq!(shown(&d, cx, Num::QueueWait), "2000");
+    // Raised to its least, empty = the default
     type_into(&mut h, cx, w, &d, Num::QueueWait, "5");
     h.on(cx, w, |window, cx| window.press("tab", cx));
     assert_eq!(settings(&h)["dev_overrides"]["queue_max_wait_ms"], 50);

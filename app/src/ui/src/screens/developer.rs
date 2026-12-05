@@ -27,10 +27,10 @@ use ui_model::i18n::t;
 use ui_model::profile::{audio_entries, normalize_profile, profiles_of};
 use ui_model::t;
 use ui_model::view::developer::{
-    FeatureItem, MEDIA_PRESETS, MIC_PRESETS, Tool, VENDOR_MODES, all_default, commit_bitrate, commit_day_cap,
-    commit_iso_queue, commit_keep_days, commit_pad, commit_queue_wait, default_log, feature_groups, hex_text,
-    key_count_args, le_number, no_debug, no_overrides, packet_commit, packet_valid, reset_all, tools, value_names,
-    vendor_mode_key, vendor_of, vendor_with_mode, vendor_with_option, vendors_active, zero_empty,
+    FeatureItem, Tool, VENDOR_MODES, all_default, commit_day_cap, commit_iso_queue, commit_keep_days, commit_pad,
+    commit_queue_wait, default_log, feature_groups, hex_text, key_count_args, le_number, no_debug, no_overrides,
+    packet_commit, packet_valid, reset_all, tools, value_names, vendor_mode_key, vendor_of, vendor_with_mode,
+    vendor_with_option, vendors_active, zero_empty,
 };
 
 use crate::app;
@@ -69,7 +69,6 @@ enum CodecPart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Num {
     QueueWait,
-    AacBitrate,
     MtkPad,
     MtkCommand,
     MtkRegister,
@@ -84,9 +83,8 @@ enum Num {
 }
 
 impl Num {
-    const ALL: [Num; 13] = [
+    const ALL: [Num; 12] = [
         Num::QueueWait,
-        Num::AacBitrate,
         Num::MtkPad,
         Num::MtkCommand,
         Num::MtkRegister,
@@ -105,7 +103,6 @@ impl Num {
         let (o, d, l) = (&s.dev_overrides, &s.dev_debug, &s.dev_log);
         match self {
             Num::QueueWait => zero_empty(o.queue_max_wait_ms.into()),
-            Num::AacBitrate => zero_empty(o.aac_bitrate_kbps.into()),
             Num::MtkPad => zero_empty(d.mtk_iso_pad.into()),
             Num::MtkCommand => d.mtk_command.clone(),
             Num::MtkRegister => d.mtk_register.clone(),
@@ -125,8 +122,6 @@ impl Num {
         let (o, d, l) = (&mut s.dev_overrides, &mut s.dev_debug, &mut s.dev_log);
         let le = |max| le_number(text, max);
         match self {
-            // The bit rate commits when the field is left, so typing does not restart anything
-            Num::AacBitrate => o.aac_bitrate_kbps = commit_bitrate(text),
             // The send queue limit too; empty = the default
             Num::QueueWait => o.queue_max_wait_ms = commit_queue_wait(text),
             Num::MtkPad => d.mtk_iso_pad = commit_pad(text),
@@ -147,7 +142,6 @@ impl Num {
     fn placeholder(self) -> Option<String> {
         match self {
             Num::QueueWait => Some(t("ui.dev.queue_wait_auto")),
-            Num::AacBitrate => Some(t("ui.dev.aac_bitrate_auto")),
             Num::MtkPad => Some("342".into()),
             Num::MtkQueue => Some("12".into()),
             Num::LeLatencyCToP | Num::LeLatencyPToC | Num::LeRtnCToP | Num::LeRtnPToC => Some(t("codec.auto")),
@@ -500,6 +494,8 @@ impl Developer {
         };
         tab_panel()
             .child(intro_banner(active, "ui.dev.intro", cx))
+            // One codec's own overrides are in its settings on Codecs
+            .child(ui::hint(t("ui.dev.codec_own_hint"), cx))
             .child(
                 ui::section(t("ui.nav.codecs"), None, cx)
                     .child(toggle(
@@ -524,14 +520,6 @@ impl Developer {
                         None,
                         o.ignore_sink_max,
                         |s, v| s.dev_overrides.ignore_sink_max = v,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-abr-extended",
-                        "ui.dev.abr_extended",
-                        Some("ui.dev.abr_extended_hint"),
-                        o.abr_extended,
-                        |s, v| s.dev_overrides.abr_extended = v,
                         cx,
                     )),
             )
@@ -586,48 +574,6 @@ impl Developer {
                 |s, v| s.dev_overrides.auto_mic_tick_poll = v,
                 cx,
             )))
-            .child(
-                ui::section("AAC", None, cx)
-                    .child(toggle(
-                        "dev-aac-latm-v0",
-                        "ui.dev.aac_latm_v0",
-                        Some("ui.dev.aac_latm_v0_hint"),
-                        o.aac_latm_v0,
-                        |s, v| s.dev_overrides.aac_latm_v0 = v,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-aac-config-bitrate0",
-                        "ui.dev.aac_config_bitrate0",
-                        Some("ui.dev.aac_config_bitrate0_hint"),
-                        o.aac_config_bitrate0,
-                        |s, v| s.dev_overrides.aac_config_bitrate0 = v,
-                        cx,
-                    ))
-                    .child(self.num_field(
-                        Num::AacBitrate,
-                        "ui.dev.aac_bitrate",
-                        Some("ui.dev.aac_bitrate_hint"),
-                        false,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-aac-no-peak",
-                        "ui.dev.aac_no_peak",
-                        None,
-                        o.aac_no_peak,
-                        |s, v| s.dev_overrides.aac_no_peak = v,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-aac-no-afterburner",
-                        "ui.dev.aac_no_afterburner",
-                        None,
-                        o.aac_no_afterburner,
-                        |s, v| s.dev_overrides.aac_no_afterburner = v,
-                        cx,
-                    )),
-            )
     }
 
     /// A field bound to a setting, its label and hint on the left
@@ -942,12 +888,6 @@ impl Developer {
                     cx,
                 )
             };
-        let presets = std::iter::once(Choice::new(String::new(), t("codec.auto")))
-            .chain(MIC_PRESETS.iter().map(|p| Choice::new((*p).to_owned(), *p)))
-            .collect();
-        let media_presets = std::iter::once(Choice::new(String::new(), t("codec.auto")))
-            .chain(MEDIA_PRESETS.iter().map(|p| Choice::new((*p).to_owned(), *p)))
-            .collect();
         tab_panel()
             .child(intro_banner(active, "ui.dev.debug_intro", cx))
             .child(
@@ -1017,32 +957,6 @@ impl Developer {
                         !d.le_realign_off,
                         false,
                         |s, v| s.dev_debug.le_realign_off = !v,
-                        cx,
-                    ))
-                    .child(ui::field(
-                        t("ui.dev.le_media_preset"),
-                        None,
-                        None,
-                        ui::select(
-                            "dev-le-media-preset",
-                            &d.le_media_preset,
-                            media_presets,
-                            false,
-                            |v: &String, _, cx| {
-                                let v = v.clone();
-                                app::save_settings(move |s| s.dev_debug.le_media_preset = v, cx);
-                            },
-                        ),
-                        cx,
-                    ))
-                    .child(ui::field(
-                        t("ui.dev.le_mic_preset"),
-                        None,
-                        None,
-                        ui::select("dev-le-mic-preset", &d.le_mic_preset, presets, false, |v: &String, _, cx| {
-                            let v = v.clone();
-                            app::save_settings(move |s| s.dev_debug.le_mic_preset = v, cx);
-                        }),
                         cx,
                     ))
                     .child(toggle(

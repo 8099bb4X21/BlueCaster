@@ -42,8 +42,8 @@
 //! Auto-select they show what the link took (a call codec card clicked
 //! offers to turn Auto-select off); off, a call codec card is chosen (the
 //! profile's voice_codec: the best the link may use, the next lower one the
-//! headphones list otherwise); the LE Audio microphone's preset is in LC3
-//! manual's "...". The choice stays in the profile while Auto-select is on. The
+//! headphones list otherwise). The choice stays in the profile while
+//! Auto-select is on. The
 //! microphone stays mono. The call codec cards say which the headphones
 //! list (CVSD always) while the unsupported ones show. While the call link
 //! opens again with another codec (A2DP in between) or the LE Audio stream
@@ -103,6 +103,7 @@ use crate::ui::codec_cards::{
     Act, CardActions, CardSpec, CardState, DraggedCodec, SettingsInput, card_min_w, codec_card, hide_toggle,
     open_codec_settings, value_box,
 };
+use crate::ui::codec_dev::{self, SettingsTab};
 use crate::ui::device_picker::tag;
 use crate::ui::dialog::{self, Question};
 use crate::ui::mic_processing::{
@@ -110,6 +111,7 @@ use crate::ui::mic_processing::{
 };
 use crate::ui::stream::{dot, state_colors};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
+use ui_model::view::developer::codec_overridden;
 
 // ---- saving a device's profile ----------------------------------------------------
 
@@ -557,41 +559,6 @@ impl Render for Codecs {
         }
         self.drawn = true;
         page.children(items).into_any_element()
-    }
-}
-
-/// The LE Audio microphone's presets (Auto first) for its card. The core
-/// takes a microphone preset of the music's frame duration first (one ISO
-/// interval: the music's with the microphone, the call's preset else the
-/// one without it), so the others are greyed out with why; Auto music
-/// follows the microphone: every one goes.
-fn mic_preset_choices(shown: &Profile, device: &ipc::Device) -> Vec<Choice<String>> {
-    let (_, mics, _) = le_presets::choices(device);
-    // Auto ("") for the headphones with the microphone: they follow it,
-    // whatever its frame
-    let sink_frame = le_presets::find(&shown.le_call_preset).map(|p| p.frame_us);
-    let other = sink_frame.is_some_and(|f| mics.iter().any(|n| le_presets::find(n).is_some_and(|p| p.frame_us == f)));
-    let mut v = vec![Choice::new(String::new(), t("ui.codecs.le_mic_auto"))];
-    for n in mics {
-        let label = preset_label(n);
-        let frame = le_presets::find(n).map(|p| p.frame_us);
-        v.push(match sink_frame.filter(|f| other && frame.is_some_and(|x| x != *f)) {
-            Some(f) => {
-                let note = t!("ui.codecs.le_mic_other_frame", ui_model::format::frame_ms(f).unwrap_or_default());
-                Choice::new(n.to_string(), format!("{label} ({note})")).disabled(true)
-            }
-            None => Choice::new(n.to_string(), label),
-        });
-    }
-    v
-}
-
-/// An LC3 preset as the LC3 manual card lists it: "48 kHz, 10 ms,
-/// 124 kbps, music (48_6_2)"
-fn preset_label(name: &str) -> String {
-    match le_presets::find(name) {
-        Some(p) => format!("{} \u{b7} {} ({name})", p.label(), t(p.kind_key())),
-        None => name.to_owned(),
     }
 }
 
@@ -1314,7 +1281,7 @@ impl DeviceCodecs {
         cx.notify();
     }
 
-    /// LE Audio: the LC3, LC3 LL or LC3 manual card chosen
+    /// LE Audio: the LC3 or LC3 LL card chosen
     fn save_le_card(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let core = self.core.clone();
         let Some(snap) = core.read(cx).snap() else { return };
@@ -1322,35 +1289,7 @@ impl DeviceCodecs {
         if e.profile.is_some() && le_presets::card_of(&shown_profile(snap, &e)) == id {
             return;
         }
-        self.save_le(move |p, d| le_presets::choose_card(p, id, d), cx);
-    }
-
-    /// LE Audio, the LC3 manual card: a preset chosen ("": Auto, for the
-    /// headphones with the microphone and for the microphone). `which`:
-    /// "music" (without the microphone), "call" (the headphones with it),
-    /// "mic"
-    fn save_le_preset(&mut self, which: &'static str, name: String, cx: &mut Context<Self>) {
-        self.save_le(
-            move |p, _| {
-                match which {
-                    // The microphone's card: the music's card stays; the
-                    // preset sets the rate (the older rate choice goes)
-                    "mic" => {
-                        p.le_mic_preset = name.clone();
-                        p.mic_rate = 0;
-                    }
-                    "call" => {
-                        p.le_low_latency = false;
-                        p.le_call_preset = name.clone();
-                    }
-                    _ => {
-                        p.le_low_latency = false;
-                        p.le_preset = name.clone();
-                    }
-                }
-            },
-            cx,
-        );
+        self.save_le(move |p, _| le_presets::choose_card(p, id), cx);
     }
 
     fn save_le(&mut self, edit: impl Fn(&mut Profile, &ipc::Device) + 'static, cx: &mut Context<Self>) {
@@ -1536,6 +1475,7 @@ impl DeviceCodecs {
                 dragging: self.dragging == Some(id),
                 focused: !locked && !auto && focus.is_focused(window),
                 hidden: c.hidden,
+                overridden: codec_overridden(id, &snap.settings),
             };
             let (w1, w2, w3, w4) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
             let actions = CardActions {
@@ -1691,6 +1631,7 @@ impl DeviceCodecs {
     ) -> Vec<AnyElement> {
         let locked = self.locked(cx);
         let weak = cx.entity().downgrade();
+        let settings = self.core.read(cx).snap().map(|s| s.settings.clone());
         cards
             .iter()
             .map(|(c, support, hidden)| {
@@ -1702,6 +1643,7 @@ impl DeviceCodecs {
                     read_only: read_only || pick.is_none(),
                     support: *support,
                     hidden: *hidden,
+                    overridden: settings.as_ref().is_some_and(|s| codec_overridden(c.id, s)),
                     ..CardState::default()
                 };
                 let (pick, on_locked) = (pick.clone(), on_locked.clone());
@@ -1739,10 +1681,11 @@ impl DeviceCodecs {
     }
 
     /// A read-only card's "...": as an A2DP codec's settings, read only, with
-    /// the same descriptions (issue #86); LC3 manual's holds the presets,
-    /// the microphone's among them
+    /// the same descriptions (issue #86); in developer mode LE Audio's have
+    /// a tab with their presets taken as they are
     fn open_fixed(weak: WeakEntity<Self>, card: FixedCard, window: &mut Window, cx: &mut App) {
         let title = t!("ui.profile.codec_settings", t(card.label));
+        let tab = Rc::new(Cell::new(SettingsTab::default()));
         dialog::ask(
             Question::new(title).cancel(t("modal.close")),
             move |_, cx| {
@@ -1750,6 +1693,26 @@ impl DeviceCodecs {
                 let this = this.read(cx);
                 let Some(snap) = this.core.read(cx).snap() else { return div().into_any_element() };
                 let Some(e) = this.current.as_ref() else { return div().into_any_element() };
+                let chosen = tab.clone();
+                let tabs = codec_dev::tabs(
+                    card.id,
+                    tab.get(),
+                    &snap.settings,
+                    move |t, window, _| {
+                        chosen.set(t);
+                        window.refresh();
+                    },
+                    cx,
+                );
+                if tab.get() == SettingsTab::Developer && tabs.is_some() {
+                    return div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S3)
+                        .children(tabs)
+                        .child(codec_dev::panel(card.id, &snap.settings, None, cx))
+                        .into_any_element();
+                }
                 let picked = this.fixed_picked(snap, e);
                 // LE Audio's rate and bit rate are the stream's, while it plays
                 let st = &snap.stream;
@@ -1758,142 +1721,24 @@ impl DeviceCodecs {
                 });
                 let (rate, kbps) = fixed_values(&card, &picked, info);
                 let shown = shown_profile(snap, e);
-                let locked = this.locked(cx);
                 let mono = !e.le_audio;
                 // LE Audio's cards can be hidden as the music codecs' can;
                 // first in the dialog, as there, away from the microphone's
                 // settings
-                let mut hide = (e.le_audio && !e.device.hearing_aid).then(|| {
+                let hide = (e.le_audio && !e.device.hearing_aid).then(|| {
                     let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
                     hide_toggle(&e.address, card.id, hidden_by_user(&off, card.id), cx)
                 });
                 // A call codec's (an LE card's too) own microphone
                 // adjustments and EQ, on its card
-                let mut call = (le_presets::CALL_CARDS.contains(&card.id) && !e.device.hearing_aid)
+                let call = (le_presets::CALL_CARDS.contains(&card.id) && !e.device.hearing_aid)
                     .then(|| call_section(weak.clone(), card.id, e, &shown, cx));
-                // LE Audio's microphone: its preset (rate and frame), Auto
-                // first; LC3 manual's only (LC3 and LC3 LL take it as the
-                // headphones offer it)
-                let mic_preset = (card.id == "lc3_manual" && !e.device.hearing_aid).then(|| {
-                    let w = weak.clone();
-                    ui::field(
-                        t("ui.codecs.le_from_mic"),
-                        Some(t("ui.codecs.le_from_mic_hint").into()),
-                        None,
-                        ui::select_labelled(
-                            "le-mic-preset",
-                            t("ui.codecs.le_from_mic"),
-                            &shown.le_mic_preset,
-                            mic_preset_choices(&shown, &e.device),
-                            locked,
-                            move |n: &String, _, cx| {
-                                let n = n.clone();
-                                let _ = w.update(cx, |this, cx| this.save_le_preset("mic", n, cx));
-                            },
-                        ),
-                        cx,
-                    )
-                });
-                // LC3 manual: the presets without and with the microphone,
-                // the microphone's own
-                let manual = (card.id == "lc3_manual").then(|| {
-                    let (sinks, _, known) = le_presets::choices(&e.device);
-                    let options = |names: &[&'static str], auto: Option<&str>| -> Vec<Choice<String>> {
-                        let mut v: Vec<Choice<String>> =
-                            auto.map(|a| Choice::new(String::new(), t(a))).into_iter().collect();
-                        v.extend(names.iter().map(|n| Choice::new(n.to_string(), preset_label(n))));
-                        v
-                    };
-                    let select = |id: &'static str, value: String, choices, which: &'static str| -> AnyElement {
-                        let w = weak.clone();
-                        ui::select_labelled(
-                            id,
-                            t(if which == "call" { "ui.codecs.le_with_mic" } else { "ui.codecs.le_no_mic" }),
-                            &value,
-                            choices,
-                            locked,
-                            move |n: &String, _, cx| {
-                                let n = n.clone();
-                                let _ = w.update(cx, |this, cx| this.save_le_preset(which, n, cx));
-                            },
-                        )
-                        .into_any_element()
-                    };
-                    let context_view = weak.clone();
-                    let heading = |title: &str, hint: &str| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme::S1)
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(t(title)))
-                            .child(ui::hint(t(hint), cx))
-                    };
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme::S3)
-                        // A hairline under it: the headings below have none
-                        .children(hide.take().map(|h| h.pb(theme::S3).border_b_1().border_color(cx.palette().border)))
-                        .child(heading("ui.codecs.le_no_mic", "ui.codecs.le_no_mic_hint"))
-                        .child(ui::field(
-                            t("ui.codecs.le_to_headphones"),
-                            Some(t("ui.codecs.le_to_headphones_hint").into()),
-                            None,
-                            select("le-preset", shown.le_preset.clone(), options(&sinks, None), "music"),
-                            cx,
-                        ))
-                        .child(heading("ui.codecs.le_with_mic", "ui.codecs.le_with_mic_hint"))
-                        .child(ui::field(
-                            t("ui.codecs.le_to_headphones"),
-                            Some(t("ui.codecs.le_call_hint").into()),
-                            None,
-                            select(
-                                "le-call-preset",
-                                shown.le_call_preset.clone(),
-                                options(&sinks, Some("ui.codecs.le_call_auto")),
-                                "call",
-                            ),
-                            cx,
-                        ))
-                        .when(snap.settings.developer_mode, |d| {
-                            d.child(ui::field(
-                                t("ui.codecs.le_playback_context"),
-                                Some(t("ui.codecs.le_playback_context_hint").into()),
-                                None,
-                                ui::select_labelled(
-                                    "le-playback-context",
-                                    t("ui.codecs.le_playback_context"),
-                                    &shown.le_call_game,
-                                    vec![
-                                        Choice::new(false, t("ui.codecs.le_mic_auto")),
-                                        Choice::new(true, t("ui.codecs.le_playback_context_game")),
-                                    ],
-                                    locked,
-                                    move |game: &bool, _, cx| {
-                                        let game = *game;
-                                        let _ = context_view.update(cx, |this, cx| {
-                                            this.save_le(move |p, _| p.le_call_game = game, cx);
-                                        });
-                                    },
-                                ),
-                                cx,
-                            ))
-                        })
-                        .children(mic_preset)
-                        .children(call.take())
-                        .child(ui::hint(
-                            t(if known { "ui.codecs.le_preset_hint" } else { "ui.codecs.le_preset_unknown" }),
-                            cx,
-                        ))
-                });
-                if let Some(m) = manual {
-                    return m.into_any_element();
-                }
                 let rate_control = value_box(rate, cx).into_any_element();
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme::S3)
+                    .children(tabs)
                     .children(hide)
                     .when(!card.no_bit_rate, |d| {
                         d.child(ui::field(

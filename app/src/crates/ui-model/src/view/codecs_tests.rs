@@ -862,7 +862,7 @@ fn the_call_link_shows_on_the_device_streaming_only() {
 
 #[test]
 fn le_audio_has_lc3_and_its_low_latency_card_their_rates_the_streams() {
-    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll", "lc3_manual"]);
+    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll"]);
     assert_eq!(t(LE_CARDS[1].label), "LC3 LL");
     let info = info("LC3", 124);
     assert_eq!(fixed_values(&LE_CARDS[0], "lc3", Some(&info)), ("48000 Hz".into(), "124 kbps".into()));
@@ -888,9 +888,9 @@ fn codecs_the_user_hid_stay_on_codecs_tagged_with_only_supported_ones_shown() {
 
 #[test]
 fn le_audio_cards_the_user_hid_stay_tagged() {
-    let off = vec!["lc3_ll".to_owned(), "lc3_manual".to_owned()];
+    let off = vec!["lc3_ll".to_owned()];
     let shown = le_cards(&off).iter().map(|(c, h)| (c.id, *h)).collect::<Vec<_>>();
-    assert_eq!(shown, [("lc3", false), ("lc3_ll", true), ("lc3_manual", true)]);
+    assert_eq!(shown, [("lc3", false), ("lc3_ll", true)]);
 }
 
 #[test]

@@ -249,6 +249,47 @@ pub fn no_overrides() -> DevOverrides {
     DevOverrides::default()
 }
 
+/// A codec's own developer overrides: a tab of its settings on Codecs
+/// (developer mode), not a section of Developer > Codecs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodecOverrides {
+    /// AAC's encoder and LATM switches
+    Aac,
+    /// LDAC's and LHDC V5's faster ABR
+    Abr,
+    /// LE Audio: the media and microphone presets taken as they are
+    Le,
+}
+
+/// The overrides of the codec card `card`, if it has any
+pub fn codec_overrides(card: &str) -> Option<CodecOverrides> {
+    match card {
+        "aac" => Some(CodecOverrides::Aac),
+        "ldac" | "lhdcv5" => Some(CodecOverrides::Abr),
+        "lc3" | "lc3_ll" => Some(CodecOverrides::Le),
+        _ => None,
+    }
+}
+
+/// One of the overrides of `card` is set (its settings button and tab
+/// show it): only in developer mode, where the tab is
+pub fn codec_overridden(card: &str, s: &Settings) -> bool {
+    let (o, d) = (&s.dev_overrides, &s.dev_debug);
+    s.developer_mode
+        && match codec_overrides(card) {
+            Some(CodecOverrides::Aac) => {
+                o.aac_latm_v0
+                    || o.aac_config_bitrate0
+                    || o.aac_bitrate_kbps != 0
+                    || o.aac_no_peak
+                    || o.aac_no_afterburner
+            }
+            Some(CodecOverrides::Abr) => o.abr_extended,
+            Some(CodecOverrides::Le) => !d.le_media_preset.trim().is_empty() || !d.le_mic_preset.trim().is_empty(),
+            None => false,
+        }
+}
+
 /// Developer > Debug: experiments for one adapter's transport (issue #86)
 pub fn no_debug() -> DevDebug {
     DevDebug::default()
@@ -468,6 +509,21 @@ mod tests {
             "afh": "auto", "remote_sink": ""
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_codec_shows_its_own_overrides_set_in_developer_mode_only() {
+        let mut s = settings();
+        assert!(["aac", "ldac", "lhdcv5", "lc3", "lc3_ll"].iter().all(|c| !codec_overridden(c, &s)));
+        assert_eq!(codec_overrides("sbc"), None);
+        s.dev_overrides.aac_bitrate_kbps = 256;
+        s.dev_debug.le_media_preset = "48_4_1".into();
+        assert!(codec_overridden("aac", &s) && codec_overridden("lc3", &s) && codec_overridden("lc3_ll", &s));
+        assert!(!codec_overridden("ldac", &s), "another codec's override");
+        s.dev_overrides.abr_extended = true;
+        assert!(codec_overridden("ldac", &s) && codec_overridden("lhdcv5", &s));
+        s.developer_mode = false;
+        assert!(!codec_overridden("aac", &s));
     }
 
     #[test]

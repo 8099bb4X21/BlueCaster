@@ -9,6 +9,7 @@ pub mod capture_picker;
 pub mod charts;
 pub mod codec_cards;
 pub mod codec_details;
+pub mod codec_dev;
 pub mod crossfeed;
 pub mod device_picker;
 pub mod device_settings;

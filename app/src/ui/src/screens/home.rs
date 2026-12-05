@@ -684,15 +684,13 @@ pub fn codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// LE Audio: LC3, LC3 LL or LC3 with a preset chosen on Codecs; saved on
-/// the device's profile (a stream running starts again with it)
+/// LE Audio: LC3 or LC3 LL; saved on the device's profile (a stream running starts again with it)
 fn le_codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
     let Some(snap) = app::core(cx).read(cx).snap() else { return div().into_any_element() };
     let shown = ui_model::view::codecs::shown_profile(snap, entry);
     let value = ui_model::le_presets::card_of(&shown);
     let label = |id: &str| match id {
         "lc3_ll" => t("codec.lc3_ll"),
-        "lc3_manual" => t("codec.lc3_manual"),
         _ => t("ui.codec.lc3"),
     };
     let off = ui_model::profile::device_modes(&snap.settings, &entry.address).codecs_off;
@@ -729,14 +727,9 @@ fn choose_le(entry: &AudioEntry, id: &'static str, cx: &mut App) {
     cx.refresh_windows();
     let entry = entry.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let device = entry.device.clone();
         let ok = cx
             .update(|cx| {
-                crate::screens::codecs::save_entry(
-                    &entry,
-                    move |p| ui_model::le_presets::choose_card(p, id, &device),
-                    cx,
-                )
+                crate::screens::codecs::save_entry(&entry, move |p| ui_model::le_presets::choose_card(p, id), cx)
             })
             .await
             .is_some();
@@ -763,11 +756,7 @@ fn dual_codec_picker(entry: &AudioEntry, dual: model::DualPicker, cx: &App) -> A
         .map(|id| ui::Choice::new(Some(id.clone()), t(codec_spec(id).label)).group(classic_group.clone()))
         .collect();
     choices.extend(dual.le_choices.iter().map(|id| {
-        let label = match id.as_str() {
-            "lc3_ll" => "codec.lc3_ll",
-            "lc3_manual" => "codec.lc3_manual",
-            _ => "ui.codec.lc3",
-        };
+        let label = if id == "lc3_ll" { "codec.lc3_ll" } else { "ui.codec.lc3" };
         ui::Choice::new(Some(id.clone()), t(label)).group(le_group.clone())
     }));
     if dual.value.is_none() {
@@ -813,14 +802,9 @@ pub(crate) fn choose_dual(entry: &AudioEntry, dual: &model::DualPicker, id: &str
     let (entry, id) = (entry.clone(), id.to_owned());
     cx.spawn(async move |cx: &mut AsyncApp| {
         let saved = if le {
-            let device = side.device.clone();
             let card = model::LE_CHOICES.into_iter().find(|c| *c == id).unwrap_or("lc3");
             cx.update(|cx| {
-                crate::screens::codecs::save_entry(
-                    &side,
-                    move |p| ui_model::le_presets::choose_card(p, card, &device),
-                    cx,
-                )
+                crate::screens::codecs::save_entry(&side, move |p| ui_model::le_presets::choose_card(p, card), cx)
             })
             .await
         } else {

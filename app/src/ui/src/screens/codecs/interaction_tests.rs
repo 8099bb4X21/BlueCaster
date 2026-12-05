@@ -267,6 +267,19 @@ fn hide_this_codec_in_its_settings_keeps_its_card_here(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn a_codec_with_overrides_of_its_own_has_a_developer_tab_in_developer_mode(cx: &mut TestAppContext) {
+    for (developer, card, tabs) in [(true, "aac", true), (true, "sbc", false), (false, "aac", false)] {
+        let mut s = state(false, "sbc");
+        s["settings"]["developer_mode"] = json!(developer);
+        let mut h = Harness::start(cx, s);
+        h.answer("audio.devices", Answer::Ok(json!([])));
+        let (w, _view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
+        h.on(cx, w, |window, cx| window.click(SharedString::from(format!("codec-{ADDR}-{card}-more")), cx));
+        assert_eq!(shown(&mut h, cx, w, "codec-settings-tabs"), tabs, "{card}, developer mode {developer}");
+    }
+}
+
+#[gpui_kit::test]
 fn call_codecs_show_only_while_the_microphone_is_used(cx: &mut TestAppContext) {
     let cvsd = format!("fixed-{ADDR}-main-cvsd-more");
     for (mode, calls) in [("off", false), ("auto", true)] {

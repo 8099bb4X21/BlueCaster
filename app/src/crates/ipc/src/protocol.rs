@@ -1198,20 +1198,6 @@ pub struct Profile {
     /// by default: LC3); other headsets get the media configuration either way
     #[serde(default)]
     pub le_low_latency: bool,
-    /// LE Audio: the preset chosen on the LC3 manual card, tried first;
-    /// "": Auto
-    #[serde(default)]
-    pub le_preset: String,
-    /// LE Audio: the headphones' preset on that card while the microphone
-    /// runs; "": they follow the microphone (Auto)
-    #[serde(default)]
-    pub le_call_preset: String,
-    /// Use the Game context for manual LE playback while the microphone runs.
-    #[serde(default)]
-    pub le_call_game: bool,
-    /// LE Audio: the microphone's preset chosen on that card; "": Auto
-    #[serde(default)]
-    pub le_mic_preset: String,
     /// LE Audio: left and right swapped; a change takes effect while it
     /// streams
     #[serde(default)]
@@ -1253,7 +1239,7 @@ pub struct Profile {
     #[serde(default)]
     pub voice_codec: String,
     /// LE Audio: the microphone's sampling rate older versions let choose
-    /// (Hz). No longer used: `le_mic_preset` sets the rate. The core saves 0.
+    /// (Hz). No longer used. The core saves 0.
     #[serde(default)]
     pub mic_rate: u32,
     /// The headset microphone's processing (all off by default); a change
@@ -1261,7 +1247,7 @@ pub struct Profile {
     #[serde(default)]
     pub mic_processing: MicProcessing,
     /// The call codecs' own microphone processing, by call codec card
-    /// ("cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll", "lc3_manual"): taken
+    /// ("cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll"): taken
     /// while that codec carries the microphone; none: `mic_processing`
     #[serde(default)]
     pub call_mic_processing: std::collections::BTreeMap<String, MicProcessing>,

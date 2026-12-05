@@ -218,7 +218,7 @@ pub struct DualPicker {
 }
 
 /// LE Audio's codec cards on a device's list (both modes)
-pub const LE_CHOICES: [&str; 3] = ["lc3", "lc3_ll", "lc3_manual"];
+pub const LE_CHOICES: [&str; 2] = ["lc3", "lc3_ll"];
 
 /// Both modes (Settings.le_mode "both"): the codecs of a device with both
 /// sides in one list, classic and LE Audio apart, a codec of the other side
