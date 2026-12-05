@@ -2406,15 +2406,15 @@ impl Service {
         self.inner.mic_test.status()
     }
 
-    /// Other processing for the headset microphone: the running microphone
-    /// (classic or LE Audio) takes it with its next samples, and a stream
-    /// started again for the same request keeps it
     /// The running microphone with `p` for now (a Bypass), not kept for
     /// the stream's next start as [`Service::set_mic_processing`] is
     pub fn preview_mic_processing(&self, p: ipc::MicProcessing) {
         self.inner.apply_mic_processing(&p);
     }
 
+    /// Other processing for the headset microphone: the running microphone
+    /// (classic or LE Audio) takes it with its next samples, and a stream
+    /// started again for the same request keeps it
     pub fn set_mic_processing(&self, p: ipc::MicProcessing) {
         if let Some(req) = self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             req.mic_processing = p;

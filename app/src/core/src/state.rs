@@ -2940,12 +2940,18 @@ impl CoreState {
     /// mode that fails before it streams is tried once in its other mode,
     /// when that one is used (Settings::device_modes). Asked from every
     /// state change of the service; a stream asked for again (stream.start)
-    /// may fall back again.
+    /// and a connection after one that streamed may fall back again.
     fn fall_back(self: &Arc<Self>, state: CoreStreamState) {
         let mut f = self.fallback.lock().unwrap_or_else(|e| e.into_inner());
         match state {
             CoreStreamState::Connecting => f.streamed = false,
-            CoreStreamState::Streaming | CoreStreamState::Reconnecting => f.streamed = true,
+            // A session that streamed is over as an attempt: a later
+            // connection that fails may fall back again, however it starts
+            CoreStreamState::Streaming => {
+                f.streamed = true;
+                f.tried = false;
+            }
+            CoreStreamState::Reconnecting => f.streamed = true,
             CoreStreamState::Error if !f.streamed && !f.tried => {
                 let Some(other) = self.other_mode_profile() else { return };
                 f.tried = true;
@@ -3012,14 +3018,15 @@ impl CoreState {
             ..p
         };
         list.push(other);
-        if let Err(e) = profiles::save(&dir, &list) {
-            tracing::warn!("both modes: the other mode's profile not saved: {e}");
+        // Published too: the window shows the side that streams by its profile
+        let active = self.snapshot().1.active_profile;
+        if let Err(e) = self.save_profiles(&list, active) {
+            tracing::warn!("both modes: the other mode's profile not saved: {}", e.message.key);
             return None;
         }
         Some(name)
     }
 
-    /// A service event (from its thread)
     /// The device's equalizers are all switched off (Settings.device_modes)
     fn eq_off(&self, address: &str) -> bool {
         self.service.settings().device_modes.get(&address.trim().to_uppercase()).is_some_and(|m| m.eq_off)
@@ -3035,6 +3042,7 @@ impl CoreState {
         self.service.set_mic_processing(mic);
     }
 
+    /// A service event (from its thread)
     pub fn on_service_event(self: &Arc<Self>, e: ServiceEvent) {
         let (_, s) = self.snapshot();
         let mut stream = s.stream.clone();

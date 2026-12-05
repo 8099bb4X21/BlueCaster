@@ -842,7 +842,7 @@ pub fn headset_chip(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
     let muted = chip.muted;
     // A right click opens the adjustments of the microphone in use (as the
     // EQ button's opens its editor)
-    let tip = format!("{}. {}", chip.title, t("ui.headset_mic_right_click"));
+    let tip = t!("ui.headset_mic_right_click", chip.title.as_str());
     let e2 = entry.clone();
     let button = Button::new(id)
         .ghost()

@@ -100,8 +100,6 @@ pub fn choices(device: &Device) -> (Vec<&'static str>, Vec<&'static str>, bool) 
     (pick(&device.le_presets, sink), pick(&device.le_mic_presets, mic), known)
 }
 
-/// The LE card a profile has chosen: "lc3_manual" with a preset of its
-/// own, "lc3_ll" with GMAP low latency, else "lc3"
 /// The call codec cards with their own microphone adjustments and EQ
 /// (Profile.call_mic_processing, call_media_eq): the classic voice codecs,
 /// then LE Audio's cards
@@ -113,6 +111,8 @@ pub fn call_card(p: &Profile, voice: &ipc::VoiceStatus) -> String {
     if voice.link == "le" { card_of(p).to_owned() } else { voice.codec.clone() }
 }
 
+/// The LE card a profile has chosen: "lc3_manual" with a preset of its
+/// own, "lc3_ll" with GMAP low latency, else "lc3"
 pub fn card_of(p: &Profile) -> &'static str {
     if !p.le_preset.is_empty() {
         "lc3_manual"

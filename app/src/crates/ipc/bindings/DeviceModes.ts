@@ -17,8 +17,8 @@ classic_off: boolean,
  */
 le_off: boolean, 
 /**
- * Codec keys not used ("sbc", "lc3_ll", ...): Auto skips them and the
- * lists leave them out
+ * Codec keys Home's codec list leaves out ("sbc", "lc3_ll", ...);
+ * Auto and the fallback still take them
  */
 codecs_off: Array<string>, 
 /**

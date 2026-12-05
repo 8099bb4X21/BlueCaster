@@ -121,8 +121,8 @@ pub struct DeviceModes {
     /// LE Audio not used
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub le_off: bool,
-    /// Codec keys not used ("sbc", "aac", "lc3_ll", ...): Auto skips them
-    /// and the lists leave them out
+    /// Codec keys Home's codec list leaves out ("sbc", "aac", "lc3_ll",
+    /// ...); Auto and the fallback still take them
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub codecs_off: Vec<String>,
     /// All of the device's playback EQs off (both sides', the call codecs'

@@ -1524,8 +1524,8 @@ pub struct DeviceModes {
     pub classic_off: bool,
     /// LE Audio not used
     pub le_off: bool,
-    /// Codec keys not used ("sbc", "lc3_ll", ...): Auto skips them and the
-    /// lists leave them out
+    /// Codec keys Home's codec list leaves out ("sbc", "lc3_ll", ...);
+    /// Auto and the fallback still take them
     pub codecs_off: Vec<String>,
     /// All of the device's equalizers off (both sides', the call codecs'
     /// own), their settings kept

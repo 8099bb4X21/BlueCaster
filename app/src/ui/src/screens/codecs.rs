@@ -555,8 +555,9 @@ impl Render for Codecs {
 /// follows the microphone: every one goes.
 fn mic_preset_choices(shown: &Profile, device: &ipc::Device) -> Vec<Choice<String>> {
     let (_, mics, _) = le_presets::choices(device);
-    let with_mic = if shown.le_call_preset.is_empty() { &shown.le_preset } else { &shown.le_call_preset };
-    let sink_frame = le_presets::find(with_mic).map(|p| p.frame_us);
+    // Auto ("") for the headphones with the microphone: they follow it,
+    // whatever its frame
+    let sink_frame = le_presets::find(&shown.le_call_preset).map(|p| p.frame_us);
     let other = sink_frame.is_some_and(|f| mics.iter().any(|n| le_presets::find(n).is_some_and(|p| p.frame_us == f)));
     let mut v = vec![Choice::new(String::new(), t("ui.codecs.le_mic_auto"))];
     for n in mics {
@@ -806,12 +807,12 @@ fn call_section(weak: WeakEntity<DeviceCodecs>, card: &'static str, e: &AudioEnt
         .child(div().mx(-theme::S2).child(eq_row))
 }
 
-/// A device's line above its codecs: the dot of its activity, its name and
-/// its addresses, `extra` on the right
 /// The device's name and address in a card's header: what is beside them
 /// goes to the next line when less is left
 const HEAD_NAME_MIN: f32 = 260.;
 
+/// A device's line above its codecs: the dot of its activity, its name and
+/// its addresses, `extra` on the right
 fn device_head(key: &str, name: &str, macs: &[String], state: StreamState, extra: Option<AnyElement>, cx: &App) -> Div {
     let p = *cx.palette();
     // Which device is in use (issue #86 round 8), as the sidebar's dot;
@@ -1263,10 +1264,10 @@ impl DeviceCodecs {
         self.save_le(move |p, d| le_presets::choose_card(p, id, d), cx);
     }
 
-    /// LE Audio, the LC3 manual card: its preset or microphone preset
-    /// chosen ("": the microphone's Auto)
-    /// `which`: "music" (without the microphone), "call" (the headphones
-    /// with it), "mic"
+    /// LE Audio, the LC3 manual card: a preset chosen ("": Auto, for the
+    /// headphones with the microphone and for the microphone). `which`:
+    /// "music" (without the microphone), "call" (the headphones with it),
+    /// "mic"
     fn save_le_preset(&mut self, which: &'static str, name: String, cx: &mut Context<Self>) {
         self.save_le(
             move |p, _| {
@@ -1797,7 +1798,7 @@ impl DeviceCodecs {
                         None,
                         ui::select_labelled(
                             "le-mic-preset",
-                            t("ui.codecs.le_preset"),
+                            t("ui.codecs.le_from_mic"),
                             &shown.le_mic_preset,
                             mic_preset_choices(&shown, &e.device),
                             locked,
@@ -1823,7 +1824,7 @@ impl DeviceCodecs {
                         let w = weak.clone();
                         ui::select_labelled(
                             id,
-                            t("ui.codecs.le_preset"),
+                            t(if which == "call" { "ui.codecs.le_with_mic" } else { "ui.codecs.le_no_mic" }),
                             &value,
                             choices,
                             locked,

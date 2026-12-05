@@ -1066,16 +1066,16 @@ impl DevicePicker {
         )
     }
 
-    /// The Audio Devices screen (issue #86): the saved devices, each with
-    /// its settings, then a card to add one (scan, or the address by hand).
-    /// The saved ones are those Home and Codecs show (LE Audio entries on an
-    /// adapter not known to stream it could not be removed here)
     /// The saved list scrolls `anchor`'s page to the device in use (else
     /// the one used last) once it is drawn
     pub fn scroll_to_focus(&mut self, anchor: ScrollAnchor) {
         self.focus = Some(anchor);
     }
 
+    /// The Audio Devices screen (issue #86): the saved devices, each with
+    /// its settings, then a card to add one (scan, or the address by hand).
+    /// The saved ones are those Home and Codecs show (LE Audio entries on an
+    /// adapter not known to stream it could not be removed here)
     fn managed(&mut self, snap: &Snapshot, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = *cx.palette();
         let saved = managed_saved(
