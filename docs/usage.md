@@ -804,7 +804,7 @@ What it needs:
 
 How to use it:
 
-1. In developer mode, turn on **Use LE Audio when available (experimental)** on **Adapters**. Bluetooth restarts, and a connected device reconnects.
+1. In developer mode, set **Bluetooth mode** on **Adapters** to **LE Audio**. Bluetooth restarts and connected devices reconnect. **Both** lists each device once and tries the other mode if the default mode can't connect.
 2. Scan for devices on **Audio Devices**. LE Audio devices have an **LE Audio** tag, and a pair of earbuds is an **LE Audio set**: pick either earbud. Headphones that also support classic audio are listed once.
 3. On **Codecs**, choose **LC3** (the default) or **LC3 LL**: shorter frames, for gaming headsets. Only sound devices and virtual devices can be captured.
 4. **Input Source** also sends the earbuds' microphone to the PC.
