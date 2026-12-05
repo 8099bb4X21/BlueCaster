@@ -243,3 +243,37 @@ fn aptx_adaptives_own_dialog_offers_source_timing_too(cx: &mut TestAppContext) {
     let b = h.on(cx, w, |window, _| window.find("codec-source-timed").bounds());
     assert!(b.size.width > px(0.));
 }
+
+fn shown(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> bool {
+    let id = SharedString::from(id.to_owned());
+    h.on(cx, w, |window, _| window.try_find(id).is_some())
+}
+
+#[gpui_kit::test]
+fn hide_this_codec_in_its_settings_takes_its_card_away(cx: &mut TestAppContext) {
+    let (mut h, w, _view) = open(cx, false, "sbc");
+    assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-aac-more")));
+    h.on(cx, w, |window, cx| window.click(SharedString::from(format!("codec-{ADDR}-aac-more")), cx));
+    h.on(cx, w, |window, cx| window.click("codec-hide", cx));
+    h.settle(cx);
+    let saved = h.calls("settings.set").last().map(|p| p["settings"].clone()).expect("settings were saved");
+    assert_eq!(saved["device_modes"][ADDR]["codecs_off"], json!(["aac"]));
+    h.on(cx, w, |window, cx| window.press("escape", cx));
+    h.settle(cx);
+    // Only the supported codecs shown: the card hidden goes, the chosen one stays
+    assert!(!shown(&mut h, cx, w, &format!("codec-{ADDR}-aac-more")));
+    assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-sbc-more")));
+}
+
+#[gpui_kit::test]
+fn call_codecs_show_only_while_the_microphone_is_used(cx: &mut TestAppContext) {
+    let cvsd = format!("fixed-{ADDR}-main-cvsd-more");
+    for (mode, calls) in [("off", false), ("auto", true)] {
+        let mut s = state(false, "sbc");
+        s["profiles"][0]["headset_mic"] = json!(mode);
+        let mut h = Harness::start(cx, s);
+        h.answer("audio.devices", Answer::Ok(json!([])));
+        let (w, _view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
+        assert_eq!(shown(&mut h, cx, w, &cvsd), calls, "headset mode {mode}");
+    }
+}

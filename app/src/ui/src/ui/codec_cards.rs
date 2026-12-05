@@ -100,8 +100,9 @@ pub struct CardState {
     pub dragging: bool,
     /// It has the keyboard focus
     pub focused: bool,
-    /// A check beside its settings button (Codecs: shown on Home)
-    pub corner_check: bool,
+    /// Hidden by the user (its settings' "Hide this codec"), shown anyway
+    /// (every codec shown, or the one chosen)
+    pub hidden: bool,
 }
 
 pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -204,13 +205,17 @@ pub fn card_face(spec: &CardSpec, state: CardState, cx: &App) -> Div {
         .rounded(theme::RADIUS)
         .bg(if state.selected { p.surface_2 } else { p.surface })
         // Room for the settings button in the corner
-        .child(
-            div()
-                .pr(px(if state.corner_check { 60. } else { 28. }))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(spec.name.clone()),
-        )
-        .when_some(state.support, |d, s| d.child(div().flex().flex_wrap().gap(theme::S1).child(support_tag(s, cx))))
+        .child(div().pr(px(28.)).font_weight(FontWeight::SEMIBOLD).child(spec.name.clone()))
+        .when(state.support.is_some() || state.hidden, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(theme::S1)
+                    .when_some(state.support, |d, s| d.child(support_tag(s, cx)))
+                    .when(state.hidden, |d| d.child(super::device_picker::tag(t("ui.codecs.hidden_tag"), cx))),
+            )
+        })
         .when_some(spec.bars, |d, b| d.child(bars(b, state.selected, cx)))
 }
 
@@ -356,6 +361,8 @@ pub struct SettingsInput {
     /// Turning "Show only supported options" off asks first (until accepted
     /// once, for every device and codec)
     pub warn_unlisted: bool,
+    /// The codecs the user hid (DeviceModes.codecs_off)
+    pub codecs_off: Vec<String>,
 }
 
 impl SettingsInput {
@@ -385,6 +392,8 @@ pub type SettingsChange = Rc<dyn Fn(CodecChoice, &mut App)>;
 /// to (the profile's codec_settings); each change goes to `on_change` at once
 /// (issue #86: no OK or Cancel).
 pub struct CodecSettings {
+    /// The card whose settings these are
+    card: &'static str,
     v: CodecChoice,
     source: SettingsSource,
     on_change: SettingsChange,
@@ -395,7 +404,13 @@ pub struct CodecSettings {
 }
 
 impl CodecSettings {
-    fn new(start: CodecChoice, source: SettingsSource, on_change: SettingsChange, cx: &mut Context<Self>) -> Self {
+    fn new(
+        card: &'static str,
+        start: CodecChoice,
+        source: SettingsSource,
+        on_change: SettingsChange,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(1.).default_value((0., 1.)));
@@ -416,7 +431,7 @@ impl CodecSettings {
             }
         })
         .detach();
-        CodecSettings { v: start, source, on_change, on_close: None, slider, slider_at: (0, 0, 0, 0) }
+        CodecSettings { card, v: start, source, on_change, on_close: None, slider, slider_at: (0, 0, 0, 0) }
     }
 
     fn change(&mut self, change: Change, cx: &mut Context<Self>) {
@@ -519,6 +534,7 @@ impl Render for CodecSettings {
         }
         let warn = input.warn_unlisted;
         let address = input.address.clone();
+        let hide = hide_toggle(&input.address, self.card, input.codecs_off.iter().any(|c| c == self.card), cx);
         div()
             .flex()
             .flex_col()
@@ -680,7 +696,36 @@ impl Render for CodecSettings {
                     ),
                 )
             })
+            .child(hide)
     }
+}
+
+/// A codec's "Hide this codec" (DeviceModes.codecs_off, for the device at
+/// `address`): Home's codec list leaves it out, and so does Codecs while it
+/// shows only the supported codecs
+pub fn hide_toggle(address: &str, card: &'static str, hidden: bool, cx: &App) -> Div {
+    let address = address.trim().to_uppercase();
+    super::toggle(
+        "codec-hide",
+        t("ui.codecs.hide_codec"),
+        Some(t("ui.codecs.hide_codec_hint").into()),
+        hidden,
+        false,
+        move |v: &bool, _, cx| {
+            let (hide, address) = (*v, address.clone());
+            app::save_settings(
+                move |s| {
+                    let m = s.device_modes.entry(address.clone()).or_default();
+                    m.codecs_off.retain(|c| c != card);
+                    if hide {
+                        m.codecs_off.push(card.to_owned());
+                    }
+                },
+                cx,
+            );
+        },
+        cx,
+    )
 }
 
 impl CodecSettings {
@@ -734,7 +779,7 @@ pub fn open_codec_settings(
     let start = settings_start(card, profile, kept, &input.props());
     let title = settings_view(&start, &input.props()).title;
     let entity = cx.new(|cx| {
-        let mut s = CodecSettings::new(start, source, on_change, cx);
+        let mut s = CodecSettings::new(card, start, source, on_change, cx);
         s.on_close = Some(Box::new(on_close));
         s
     });

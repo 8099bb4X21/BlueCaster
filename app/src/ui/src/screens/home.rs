@@ -776,7 +776,7 @@ fn dual_codec_picker(entry: &AudioEntry, dual: model::DualPicker, cx: &App) -> A
 /// Both modes: a codec chosen on the card. The same side: as [`choose`].
 /// The other side: its codec saved there, the device's default mode
 /// switched, and the stream (if this device streams) started that way.
-fn choose_dual(entry: &AudioEntry, dual: &model::DualPicker, id: &str, cx: &mut App) {
+pub(crate) fn choose_dual(entry: &AudioEntry, dual: &model::DualPicker, id: &str, cx: &mut App) {
     let le = model::LE_CHOICES.contains(&id);
     if le == entry.le_audio && !le {
         return choose(entry, id, cx);

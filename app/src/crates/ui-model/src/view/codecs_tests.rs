@@ -868,3 +868,57 @@ fn le_audio_has_lc3_and_its_low_latency_card_their_rates_the_streams() {
     assert_eq!(fixed_values(&LE_CARDS[0], "lc3", Some(&info)), ("48000 Hz".into(), "124 kbps".into()));
     assert_eq!(fixed_values(&LE_CARDS[1], "lc3", Some(&info)), ("—".into(), "—".into()));
 }
+
+#[test]
+fn codecs_the_user_hid_leave_the_supported_ones_but_come_back_with_every_codec() {
+    let mut snap = snapshot();
+    let modes = ipc::DeviceModes { codecs_off: vec!["aac".into(), "ldac".into()], ..Default::default() };
+    snap.settings.device_modes.insert(XM5.into(), modes);
+    // LDAC is the one chosen: it stays, marked hidden
+    let wh = cards(&snap, XM5, true);
+    assert_eq!(ids(&wh), ["ldac", "sbc"]);
+    assert!(wh.cards[0].hidden && !wh.cards[1].hidden);
+    // Every codec shown: the hidden ones too, marked
+    let all = cards(&snap, XM5, false);
+    assert!(all.cards.iter().any(|c| c.id == "aac" && c.hidden));
+    // The order stays the default one: no Reset
+    assert!(!wh.reset);
+}
+
+#[test]
+fn le_audio_cards_the_user_hid_leave_unless_chosen() {
+    let off = vec!["lc3_ll".to_owned(), "lc3_manual".to_owned()];
+    let shown = |picked, hide| le_cards(&off, picked, hide).iter().map(|(c, h)| (c.id, *h)).collect::<Vec<_>>();
+    assert_eq!(shown("lc3", true), [("lc3", false)]);
+    assert_eq!(shown("lc3_ll", true), [("lc3", false), ("lc3_ll", true)]);
+    assert_eq!(shown("lc3", false).len(), LE_CARDS.len());
+}
+
+#[test]
+fn call_codecs_show_while_the_microphone_is_used() {
+    assert!(!calls_shown("off", false, false));
+    assert!(calls_shown("auto", false, false));
+    assert!(calls_shown("on", false, false));
+    // Unknown reads as Off
+    assert!(!calls_shown("", false, false));
+    // The call link open, or developer mode's "Show unsupported features"
+    assert!(calls_shown("off", true, false));
+    assert!(calls_shown("off", false, true));
+}
+
+#[test]
+fn a_device_on_both_sides_shows_the_side_streaming_else_the_one_it_starts_in_chosen() {
+    let mut snap = snapshot();
+    snap.settings.developer_mode = true;
+    snap.settings.le_mode = "both".into();
+    // LE Audio first unless classic is chosen
+    assert!(le_side_chosen(&snap, XM5));
+    let modes = ipc::DeviceModes { default: "classic".into(), ..Default::default() };
+    snap.settings.device_modes.insert(XM5.into(), modes);
+    assert!(!le_side_chosen(&snap, XM5));
+    // Not both modes: the Bluetooth mode's side
+    snap.settings.le_mode = "le".into();
+    assert!(le_side_chosen(&snap, XM5));
+    snap.settings.le_mode = "classic".into();
+    assert!(!le_side_chosen(&snap, XM5));
+}
