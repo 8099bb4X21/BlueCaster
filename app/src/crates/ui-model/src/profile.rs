@@ -235,9 +235,9 @@ pub fn name_order(a: (&str, &str), b: (&str, &str)) -> std::cmp::Ordering {
 }
 
 /// LE Audio in force: its setting counts only in developer mode (issue
-/// #86), as the core has it
+/// #86) with Features > Bluetooth mode on, as the core has it
 pub fn le_audio_on(s: &Settings) -> bool {
-    le_mode(s) != "classic" && s.developer_mode
+    le_mode(s) != "classic" && s.developer_mode && s.dev_features.le_audio
 }
 
 /// The Bluetooth mode of audio devices: "classic" | "le" | "both"
@@ -255,7 +255,7 @@ pub fn le_mode(s: &Settings) -> &'static str {
 /// Both modes in force (developer mode): one entry per device with a
 /// classic and an LE Audio side
 pub fn dual_mode_on(s: &Settings) -> bool {
-    le_mode(s) == "both" && s.developer_mode
+    le_mode(s) == "both" && s.developer_mode && s.dev_features.le_audio
 }
 
 /// Hearing aids in force: their own setting, only in developer mode, as

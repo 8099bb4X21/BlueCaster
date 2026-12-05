@@ -3,9 +3,246 @@
 
 use std::collections::BTreeMap;
 
-use ipc::{DevDebug, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName};
+use ipc::{
+    DevDebug, DevFeatures, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName,
+};
 
 use crate::codecs::{PACKET_MAX, PACKET_MIN};
+
+/// A feature of Developer > Features in force: developer mode on and the
+/// feature's switch on
+pub fn feature(s: &Settings, on: impl FnOnce(&DevFeatures) -> bool) -> bool {
+    s.developer_mode && on(&s.dev_features)
+}
+
+/// The codecs of developer mode (Opus 05, Samsung SSC) offered, as the core
+/// has it
+pub fn developer_codecs(s: &Settings) -> bool {
+    feature(s, |f| f.developer_codecs)
+}
+
+/// A switch of Developer > Features bound to a setting
+#[derive(Clone, Copy)]
+pub struct FeatureSwitch {
+    /// The switch's element id
+    pub id: &'static str,
+    /// Language keys of its label and hint
+    pub label: &'static str,
+    pub hint: Option<&'static str>,
+    pub get: fn(&Settings) -> bool,
+    pub set: fn(&mut Settings, bool),
+}
+
+/// One line of Developer > Features
+#[derive(Clone, Copy)]
+pub enum FeatureItem {
+    Setting(FeatureSwitch),
+    /// Keyboards and mice: turned on and off through their own dialogs
+    Hid,
+    /// Debug's "Show unsupported features": the window's own, not saved
+    ShowUnsupported,
+}
+
+/// A group of Developer > Features under its heading (a language key)
+pub struct FeatureGroup {
+    pub title: &'static str,
+    pub items: Vec<FeatureItem>,
+}
+
+const fn switch(
+    id: &'static str,
+    label: &'static str,
+    hint: Option<&'static str>,
+    get: fn(&Settings) -> bool,
+    set: fn(&mut Settings, bool),
+) -> FeatureItem {
+    FeatureItem::Setting(FeatureSwitch { id, label, hint, get, set })
+}
+
+/// Developer > Features: every experimental feature of developer mode by
+/// group. A switch of a feature with a setting of its own is that setting
+/// (also shown where the feature is); the others say whether the feature
+/// shows and runs at all (Settings.dev_features).
+pub fn feature_groups() -> Vec<FeatureGroup> {
+    use FeatureItem::{Hid, ShowUnsupported};
+    vec![
+        FeatureGroup {
+            title: "ui.dev.group_audio",
+            items: vec![
+                switch(
+                    "dev-volume-mixer",
+                    "ui.dev.volume_mixer",
+                    Some("ui.dev.volume_mixer_hint"),
+                    |s| s.volume_mixer,
+                    |s, v| s.volume_mixer = v,
+                ),
+                switch(
+                    "dev-all-audio-devices",
+                    "ui.dev.all_audio_devices",
+                    None,
+                    |s| s.all_audio_devices,
+                    |s, v| s.all_audio_devices = v,
+                ),
+                switch(
+                    "dev-feature-crossfeed",
+                    "ui.dev.crossfeed",
+                    None,
+                    |s| s.dev_features.crossfeed,
+                    |s, v| s.dev_features.crossfeed = v,
+                ),
+                switch(
+                    "dev-hide-cable-warning",
+                    "ui.dev.hide_cable_warning",
+                    None,
+                    |s| s.vb_cable_note_hidden || s.hifi_cable_note_hidden,
+                    |s, v| {
+                        s.vb_cable_note_hidden = v;
+                        s.hifi_cable_note_hidden = v;
+                    },
+                ),
+            ],
+        },
+        FeatureGroup {
+            title: "ui.dev.group_bluetooth",
+            items: vec![
+                switch(
+                    "dev-feature-le-audio",
+                    "ui.dev.feature_le_audio",
+                    None,
+                    |s| s.dev_features.le_audio,
+                    |s, v| s.dev_features.le_audio = v,
+                ),
+                switch(
+                    "dev-hearing-aids",
+                    "ui.adapter.hearing_aids",
+                    None,
+                    |s| s.hearing_aids,
+                    |s, v| s.hearing_aids = v,
+                ),
+                switch(
+                    "dev-feature-shared-radio",
+                    "ui.adapter.shared_radio",
+                    None,
+                    |s| s.dev_features.shared_radio,
+                    |s, v| s.dev_features.shared_radio = v,
+                ),
+                switch(
+                    "dev-feature-afh-blend",
+                    "ui.dev.feature_afh_blend",
+                    None,
+                    |s| s.dev_features.afh_blend,
+                    |s, v| s.dev_features.afh_blend = v,
+                ),
+                switch(
+                    "dev-adapter-filter",
+                    "ui.adapter.filter",
+                    Some("ui.adapter.filter_hint"),
+                    |s| s.adapter_filter,
+                    |s, v| s.adapter_filter = v,
+                ),
+            ],
+        },
+        FeatureGroup {
+            title: "ui.nav.codecs",
+            items: vec![
+                switch(
+                    "dev-feature-developer-codecs",
+                    "ui.dev.feature_developer_codecs",
+                    None,
+                    |s| s.dev_features.developer_codecs,
+                    |s, v| s.dev_features.developer_codecs = v,
+                ),
+                ShowUnsupported,
+            ],
+        },
+        FeatureGroup {
+            title: "ui.dev.group_devices",
+            items: vec![
+                Hid,
+                switch(
+                    "dev-feature-auracast",
+                    "ui.dev.auracast",
+                    None,
+                    |s| s.dev_features.auracast,
+                    |s, v| s.dev_features.auracast = v,
+                ),
+                switch("dev-feature-tws", "ui.dev.tws", None, |s| s.dev_features.tws, |s, v| s.dev_features.tws = v),
+            ],
+        },
+        FeatureGroup {
+            title: "ui.dev.tools",
+            items: vec![
+                switch(
+                    "dev-feature-pairing-keys",
+                    "ui.dev.feature_pairing_keys",
+                    None,
+                    |s| s.dev_features.pairing_keys,
+                    |s, v| s.dev_features.pairing_keys = v,
+                ),
+                switch(
+                    "dev-feature-receiver-test",
+                    "receiver.title",
+                    None,
+                    |s| s.dev_features.receiver_test,
+                    |s, v| s.dev_features.receiver_test = v,
+                ),
+                switch(
+                    "dev-feature-chip-tools",
+                    "ui.dev.feature_chip_tools",
+                    None,
+                    |s| s.dev_features.chip_tools,
+                    |s, v| s.dev_features.chip_tools = v,
+                ),
+                switch(
+                    "dev-feature-measure",
+                    "ui.dev.measure",
+                    None,
+                    |s| s.dev_features.measure,
+                    |s, v| s.dev_features.measure = v,
+                ),
+            ],
+        },
+        FeatureGroup {
+            title: "ui.dev.group_updates",
+            items: vec![switch(
+                "dev-include-alphas",
+                "ui.dev.include_alphas",
+                None,
+                |s| s.include_alphas,
+                |s, v| s.include_alphas = v,
+            )],
+        },
+    ]
+}
+
+/// A tool of Developer > Tools
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    /// Keyboards and mice: always there (their own switch turns them on)
+    Hid,
+    Auracast,
+    Tws,
+    Receiver,
+    Chip,
+    Measure,
+}
+
+/// The tools Developer > Tools offers, in their order: those turned on in
+/// Features
+pub fn tools(s: &Settings) -> Vec<Tool> {
+    let f = &s.dev_features;
+    [
+        (Tool::Hid, true),
+        (Tool::Auracast, f.auracast),
+        (Tool::Tws, f.tws),
+        (Tool::Receiver, f.receiver_test),
+        (Tool::Chip, f.chip_tools),
+        (Tool::Measure, f.measure),
+    ]
+    .into_iter()
+    .filter_map(|(t, on)| on.then_some(t))
+    .collect()
+}
 
 /// Developer > Codec settings with nothing overridden
 pub fn no_overrides() -> DevOverrides {
@@ -231,6 +468,55 @@ mod tests {
             "afh": "auto", "remote_sink": ""
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn features_are_on_unless_turned_off_and_count_only_in_developer_mode() {
+        // A file from before the switches: everything shows, as it did
+        let mut s = settings();
+        assert_eq!(s.dev_features, DevFeatures::default());
+        assert!(developer_codecs(&s) && feature(&s, |f| f.le_audio && f.crossfeed && f.pairing_keys));
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Auracast, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::Measure]);
+        s.dev_features.developer_codecs = false;
+        s.dev_features.auracast = false;
+        s.dev_features.measure = false;
+        assert!(!developer_codecs(&s));
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
+        s.dev_features = DevFeatures::default();
+        s.developer_mode = false;
+        assert!(!developer_codecs(&s) && !feature(&s, |f| f.le_audio));
+    }
+
+    #[test]
+    fn each_feature_switch_reads_what_it_writes() {
+        let groups = feature_groups();
+        let mut ids = Vec::new();
+        for g in &groups {
+            for item in &g.items {
+                let FeatureItem::Setting(f) = item else { continue };
+                let mut s = settings();
+                for v in [true, false, true] {
+                    (f.set)(&mut s, v);
+                    assert_eq!((f.get)(&s), v, "{}", f.id);
+                }
+                ids.push(f.id);
+            }
+        }
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "ids are unique");
+        // Every flag of DevFeatures has its switch
+        let mut s = settings();
+        for g in &groups {
+            for item in &g.items {
+                if let FeatureItem::Setting(f) = item {
+                    (f.set)(&mut s, false);
+                }
+            }
+        }
+        let off = serde_json::to_value(s.dev_features).unwrap();
+        assert!(off.as_object().unwrap().values().all(|v| v == false), "{off}");
     }
 
     #[test]

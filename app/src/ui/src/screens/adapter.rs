@@ -36,6 +36,7 @@ use ui_model::view::adapter::{
     driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, le_audio_toggle_shown, loader_line,
     parse_afh_channels, set_adapter_label, show_choice, status_text, status_tone, vendor_box,
 };
+use ui_model::view::developer::feature;
 use ui_model::view::shared_radio::{
     SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, can_add_found, can_add_typed, found_line,
     found_title, is_listed, link_for, listed_nearby, peer_line, peer_title, peers_full, peers_heading,
@@ -247,7 +248,7 @@ pub struct Adapter {
 /// Bluetooth mode of audio devices: classic, LE Audio, or both with a
 /// fallback (developer mode, an adapter with LE Audio); on the Adapters page only
 fn le_mode_pick(snap: &Snapshot) -> Option<AnyElement> {
-    if !le_audio_toggle_shown(&snap.adapter, snap.settings.developer_mode) {
+    if !le_audio_toggle_shown(&snap.adapter, feature(&snap.settings, |f| f.le_audio)) {
         return None;
     }
     let modes = ["classic", "le", "both"]
@@ -296,9 +297,12 @@ impl Adapter {
         })
         .detach();
 
-        let (afh, developer) =
-            core.read(cx).snap().map(|s| (s.settings.afh.clone(), s.settings.developer_mode)).unwrap_or_default();
-        let manual = afh_mode(&afh, developer) == AfhMode::Manual;
+        let (afh, blend) = core
+            .read(cx)
+            .snap()
+            .map(|s| (s.settings.afh.clone(), feature(&s.settings, |f| f.afh_blend)))
+            .unwrap_or_default();
+        let manual = afh_mode(&afh, blend) == AfhMode::Manual;
         let afh_input = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(&afh_input, window, |this: &mut Adapter, input, ev: &InputEvent, _, cx| match ev {
             InputEvent::Change if this.afh_manual => {
@@ -536,7 +540,7 @@ impl Adapter {
         let s = &snap.settings;
         let peers = &s.shared_radio_peers;
         let choices = adapter_choices(&snap.adapter.adapters);
-        if !shared_radio_shown(s.developer_mode, !choices.is_empty(), peers.len()) {
+        if !shared_radio_shown(feature(s, |f| f.shared_radio), !choices.is_empty(), peers.len()) {
             return None;
         }
         let p = *cx.palette();
@@ -931,7 +935,8 @@ impl Adapter {
         let p = *cx.palette();
         let s = &snap.settings;
         let adapter = &snap.adapter;
-        let developer = s.developer_mode;
+        // WinUSB for an adapter BlueCaster cannot use: for the chip tools
+        let chip_tools = feature(s, |f| f.chip_tools);
         let id = a.instance_id.as_str();
         let drv = driver_text(a.driver);
         let fw = adapter_firmware_tag(&AdapterFirmware::from(a), &chip_setting(s), adapter.loader.as_ref());
@@ -975,12 +980,12 @@ impl Adapter {
                     d.child(
                         ui::button(key_id("assign", id), t("ui.adapter.assign_winusb"), ButtonKind::Strong)
                             .icon(icon(IconName::Shield))
-                            .disabled(!assign_enabled(a, developer))
+                            .disabled(!assign_enabled(a, chip_tools))
                             .on_click(move |_, window, cx| {
                                 winusb_dialog(target.clone(), WinusbMode::Assign, |_, _| {}, window, cx)
                             }),
                     )
-                    .child(ui::hint(assign_hint(a, developer), cx))
+                    .child(ui::hint(assign_hint(a, chip_tools), cx))
                 }
             });
 
@@ -1051,7 +1056,7 @@ impl Adapter {
                 )
                 .child(ui::hint(t("firmware.vendor_unsupported"), cx))
             })
-            .when(developer && a.driver == DriverKind::Winusb, |d| {
+            .when(chip_tools && a.driver == DriverKind::Winusb, |d| {
                 let target = a.clone();
                 let probe = ui::button(key_id("probe", id), t("ui.adapter.probe"), ButtonKind::Default)
                     .icon(icon(IconName::Search))
@@ -1179,11 +1184,11 @@ impl Adapter {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let afh = snap.settings.afh.as_str();
-        let developer = snap.settings.developer_mode;
+        let blend = feature(&snap.settings, |f| f.afh_blend);
         // "blend-mild" / "-medium" / "-strong": experimental, developer mode
         // only; without it the stack runs Auto, and so it shows
         let strictness = afh_strictness(afh).unwrap_or("medium").to_owned();
-        let mode = afh_mode(afh, developer);
+        let mode = afh_mode(afh, blend);
         let manual = self.afh_manual;
         let bad = afh_channels_bad(manual, &self.afh_channels);
         // Auto: the Wi-Fi channels the running stack avoids now (empty while none
@@ -1211,7 +1216,7 @@ impl Adapter {
             Choice::new(AfhMode::Off, t("receiver.afh_off")),
             Choice::new(AfhMode::Manual, t("receiver.afh_manual")),
         ];
-        if developer {
+        if blend {
             modes.push(Choice::new(AfhMode::Blend, t("receiver.afh_blend")));
         }
         let this = cx.weak_entity();

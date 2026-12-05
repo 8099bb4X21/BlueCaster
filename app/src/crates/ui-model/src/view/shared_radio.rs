@@ -33,7 +33,7 @@ pub const SHARING_GAP_MS: f64 = 3000.0;
 /// Sharing runs, or starts with the next classic connection: developer
 /// mode, sharing on and peripherals listed
 pub fn sharing_on(s: &Settings) -> bool {
-    s.developer_mode && s.shared_radio_enabled && !s.shared_radio_peers.is_empty()
+    s.developer_mode && s.dev_features.shared_radio && s.shared_radio_enabled && !s.shared_radio_peers.is_empty()
 }
 
 /// The shared radio transport is currently running (not stopped)
@@ -46,7 +46,7 @@ pub fn sharing_running(status: Option<&SharedRadioStatus>) -> bool {
 /// the switch off applies on the next connection, so live stats stay until it
 /// actually stops)
 pub fn sharing_tab_shown(s: &Settings, status: Option<&SharedRadioStatus>) -> bool {
-    s.developer_mode && (sharing_on(s) || sharing_running(status))
+    s.developer_mode && s.dev_features.shared_radio && (sharing_on(s) || sharing_running(status))
 }
 
 /// Adapter > Share with Windows (experimental): set up in developer mode,

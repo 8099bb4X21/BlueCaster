@@ -315,6 +315,9 @@ pub struct Settings {
     /// only while debug_mode is on)
     #[serde(default, skip_serializing_if = "DevDebug::is_default")]
     pub dev_debug: DevDebug,
+    /// Developer > Features: the experimental features developer mode shows
+    /// and runs (each only while debug_mode is on)
+    pub dev_features: ipc::DevFeatures,
 
     /// Realtek chip for the firmware download: 0 = auto; a Realtek PID for
     /// OEM adapters whose VID is not Realtek's
@@ -562,6 +565,7 @@ impl Default for Settings {
             dev_vendors: Default::default(),
             dev_log: DevLog::default(),
             dev_debug: DevDebug::default(),
+            dev_features: ipc::DevFeatures::default(),
             bt_chip_pid: 0,
             bt_chip_fw_stem: String::new(),
             realtek_custom_firmware: false,
@@ -678,7 +682,7 @@ impl Settings {
     /// LE Audio in force: its setting counts only in developer mode (issue
     /// #86: off for everyone else until a later version)
     pub fn le_audio(&self) -> bool {
-        self.le_mode_chosen() != LE_MODE_CLASSIC && self.debug_mode
+        self.le_mode_chosen() != LE_MODE_CLASSIC && self.debug_mode && self.dev_features.le_audio
     }
 
     /// The mode chosen: [`LE_MODE_CLASSIC`], [`LE_MODE_LE`] or
@@ -690,7 +694,7 @@ impl Settings {
     /// Both modes in force (developer mode): one entry per device, its
     /// default mode first, the other one when that fails
     pub fn dual_mode(&self) -> bool {
-        self.le_mode_chosen() == LE_MODE_BOTH && self.debug_mode
+        self.le_mode_chosen() == LE_MODE_BOTH && self.debug_mode && self.dev_features.le_audio
     }
 
     /// Hearing aids in force: only in developer mode, as LE Audio
@@ -708,8 +712,25 @@ impl Settings {
     /// developer mode with sharing on (the list stays while it is off)
     pub fn shared_radio(&self) -> Option<(String, Vec<String>)> {
         let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
-        (self.debug_mode && self.shared_radio_enabled && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
+        let on = self.debug_mode && self.dev_features.shared_radio && self.shared_radio_enabled;
+        (on && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
             .then(|| (self.shared_radio_adapter.clone(), peers))
+    }
+
+    /// A device's crossfeed in force: developer mode with Features >
+    /// Crossfeed on
+    pub fn crossfeed(&self) -> bool {
+        self.debug_mode && self.dev_features.crossfeed
+    }
+
+    /// The codecs of developer mode (Opus 05, Samsung SSC) offered and used
+    pub fn developer_codecs(&self) -> bool {
+        self.debug_mode && self.dev_features.developer_codecs
+    }
+
+    /// The experimental AFH blend modes run (else they run as Auto)
+    pub fn afh_blend(&self) -> bool {
+        self.debug_mode && self.dev_features.afh_blend
     }
 
     /// Whether a stream mutes the default output device
@@ -815,6 +836,35 @@ mod tests {
         assert!(s.le_audio());
         s.le_audio_experimental = false;
         assert!(!s.le_audio());
+    }
+
+    #[test]
+    fn a_feature_turned_off_in_developer_mode_is_not_in_force() {
+        // An older file has no switches: everything as before
+        let mut s: Settings = serde_json::from_str(
+            r#"{"debug_mode":true,"le_mode":"both","afh":"blend-mild","shared_radio_enabled":true,
+                "shared_radio_adapter":"8087:0033","shared_radio_peers":[{"address":"AC:8E:BD:28:83:A3","name":""}]}"#,
+        )
+        .unwrap();
+        assert_eq!(s.dev_features, ipc::DevFeatures::default());
+        assert!(s.le_audio() && s.dual_mode() && s.afh_blend() && s.crossfeed() && s.developer_codecs());
+        assert!(s.shared_radio().is_some());
+        s.dev_features = ipc::DevFeatures {
+            le_audio: false,
+            shared_radio: false,
+            afh_blend: false,
+            crossfeed: false,
+            developer_codecs: false,
+            ..Default::default()
+        };
+        assert!(!s.le_audio() && !s.dual_mode() && !s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
+        assert_eq!(s.shared_radio(), None);
+        // The features' own settings are kept
+        assert_eq!((s.le_mode_chosen(), s.afh.as_str()), (LE_MODE_BOTH, "blend-mild"));
+        // Developer mode off: none of them, whatever the switches say
+        s.dev_features = ipc::DevFeatures::default();
+        s.debug_mode = false;
+        assert!(!s.le_audio() && !s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
     }
 
     #[test]

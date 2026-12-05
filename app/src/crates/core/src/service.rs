@@ -1905,7 +1905,7 @@ pub struct Service {
 /// The saved AFH policy, as a stack runs it: the experimental "blend-*"
 /// only in developer mode (the CLI's --afh is taken as given)
 fn afh_policy(settings: &Settings) -> &str {
-    bt_host::afh::effective_policy(&settings.afh, settings.debug_mode)
+    bt_host::afh::effective_policy(&settings.afh, settings.afh_blend())
 }
 
 /// The developer overrides (and the health log's interval) count only while

@@ -24,8 +24,9 @@ fn choices() -> Vec<Choice<Crossfeed>> {
     ]
 }
 
+/// Developer > Features > Crossfeed, in developer mode
 fn developer(cx: &App) -> bool {
-    app::core(cx).read(cx).snap().is_some_and(|s| s.settings.developer_mode)
+    app::core(cx).read(cx).snap().is_some_and(|s| ui_model::view::developer::feature(&s.settings, |f| f.crossfeed))
 }
 
 /// Saves a device's crossfeed. True once saved.

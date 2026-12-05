@@ -1641,6 +1641,56 @@ impl Default for DevLog {
     }
 }
 
+/// Developer > Features: which experimental features developer mode shows
+/// (bluecaster_core::settings::DevFeatures). Each counts only while
+/// developer_mode is on; a feature turned off is neither shown nor in force,
+/// its own settings are kept. Absent (older files and clients): on, as
+/// before the switches existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct DevFeatures {
+    /// Each device's crossfeed (Audio Devices, the flyout)
+    pub crossfeed: bool,
+    /// Adapters > Bluetooth mode (Classic, LE Audio, both)
+    pub le_audio: bool,
+    /// Adapters > Share with Windows
+    pub shared_radio: bool,
+    /// The AFH blend modes (Adapters > AFH)
+    pub afh_blend: bool,
+    /// The codecs of developer mode (Opus 05, Samsung SSC)
+    pub developer_codecs: bool,
+    /// The pairing keys in a device's pairing dialog
+    pub pairing_keys: bool,
+    /// Developer > Tools > Chip, and WinUSB for adapters BlueCaster cannot use
+    pub chip_tools: bool,
+    /// Developer > Tools > Receiver test
+    pub receiver_test: bool,
+    /// Developer > Tools > Auracast
+    pub auracast: bool,
+    /// Developer > Tools > TWS
+    pub tws: bool,
+    /// Developer > Tools > Measure
+    pub measure: bool,
+}
+
+impl Default for DevFeatures {
+    fn default() -> Self {
+        DevFeatures {
+            crossfeed: true,
+            le_audio: true,
+            shared_radio: true,
+            afh_blend: true,
+            developer_codecs: true,
+            pairing_keys: true,
+            chip_tools: true,
+            receiver_test: true,
+            auracast: true,
+            tws: true,
+            measure: true,
+        }
+    }
+}
+
 /// A crossfeed preset (issue #699): how much of each channel the other ear
 /// hears, for headphones: the cut frequency and how far under the channel's
 /// own the other one arrives below it. Default, ChuMoy and JanMeier are
@@ -1775,6 +1825,9 @@ pub struct Settings {
     /// Developer > Debug: experiments for one adapter's transport
     #[serde(default)]
     pub dev_debug: DevDebug,
+    /// Developer > Features: the experimental features developer mode shows
+    #[serde(default)]
+    pub dev_features: DevFeatures,
     /// 0 = auto, a Realtek PID, 0xFFFE = not Realtek
     pub bt_chip_pid: u16,
     pub bt_chip_fw_stem: String,
