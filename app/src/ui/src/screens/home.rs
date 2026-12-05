@@ -264,13 +264,15 @@ impl Render for Home {
             // A lone card does not stretch over the page (issue #86)
             if offers_add(&entries) {
                 items.push(
+                    // A tile at the top of the row, not as high as the card
+                    // beside it
                     cell()
+                        .self_start()
                         .mb(theme::S4)
                         .child(
                             ui::button("home-add", t("ui.home.add_device"), ButtonKind::Subtle)
-                                .flex_1()
                                 .w_full()
-                                .min_h(px(64.))
+                                .h(px(64.))
                                 .p(theme::S4)
                                 // An empty place, not a card: dashed and unfilled
                                 .icon(icon(IconName::Add))
@@ -557,8 +559,9 @@ impl Render for DeviceCard {
             .child(name)
             .child(state_line)
             .children(codec)
-            // Close under the codec's details, as their two lines are (issue #86)
-            .children(mic.map(|m| div().mt(theme::S1 - theme::S2).child(m)))
+            // Under the codec's details, the card's gap between the EQ and
+            // microphone buttons
+            .children(mic)
             .children(waiting);
 
         let link = self.link.as_ref().map(|(quality, spark)| {
@@ -573,9 +576,9 @@ impl Render for DeviceCard {
         });
 
         let button = connect_button(SharedString::from(format!("connect-{key}")), card.state, card.running, true)
-            .h(px(44.))
+            .h(px(36.))
             .rounded(theme::RADIUS)
-            .text_size(theme::FS_LARGE)
+            .text_size(theme::FS_BODY)
             .loading(self.busy)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.press(cx)));
@@ -585,7 +588,6 @@ impl Render for DeviceCard {
         ui::card(cx)
             .relative()
             .h_full()
-            .p(theme::S4)
             .gap(theme::S2)
             .min_w_0()
             .child(measure)

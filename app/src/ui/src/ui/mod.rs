@@ -420,15 +420,29 @@ pub fn row() -> Div {
 }
 
 /// A setting's line in a card: a [`row`] with a hairline above it from edge
-/// to edge of the card, as the lines of Windows' Settings
+/// to edge of the card, as the lines of Windows' Settings. It pulls itself
+/// up by part of the card's gap: the hairline then has as much room above
+/// it (the gap's rest) as below it (its padding), a line with a switch
+/// 44 px from hairline to hairline.
 pub fn setting_row(cx: &App) -> Div {
-    row().mx(-theme::S4).px(theme::S4).pt(theme::S3).min_h(px(52.)).border_t_1().border_color(cx.palette().border)
+    row()
+        .mx(-CARD_PAD)
+        .mt(SETTING_PULL)
+        .px(CARD_PAD)
+        .pt(theme::S2)
+        .min_h(px(36.))
+        .border_t_1()
+        .border_color(cx.palette().border)
 }
+
+/// How far a [`setting_row`] or [`setting_cells`] moves up into the card's
+/// gap: what is left of the gap is as much as the padding under its hairline
+const SETTING_PULL: Pixels = px(-4.);
 
 /// A setting's line that is the first thing in its card (a card without a
 /// heading): without the hairline, which would double the card's edge
 pub fn first_row(line: Div) -> Div {
-    line.border_t_0().pt_0().min_h(px(40.))
+    line.border_t_0().mt_0().pt_0().min_h(px(36.))
 }
 
 /// A line's label and hint; `read`: the label is read out too (a switch
@@ -518,9 +532,10 @@ pub fn setting_cells(cx: &App) -> Div {
         .items_start()
         .gap_x(theme::S6)
         .gap_y(theme::S3)
-        .mx(-theme::S4)
-        .px(theme::S4)
-        .pt(theme::S3)
+        .mx(-CARD_PAD)
+        .mt(SETTING_PULL)
+        .px(CARD_PAD)
+        .pt(theme::S2)
         .border_t_1()
         .border_color(cx.palette().border)
 }
@@ -600,6 +615,9 @@ pub fn nav_line(
         )
 }
 
+/// A card's padding; a line from edge to edge of the card goes this far out
+pub const CARD_PAD: Pixels = theme::S3;
+
 /// A card (`.card`): children one below the other
 pub fn card(cx: &App) -> Div {
     let p = cx.palette();
@@ -607,7 +625,7 @@ pub fn card(cx: &App) -> Div {
         .flex()
         .flex_col()
         .gap(theme::S3)
-        .p(theme::S4)
+        .p(CARD_PAD)
         .bg(p.surface)
         .border_1()
         .border_color(p.border)
@@ -680,8 +698,9 @@ impl RenderOnce for Page {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .gap(theme::S4)
-                    .p(theme::S6)
+                    .gap(theme::S3)
+                    .px(theme::S6)
+                    .py(theme::S4)
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
                     .child(reveal_presses(&scroll))
@@ -805,12 +824,7 @@ pub fn banner(
     cx: &App,
 ) -> Stateful<Div> {
     let p = cx.palette();
-    let (name, line, text) = match kind {
-        BannerKind::Info => (IconName::Info, p.border_strong, p.text_2),
-        BannerKind::Warn => (IconName::Warning, p.warn_line, p.warn_text),
-        BannerKind::Error => (IconName::ErrorCircle, p.bad_line, p.bad_text),
-        BannerKind::Good => (IconName::CheckmarkCircle, p.good_line, p.good_text),
-    };
+    let (name, line, text) = banner_colors(kind, p);
     // An error is told at once, the others as a status when they appear; the
     // title names it (a banner without one is read by its text)
     let words = title.clone().unwrap_or_default();
@@ -838,6 +852,36 @@ pub fn banner(
         .when_some(on_dismiss, |d, (id, f)| {
             d.child(icon_button(id, IconName::Dismiss, ui_model::i18n::t("modal.close")).on_click(f))
         })
+}
+
+/// A [`banner`] in one line: its icon, its title and one button at the
+/// right (a notice told in full elsewhere)
+pub fn banner_line(kind: BannerKind, title: SharedString, action: AnyElement, cx: &App) -> Stateful<Div> {
+    let p = cx.palette();
+    let (name, line, text) = banner_colors(kind, p);
+    alert(child_id("banner", &title), title.clone(), kind == BannerKind::Error)
+        .flex()
+        .items_center()
+        .gap(theme::S3)
+        .px(theme::S3)
+        .py(theme::S1)
+        .bg(p.surface)
+        .border_1()
+        .border_color(line)
+        .rounded(theme::RADIUS_CARD)
+        .child(div().text_color(text).child(icon(name)))
+        .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(div().flex_none().child(action))
+}
+
+/// A banner's icon, its edge's colour and its icon's colour
+fn banner_colors(kind: BannerKind, p: &theme::Palette) -> (IconName, gpui_kit::Hsla, gpui_kit::Hsla) {
+    match kind {
+        BannerKind::Info => (IconName::Info, p.border_strong, p.text_2),
+        BannerKind::Warn => (IconName::Warning, p.warn_line, p.warn_text),
+        BannerKind::Error => (IconName::ErrorCircle, p.bad_line, p.bad_text),
+        BannerKind::Good => (IconName::CheckmarkCircle, p.good_line, p.good_text),
+    }
 }
 
 /// What changes when Windows' audio devices change (a cable installed by

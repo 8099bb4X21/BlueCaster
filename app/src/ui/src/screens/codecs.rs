@@ -304,6 +304,9 @@ pub struct Codecs {
     anchor: ScrollAnchor,
     scroll_pending: bool,
     drawn: bool,
+    /// Device cards folded or unfolded by hand (their key); the others are
+    /// unfolded for the device in use, else the one used last
+    folded: HashMap<String, bool>,
 }
 
 /// The device the Codecs page opens at: the one streaming, else the one
@@ -345,6 +348,7 @@ impl Codecs {
             scroll,
             scroll_pending: true,
             drawn: false,
+            folded: HashMap::new(),
         };
         this.load_devices(cx);
         this.sync(cx);
@@ -381,7 +385,8 @@ impl Codecs {
                 None => {
                     let devices = self.audio_devices.clone();
                     let k = key.clone();
-                    cx.new(|cx| DeviceCodecs::new(k, devices, cx))
+                    let codecs = cx.entity().downgrade();
+                    cx.new(|cx| DeviceCodecs::new(k, devices, codecs, cx))
                 }
             };
             self.sections.push((key, section));
@@ -460,9 +465,23 @@ impl Render for Codecs {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return page.into_any_element() };
         let entries = codecs_entries(&snap);
         let entry = |key: &str| entries.iter().find(|e| e.key == key);
-        let focus = if self.scroll_pending { focus_address(&snap) } else { None };
-        let is_focus =
-            |key: &str| focus.as_ref().zip(entry(key)).is_some_and(|(f, e)| e.address.eq_ignore_ascii_case(f));
+        let open = focus_address(&snap);
+        let is_open = |key: &str| open.as_ref().zip(entry(key)).is_some_and(|(f, e)| e.address.eq_ignore_ascii_case(f));
+        let is_focus = |key: &str| self.scroll_pending && is_open(key);
+        // Only the device in use (else the one used last) shows its codecs,
+        // the first one's without either; one device alone never folds
+        let mut addresses: Vec<String> = entries.iter().map(|e| e.address.to_ascii_uppercase()).collect();
+        addresses.sort();
+        addresses.dedup();
+        let open_any = entries.iter().any(|e| is_open(&e.key));
+        let first = self.sections.first().map(|(k, _)| k.clone());
+        self.folded.retain(|k, _| entries.iter().any(|e| e.key == *k));
+        let folded_of = |key: &str| {
+            (addresses.len() > 1).then(|| {
+                *self.folded.get(key).unwrap_or(&if open_any { !is_open(key) } else { first.as_deref() != Some(key) })
+            })
+        };
+        let weak = cx.entity().downgrade();
         // The item the page scrolls to (none for the first: the page's top
         // shows it)
         let mut focus_at = None;
@@ -483,16 +502,34 @@ impl Render for Codecs {
                         .into_iter()
                         .find(|s| *s != StreamState::Idle && *s != StreamState::Error)
                         .unwrap_or(StreamState::Idle);
+                    let folded = folded_of(key);
+                    let fold = folded.map(|f| fold_button(weak.clone(), key, &a.name, f));
+                    let folded = folded == Some(true);
+                    let head = device_head(
+                        key,
+                        &a.name,
+                        &device_macs(&[a, b]),
+                        state,
+                        DeviceHeadEnds { fold, extra: dual_head(&snap, a, cx), folded },
+                        cx,
+                    );
                     items.push(
                         ui::card(cx)
                             .min_w_0()
-                            .child(device_head(key, &a.name, &device_macs(&[a, b]), state, dual_head(&snap, a, cx), cx))
-                            .child(section.clone())
+                            .child(head)
+                            .when(!folded, |d| d.child(section.clone()))
                             .into_any_element(),
                     );
                     i += 2;
                 }
                 None => {
+                    let folded = folded_of(key);
+                    section.update(cx, |s, cx| {
+                        if s.fold != folded {
+                            s.fold = folded;
+                            cx.notify();
+                        }
+                    });
                     items.push(section.clone().into_any_element());
                     i += 1;
                 }
@@ -788,9 +825,35 @@ fn call_section(weak: WeakEntity<DeviceCodecs>, card: &'static str, e: &AudioEnt
 /// goes to the next line when less is left
 const HEAD_NAME_MIN: f32 = 260.;
 
+/// What a [`device_head`] has besides the device: its fold button first,
+/// `extra` on the right; `folded`: the line is all of its card
+struct DeviceHeadEnds {
+    fold: Option<AnyElement>,
+    extra: Option<AnyElement>,
+    folded: bool,
+}
+
+/// The button that folds a device's card to its line, or unfolds it
+fn fold_button(codecs: WeakEntity<Codecs>, key: &str, name: &str, folded: bool) -> AnyElement {
+    let key = key.to_owned();
+    ui::icon_button(
+        SharedString::from(format!("fold-{key}")),
+        if folded { IconName::ChevronRight } else { IconName::ChevronDown },
+        format!("{}: {name}", t(if folded { "ui.adapter.expand" } else { "ui.adapter.collapse" })),
+    )
+    .on_click(move |_, _, cx| {
+        let _ = codecs.update(cx, |this, cx| {
+            this.folded.insert(key.clone(), !folded);
+            cx.notify();
+        });
+    })
+    .into_any_element()
+}
+
 /// A device's line above its codecs: the dot of its activity, its name and
-/// its addresses, `extra` on the right
-fn device_head(key: &str, name: &str, macs: &[String], state: StreamState, extra: Option<AnyElement>, cx: &App) -> Div {
+/// its addresses
+fn device_head(key: &str, name: &str, macs: &[String], state: StreamState, ends: DeviceHeadEnds, cx: &App) -> Div {
+    let DeviceHeadEnds { fold, extra, folded } = ends;
     let p = *cx.palette();
     // Which device is in use (issue #86 round 8), as the sidebar's dot;
     // never red here, it looked like recording (issue #86)
@@ -804,9 +867,8 @@ fn device_head(key: &str, name: &str, macs: &[String], state: StreamState, extra
         .items_center()
         .gap(theme::S3)
         // A line between the device and its codecs
-        .pb(theme::S3)
-        .border_b_1()
-        .border_color(p.border)
+        .when(!folded, |d| d.pb(theme::S3).border_b_1().border_color(p.border))
+        .children(fold.map(|f| div().flex_none().child(f)))
         .child(
             div()
                 .id(SharedString::from(format!("dot-{key}")))
@@ -891,10 +953,19 @@ pub struct DeviceCodecs {
     /// part, whose cards it draws among its own
     twin: Option<Entity<DeviceCodecs>>,
     _twin_changed: Option<Subscription>,
+    /// Folded to its line (Some(true)), unfolded, or not foldable (None);
+    /// Codecs decides and keeps what was chosen by hand
+    fold: Option<bool>,
+    codecs: WeakEntity<Codecs>,
 }
 
 impl DeviceCodecs {
-    fn new(key: String, audio_devices: Rc<Vec<AudioDevice>>, cx: &mut Context<Self>) -> DeviceCodecs {
+    fn new(
+        key: String,
+        audio_devices: Rc<Vec<AudioDevice>>,
+        codecs: WeakEntity<Codecs>,
+        cx: &mut Context<Self>,
+    ) -> DeviceCodecs {
         let core = app::core(cx);
         cx.observe(&core, |this: &mut Self, _, cx| {
             this.on_core(cx);
@@ -928,6 +999,8 @@ impl DeviceCodecs {
             fixed_grid: false,
             twin: None,
             _twin_changed: None,
+            fold: None,
+            codecs,
         };
         this.on_core(cx);
         this
@@ -1393,7 +1466,9 @@ impl DeviceCodecs {
             .gap(theme::S1)
             .when(e.device.audio && !e.le_audio, |d| d.child(tag(t("device.tag_audio"), cx)))
             .when(e.le_audio, |d| d.child(tag(t(ui_model::view::devices::le_tag(&e.device)), cx)));
-        device_head(&self.key, &e.name, &device_macs(&[e]), state, Some(tags.into_any_element()), cx)
+        let fold = self.fold.map(|f| fold_button(self.codecs.clone(), &self.key, &e.name, f));
+        let ends = DeviceHeadEnds { fold, extra: Some(tags.into_any_element()), folded: self.fold == Some(true) };
+        device_head(&self.key, &e.name, &device_macs(&[e]), state, ends, cx)
     }
 
     /// The grid of cards, its columns as wide as `.codec-grid` makes them
@@ -1983,6 +2058,9 @@ impl Render for DeviceCodecs {
         // part (Codecs draws the name once above it), which draws the LE
         // Audio cards among its own
         let part = codecs_entries(snap).iter().any(|x| x.address == e.address && x.le_audio != e.le_audio);
+        if !part && self.fold == Some(true) {
+            return ui::card(cx).min_w_0().child(self.head(&e, state, cx));
+        }
         // LE Audio (and a hearing aid): its cards, the microphone's settings
         // in LC3 manual's
         let body = if e.le_audio {

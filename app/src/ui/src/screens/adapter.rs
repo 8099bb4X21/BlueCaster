@@ -735,6 +735,10 @@ impl Adapter {
             }
             None => a.device_name.clone(),
         };
+        let winusb = a.driver == DriverKind::Winusb;
+        let firmware_needed = winusb && fw.status != TagStatus::Good;
+        // Another adapter is the one in use: this one's card folds
+        let folded = *self.folded.get(id).unwrap_or(&(adapter.active.is_some() && !active && !firmware_needed));
         let rename_label = format!("{}: {title_text}", t("ui.adapter.rename"));
         let to_rename = a.clone();
         let rename = ui::icon_button(key_id("rename", id), IconName::Edit, rename_label)
@@ -776,6 +780,18 @@ impl Adapter {
             .text_color(p.text_2)
             .child(adapter_ids(a))
             .when_some(ids_hint, |d, h| d.tooltip(move |window, cx| Tooltip::new(h.clone()).build(window, cx)));
+        // Folded: the driver's and the firmware's state stay beside the IDs
+        let ids =
+            div().flex().flex_wrap().items_center().gap_x(theme::S3).gap_y(theme::S1).child(ids).when(folded, |d| {
+                d.child(tag(
+                    key_id("fold-driver", id),
+                    drv.text.clone(),
+                    Some(drv.status),
+                    Some(a.driver_service.clone()),
+                    cx,
+                ))
+                .when(winusb, |d| d.child(tag(key_id("fold-firmware", id), fw_text.clone(), Some(fw.status), None, cx)))
+            });
 
         // Which adapter BlueCaster opens
         let use_button = show_choice(&adapter.adapters, &chosen)
@@ -824,10 +840,6 @@ impl Adapter {
                 },
             )
         };
-        let winusb = a.driver == DriverKind::Winusb;
-        let firmware_needed = winusb && fw.status != TagStatus::Good;
-        // Another adapter is the one in use: this one's card folds
-        let folded = *self.folded.get(id).unwrap_or(&(adapter.active.is_some() && !active && !firmware_needed));
         let fold = {
             let key = id.to_owned();
             ui::icon_button(

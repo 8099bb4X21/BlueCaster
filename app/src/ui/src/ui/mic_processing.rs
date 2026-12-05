@@ -371,7 +371,7 @@ impl Render for MicProcessingControls {
         let slider_off = sliders_disabled(&p, disabled);
         let this = cx.entity().downgrade();
         if self.bypass.is_some() {
-            let mut out = div().flex().flex_col().child(ui::toggle(
+            let mut out = div().flex().flex_col().gap(theme::S3).child(ui::toggle(
                 "mic-processing-bypass",
                 t("ui.bypass"),
                 Some(t("ui.bypass_hint").into()),
@@ -395,7 +395,7 @@ impl Render for MicProcessingControls {
             }
             return out;
         }
-        let mut out = div().flex().flex_col().child(ui::toggle(
+        let mut out = div().flex().flex_col().gap(theme::S3).child(ui::toggle(
             "mic-processing-enable",
             t("ui.mic_processing_enable"),
             None,

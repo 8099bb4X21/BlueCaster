@@ -50,6 +50,9 @@ use crate::theme;
 
 pub use crate::screens::codecs::save_headset_mic;
 
+/// Reads Windows' devices again
+pub type Refresh = Rc<dyn Fn(&mut App)>;
+
 /// What the parent shows of the device: its outputs and its output source
 pub struct InputSourceProps {
     pub device: Device,
@@ -84,7 +87,7 @@ pub struct InputSource {
     part: InputPart,
     busy: Entity<InputBusy>,
     /// Reads Windows' devices again (the parent holds the list)
-    refresh: Option<Rc<dyn Fn(&mut App)>>,
+    refresh: Option<Refresh>,
 }
 
 impl InputSource {
@@ -101,7 +104,7 @@ impl InputSource {
     }
 
     /// What the refresh button beside the list does
-    pub fn on_refresh(&mut self, f: Rc<dyn Fn(&mut App)>) {
+    pub fn on_refresh(&mut self, f: Refresh) {
         self.refresh = Some(f);
     }
 

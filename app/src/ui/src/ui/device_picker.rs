@@ -265,6 +265,9 @@ pub struct DevicePicker {
     /// With manage: the saved list scrolls once to the device in use, else
     /// the one used last (the owner's page scrolls with the anchor's handle)
     focus: Option<ScrollAnchor>,
+    /// With manage: saved devices folded or unfolded by hand (their key);
+    /// the others show their settings when in use, else used last
+    saved_folded: HashMap<String, bool>,
     drawn: bool,
     /// The card to add devices lists the saved devices the scan found too
     /// (marked): whether one is in the list already, or is not found
@@ -312,6 +315,7 @@ impl DevicePicker {
             rename_tried: false,
             settings: HashMap::new(),
             focus: None,
+            saved_folded: HashMap::new(),
             drawn: false,
             show_saved: false,
         };
@@ -802,7 +806,7 @@ impl DevicePicker {
 
     /// One device's row; on the Audio Devices screen a saved one has its
     /// settings below it
-    fn row(&self, d: &Device, prefix: &str, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, d: &Device, prefix: &str, fold: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         let p = *cx.palette();
         let key = device_key(&d.address, d.le_audio);
         let label = device_label(d);
@@ -916,6 +920,7 @@ impl DevicePicker {
             .when(chosen, |x| x.bg(p.surface_2).border_l_2().border_color(p.accent_fill))
             .when(found_saved, |x| x.border_l_2().border_color(p.bad))
             .when(!d.audio, |x| x.opacity(0.6))
+            .when_some(fold, |x, f| x.child(div().flex_none().child(f)))
             .when(picking, |x| {
                 x.child(
                     Radio::new("pick")
@@ -1077,16 +1082,39 @@ impl DevicePicker {
         // One device, one entry (issue #86): its settings view goes by its key
         let keys: Vec<String> = saved.iter().map(|d| device_key(&d.address, d.le_audio)).collect();
         self.settings.retain(|k, _| keys.contains(k));
-        // The entry to scroll to: none for the first (the page shows it)
-        let focus = self.focus.as_ref().and_then(|_| crate::screens::codecs::focus_address(snap));
-        let focus_at = focus.and_then(|f| {
-            saved.iter().position(|d| {
-                d.address.eq_ignore_ascii_case(&f) || d.set_addresses.iter().any(|a| a.eq_ignore_ascii_case(&f))
+        // The device in use, else the one used last
+        let open = crate::screens::codecs::focus_address(snap);
+        let is_open = |d: &Device| {
+            open.as_ref().is_some_and(|f| {
+                d.address.eq_ignore_ascii_case(f) || d.set_addresses.iter().any(|a| a.eq_ignore_ascii_case(f))
             })
-        });
+        };
+        // The entry to scroll to: none for the first (the page shows it)
+        let focus_at = self.focus.as_ref().and_then(|_| saved.iter().position(is_open));
+        // Only that device's settings show (the first's without one); one
+        // device alone never folds
+        let open_any = saved.iter().any(is_open);
+        let can_fold = self.props.settings && saved.len() > 1;
+        self.saved_folded.retain(|k, _| keys.contains(k));
         let mut entries = Vec::new();
         for (at, (d, key)) in saved.iter().zip(&keys).enumerate() {
-            let settings = self.props.settings.then(|| {
+            let folded =
+                can_fold && *self.saved_folded.get(key).unwrap_or(&(if open_any { !is_open(d) } else { at > 0 }));
+            let fold = can_fold.then(|| {
+                let key = key.clone();
+                let label = device_label(d);
+                icon_button(
+                    "fold",
+                    if folded { IconName::ChevronRight } else { IconName::ChevronDown },
+                    format!("{}: {label}", t(if folded { "ui.adapter.expand" } else { "ui.adapter.collapse" })),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.saved_folded.insert(key.clone(), !folded);
+                    cx.notify();
+                }))
+                .into_any_element()
+            });
+            let settings = (self.props.settings && !folded).then(|| {
                 let view = self
                     .settings
                     .entry(key.clone())
@@ -1104,7 +1132,7 @@ impl DevicePicker {
                     .rounded(theme::RADIUS)
                     .bg(p.surface)
                     .when_some(anchor, |x, a| x.anchor_scroll(Some(a)))
-                    .child(self.row(d, "s", cx))
+                    .child(self.row(d, "s", fold, cx))
                     .when_some(settings, |x, s| x.child(s)),
             );
         }
@@ -1151,7 +1179,7 @@ impl DevicePicker {
             .into_iter()
             .filter(|d| !d.saved || (self.show_saved && d.rssi.is_some()))
             .collect();
-        let rows: Vec<AnyElement> = found.iter().map(|d| self.row(d, "f", cx)).collect();
+        let rows: Vec<AnyElement> = found.iter().map(|d| self.row(d, "f", None, cx)).collect();
         let list = self.list("found", rows, cx);
         // In a dialog, which has the title
         div()
@@ -1186,7 +1214,7 @@ impl Render for DevicePicker {
         let paired_rows: Vec<AnyElement> = if self.props.paired.is_some() {
             paired_list(&snap.devices, ui_model::profile::devices_by_name(&snap.settings))
                 .iter()
-                .map(|d| self.row(d, "p", cx))
+                .map(|d| self.row(d, "p", None, cx))
                 .collect()
         } else {
             Vec::new()
@@ -1223,7 +1251,7 @@ impl Render for DevicePicker {
                 let key = if self.props.saved_only { "ui.devices.saved_empty" } else { "connection.no_devices" };
                 vec![Self::empty_line(t(key), cx).into_any_element()]
             } else {
-                shown.iter().map(|d| self.row(d, "", cx)).collect()
+                shown.iter().map(|d| self.row(d, "", None, cx)).collect()
             };
             root = root.child(self.list("devices", rows, cx));
         }

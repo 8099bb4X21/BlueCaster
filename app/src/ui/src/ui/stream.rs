@@ -441,7 +441,7 @@ fn battery_symbol(percent: Option<u8>, cx: &App) -> Div {
         BatteryTone::Warn => p.warn,
         BatteryTone::Good => p.good,
     };
-    let symbol = div()
+    div()
         .flex()
         .flex_none()
         .items_center()
@@ -455,8 +455,7 @@ fn battery_symbol(percent: Option<u8>, cx: &App) -> Div {
                 .border_color(color.opacity(0.7))
                 .child(div().h_full().w(px(15. * f32::from(level) / 100.)).rounded(px(1.5)).bg(color)),
         )
-        .child(div().w(px(2.)).h(px(5.)).rounded_r(px(1.)).bg(color.opacity(0.7)));
-    symbol
+        .child(div().w(px(2.)).h(px(5.)).rounded_r(px(1.)).bg(color.opacity(0.7)))
 }
 
 /// Earbuds that report each bud and the case (AirPods): "Left 80%
@@ -828,6 +827,11 @@ fn save_headset_mic(entry: &AudioEntry, mic_muted: bool, cx: &App) -> Task<bool>
     crate::screens::codecs::save_headset_mic(entry, move |p| p.mic_muted = mic_muted, cx)
 }
 
+/// The size of the EQ and microphone buttons beside the codec's and the
+/// microphone's boxes: as high as the boxes, wide enough to hit
+pub const CHIP_W: gpui_kit::Pixels = px(28.);
+pub const CHIP_H: gpui_kit::Pixels = px(24.);
+
 /// The headset microphone's mute at one click (Home's card and the
 /// flyout): a microphone icon, crossed out while muted, which closes the
 /// microphone link as Off does and keeps the mode chosen on Audio Devices
@@ -868,8 +872,8 @@ pub fn headset_chip(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
         .icon(icon(name).xsmall().text_color(color))
         .accessibility_label(chip.action)
         .tooltip(tip)
-        .w(px(24.))
-        .h(px(20.))
+        .w(CHIP_W)
+        .h(CHIP_H)
         .rounded_full()
         .border_1()
         .border_color(line)
@@ -921,11 +925,12 @@ pub fn mic_row(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
     )
 }
 
-/// The navigation's block: the button hangs out to the left, under the
-/// state's dot, so the line starts where the codec's box does
+/// The navigation's block: the first button hangs out to the left, under
+/// the state's dot; the buttons keep a gap between them, so that a click
+/// meant for one does not land on the other
 pub fn mic_row_under_dot(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
-    // The dot's button (16) and the gap to the text (8), less the row's own gap
-    mic_row_with(entry, px(2.), px(-26.), cx)
+    // The first button under the state's dot
+    mic_row_with(entry, theme::S2, px(-26.), cx)
 }
 
 fn mic_row_with(entry: &AudioEntry, gap: gpui_kit::Pixels, shift: gpui_kit::Pixels, cx: &App) -> Option<AnyElement> {

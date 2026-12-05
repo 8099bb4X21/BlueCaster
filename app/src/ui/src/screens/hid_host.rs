@@ -90,16 +90,21 @@ pub fn hid_off_dialog(window: &mut Window, cx: &mut App) {
     );
 }
 
-/// While it is on: over every screen, not dismissable
-pub fn hid_notice(cx: &App) -> impl IntoElement + use<> {
+/// While it is on: over every screen, not dismissable; `full` (Home) with
+/// its text, else its title and button in one line
+pub fn hid_notice(full: bool, cx: &App) -> impl IntoElement + use<> {
     let snap = app::core(cx).read(cx).snap();
     let Some(snap) = snap.filter(|s| hid_on(Some(&s.settings))) else { return div().into_any_element() };
+    let off = ui::button("hid-notice-off", t("ui.dev.hid_off_confirm"), ButtonKind::Default)
+        .on_click(|_, window, cx| hid_off_dialog(window, cx));
+    if !full {
+        return ui::banner_line(BannerKind::Warn, t("ui.dev.hid_banner_title").into(), off.into_any_element(), cx)
+            .into_any_element();
+    }
     let text = t(if snap.service_mode { "ui.dev.hid_banner_text_service" } else { "ui.dev.hid_banner_text" });
     let body = div().flex().flex_col().gap(theme::S1).child(text).when(hid_test_failed(Some(snap)), |d| {
         d.child(div().font_weight(FontWeight::SEMIBOLD).child(t("ui.dev.hid_banner_test_failed")))
     });
-    let off = ui::button("hid-notice-off", t("ui.dev.hid_off_confirm"), ButtonKind::Default)
-        .on_click(|_, window, cx| hid_off_dialog(window, cx));
     ui::banner(
         BannerKind::Warn,
         Some(t("ui.dev.hid_banner_title").into()),

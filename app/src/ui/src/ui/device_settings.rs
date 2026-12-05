@@ -370,7 +370,7 @@ impl Render for DeviceSettings {
                 .flex()
                 .flex_col()
                 .gap(theme::S3)
-                .px(theme::S4)
+                .px(theme::S3)
                 .py(theme::S3)
                 .map(|d| if wide { d.flex_1().min_w_0() } else { d.w_full() })
                 .when(right && wide, |d| d.border_l_1().border_color(p.border))
