@@ -36,6 +36,9 @@ cases tagged 'mic'. The playback direction is checked as in every case
                  the Game context (--reject-game-enable): the stream is set
                  up again on a new link with the usual configuration, the
                  microphone stays (issue #743)
+  mic-manual-game  LC3 manual's Game context (--le-preset 48_3_1 --le-game-mic
+                 16_2_1): that preset to the headset with the Game context,
+                 exactly that microphone preset from it (Conversational)
   mic-stereo-agent  mic-stereo with the session agent (--session-agent):
                  the microphone decoded in the core, written to mic.wav by
                  the agent; the same checks, the frame count exact
@@ -67,6 +70,8 @@ CASES = [
          tags=('mic',)),
     Case('mic-ll-game-refused', 'stereo', STEREO, sink_args=['--mic', '--reject-game-enable'],
          bluecaster_args=['--le-low-latency'], tags=('mic',)),
+    Case('mic-manual-game', 'stereo', r'LC3 48000 Hz 7\.5 ms 90 octets, 2 channel\(s\) over 1 CIS',
+         sink_args=['--mic'], bluecaster_args=['--le-preset', '48_3_1', '--le-game-mic', '16_2_1'], tags=('mic',)),
     Case('mic-stereo-agent', 'stereo', STEREO, sink_args=['--mic'], bluecaster_args=['--session-agent'],
          tags=('mic',)),
 ]
@@ -79,6 +84,7 @@ EXPECTED = {
     'mic-rate-16k': ('16_2_2', 16000, 1),
     'mic-ll-game': ('16_2_1', 16000, 1),
     'mic-ll-game-refused': ('32_2_2', 32000, 1),
+    'mic-manual-game': ('16_2_1', 16000, 1),
     'mic-stereo-agent': ('32_2_2', 32000, 1),
 }
 # The microphone output in the session agent: the core's and the agent's lines
@@ -195,6 +201,10 @@ def check(case, ctx):
                 failures.append(f'bluecaster.log: no "{line}"')
         if 'trying without it' in log:
             failures.append('bluecaster.log: the microphone was given up')
+    if case.name in ('mic-ll-game', 'mic-manual-game'):
+        for line in ('Enable metadata: contexts 0x0008', 'Enable metadata (microphone): contexts 0x0002'):
+            if line not in log:
+                failures.append(f'bluecaster.log: no "{line}" (Game to the headset, Conversational from it)')
     if case.name == 'mic-ll-game' and 'Game context available: 48_5_1, 48_3_1 first' not in log:
         failures.append('bluecaster.log: no "Game context available: 48_5_1, 48_3_1 first ..."')
     if '--session-agent' in case.bluecaster_args:

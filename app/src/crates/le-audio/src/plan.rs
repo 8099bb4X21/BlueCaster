@@ -119,6 +119,8 @@ pub struct DuplexSinks {
     /// The microphone's sampling rate (Hz) the presets are known to work
     /// with
     pub source_rate: u32,
+    /// Exact microphone preset for manual duplex, if selected.
+    pub source_preset: Option<String>,
 }
 
 impl Default for StreamRequest {
@@ -443,17 +445,26 @@ pub fn plan_stream(
     // every sink, their contexts available, the microphone at their rate).
     // Anything else is the usual plan, where the sinks follow the
     // microphone.
-    let apart = StreamRequest {
+    let mut apart = StreamRequest {
         preset_order: duplex.presets.clone(),
         contexts: duplex.contexts,
         source_rate: Some(duplex.source_rate),
         sinks_follow_microphone: false,
         ..usual.clone()
     };
+    if let Some(mic) = &duplex.source_preset {
+        apart.source_preset_order = vec![mic.clone()];
+        apart.source_preset_exact = true;
+    }
     let why = match plan_request(devices, &apart, presets, iso, true) {
         Ok(p) if p.requested_contexts != duplex.contexts => "a sink does not have their contexts available".into(),
         Ok(p) => match &p.source {
-            Some(s) if s.preset.sampling_hz == duplex.source_rate => return Ok(p),
+            Some(s)
+                if s.preset.sampling_hz == duplex.source_rate
+                    && duplex.source_preset.as_ref().is_none_or(|name| name == &s.preset.name) =>
+            {
+                return Ok(p);
+            }
             Some(s) => format!("the microphone is at {} Hz", s.preset.sampling_hz),
             None => "no microphone".into(),
         },
@@ -1412,6 +1423,7 @@ mod tests {
                 presets: vec!["48_5_1".into(), "48_3_1".into()],
                 contexts: CONTEXT_GAME,
                 source_rate: 16000,
+                source_preset: None,
             }),
             ..conversational()
         }
@@ -1438,6 +1450,16 @@ mod tests {
         device.source_pacs[0].caps.frame_durations |= FD_BIT_7500US;
         device.source_pacs[0].caps.min_octets = 30;
         assert_eq!(plan(std::slice::from_ref(&device), &request, EMU_ISO).unwrap().preset.name, "48_5_1");
+
+        // Manual Game keeps its exact source preset, even when another
+        // preset at the same rate is available.
+        let mut manual = request.clone();
+        manual.duplex_sinks.as_mut().unwrap().source_preset = Some("16_1_1".into());
+        let p = plan(std::slice::from_ref(&device), &manual, EMU_ISO).unwrap();
+        assert_eq!((p.contexts, p.source.unwrap().preset.name.as_str()), (CONTEXT_GAME, "16_1_1"));
+        let mut no_exact = device.clone();
+        no_exact.source_pacs[0].caps.min_octets = 40;
+        assert_eq!(plan(std::slice::from_ref(&no_exact), &manual, EMU_ISO).unwrap(), usual(&no_exact, &manual));
 
         // The microphone is not at the duplex rate: no 16 kHz Source PAC
         let mut no_16k = device.clone();
