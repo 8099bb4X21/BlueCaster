@@ -83,6 +83,8 @@ pub struct InputSource {
     props: InputSourceProps,
     part: InputPart,
     busy: Entity<InputBusy>,
+    /// Reads Windows' devices again (the parent holds the list)
+    refresh: Option<Rc<dyn Fn(&mut App)>>,
 }
 
 impl InputSource {
@@ -95,7 +97,12 @@ impl InputSource {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         cx.observe(&busy, |_, _, cx| cx.notify()).detach();
-        InputSource { core, props, part, busy }
+        InputSource { core, props, part, busy, refresh: None }
+    }
+
+    /// What the refresh button beside the list does
+    pub fn on_refresh(&mut self, f: Rc<dyn Fn(&mut App)>) {
+        self.refresh = Some(f);
     }
 
     /// The device has an input side to show
@@ -225,7 +232,13 @@ impl Render for InputSource {
                 &v.mode,
                 modes,
                 cx.listener(|this, m: &HeadsetMode, _, cx| this.choose_mode(*m, cx)),
-            ));
+            ))
+            .when_some(self.refresh.clone(), |d, refresh| {
+                d.child(
+                    super::icon_button("mic-refresh", IconName::ArrowSync, t("capture.app_refresh"))
+                        .on_click(move |_, _, cx| refresh(cx)),
+                )
+            });
         let processing = v.shown.mic_processing;
         // The processing's dialog reads it again whenever the core changes
         let weak = cx.entity().downgrade();

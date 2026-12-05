@@ -11,6 +11,8 @@
 //! The list's entries, the format and the profiles a change goes into are
 //! worked out in ui_model::view::devices.
 
+use std::rc::Rc;
+
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -117,6 +119,13 @@ impl DeviceSettings {
             }
         })
         .detach();
+        let weak = cx.entity().downgrade();
+        let refresh: Rc<dyn Fn(&mut App)> = Rc::new(move |cx: &mut App| {
+            let _ = weak.update(cx, |this, cx| this.load_devices(cx));
+        });
+        for view in &input {
+            view.update(cx, |i, _| i.on_refresh(refresh.clone()));
+        }
         let mut this = DeviceSettings {
             core,
             device,
@@ -412,7 +421,8 @@ impl Render for DeviceSettings {
                 cx,
             ))
         });
-        // The equalizer and an earbud pair's channels in one line
+        // The equalizer, the crossfeed (developer mode) and an earbud
+        // pair's channels in one line
         let sound = div()
             .flex()
             .flex_wrap()
@@ -420,15 +430,13 @@ impl Render for DeviceSettings {
             .gap_x(theme::S6)
             .gap_y(theme::S2)
             .child(eq)
+            .children(super::crossfeed::device_pick(&self.device, cx))
             .children(super::le_channels::le_channels(&self.device, cx));
         let [input_source, default_input, processing] = self.input.clone();
         // A device without an input side (no microphone to show) has no
         // right halves
         let input = input_source.read(cx).shown(cx);
         let right = |view: Entity<InputSource>| input.then(|| half(true).child(view));
-        // Developer mode's crossfeed: a line of the output side, as the
-        // hearing aid beside it
-        let crossfeed = super::crossfeed::device_row(&self.device, cx).map(|c| half(false).child(c));
         let beside = super::hearing_aid::beside(&self.device, cx).map(|h| half(false).child(h));
         div()
             .flex()
@@ -436,7 +444,6 @@ impl Render for DeviceSettings {
             .children(line(Some(output), right(input_source)))
             .children(line(auto_switch.map(|a| half(false).child(a)), right(default_input).filter(|_| switches)))
             .children(line(Some(half(false).child(sound)), right(processing)))
-            .children(line(crossfeed, None))
             .children(line(beside, None))
     }
 }

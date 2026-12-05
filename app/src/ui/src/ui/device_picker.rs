@@ -16,7 +16,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -822,30 +821,27 @@ impl DevicePicker {
             );
         let services = {
             let d = d.clone();
-            Button::new("services")
-                .label(t("ui.pairing.services"))
-                .small()
-                .outline()
-                .rounded(px(999.))
-                .h(px(24.))
-                .text_size(theme::FS_SMALL)
+            icon_button("services", IconName::Info, format!("{}: {label}", t("ui.pairing.services")))
                 .on_click(move |_, window, cx| super::pairing_dialog::open(&d, window, cx))
         };
         // A saved device the scan found, among the found ones: marked, its
         // actions are on its own entry
         let found_saved = d.saved && prefix == "f";
+        // Audio Devices' own list: every device there is a paired audio
+        // device, so only LE Audio and hearing aids are worth a tag
+        let listed = self.props.manage && d.saved && !found_saved;
+        let kind = kind_tag(d).filter(|_| !listed || d.le_audio);
         let tags = div()
             .flex()
             .flex_wrap()
             .justify_end()
             .items_center()
             .gap(theme::S1)
-            .when(d.saved && !self.props.saved_only && !found_saved, |x| x.child(services))
-            .when(d.saved && !found_saved, |x| x.child(tag(t("device.tag_saved"), cx)))
+            .when(d.saved && !found_saved && !listed, |x| x.child(tag(t("device.tag_saved"), cx)))
             .when(found_saved, |x| {
                 x.child(tag(t("ui.devices.tag_added"), cx).border_color(p.bad_line).text_color(p.bad_text))
             })
-            .when_some(kind_tag(d), |x, k| x.child(tag(k, cx)))
+            .when_some(kind, |x, k| x.child(tag(k, cx)))
             .when_some(d.rssi.filter(|_| !has_paired), |x, rssi| x.child(tag(format!("{rssi} dBm"), cx)));
         let actions = div().flex().items_center().gap(theme::S1);
         let actions = if let (Some(connect), false) = (self.props.on_connect.clone(), has_paired) {
@@ -888,7 +884,7 @@ impl DevicePicker {
             })
             .when(d.saved && !self.props.saved_only && !found_saved, |x| {
                 let (edit, repair, forget) = (d.clone(), d.clone(), d.clone());
-                x.child(
+                x.child(services).child(
                     icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
                         .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
                 )
@@ -1133,23 +1129,8 @@ impl DevicePicker {
         if self.props.add_apart {
             return div().flex().flex_col().gap(theme::S4).child(saved_list);
         }
-        let add = self.add_card(snap, window, cx);
-        div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
-    }
-
-    /// The card to add devices: a scan and what it found, an address typed
-    /// in. The found list scrolls past a few lines, fewer in a low window
-    /// ([`found_max_h`]): the card may stay at the bottom of the page.
-    pub fn add_card(&mut self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *cx.palette();
-        // The saved ones the scan found too while asked (rssi: seen by it)
-        let found: Vec<Device> = picker_devices(snap, self.props.classic_only, false, false)
-            .into_iter()
-            .filter(|d| !d.saved || (self.show_saved && d.rssi.is_some()))
-            .collect();
-        let rows: Vec<AnyElement> = found.iter().map(|d| self.row(d, "f", cx)).collect();
-        let list = self.list("found", rows, cx);
-        super::card(cx)
+        let add = super::card(cx)
             .child(
                 div()
                     .text_size(theme::FS_SMALL)
@@ -1157,6 +1138,26 @@ impl DevicePicker {
                     .text_color(p.text_2)
                     .child(t("ui.devices.add_title")),
             )
+            .child(self.add_card(snap, window, cx));
+        div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
+    }
+
+    /// What adds devices: a scan and what it found, an address typed in.
+    /// The found list scrolls past a few lines, fewer in a low window
+    /// ([`found_max_h`]).
+    pub fn add_card(&mut self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
+        // The saved ones the scan found too while asked (rssi: seen by it)
+        let found: Vec<Device> = picker_devices(snap, self.props.classic_only, false, false)
+            .into_iter()
+            .filter(|d| !d.saved || (self.show_saved && d.rssi.is_some()))
+            .collect();
+        let rows: Vec<AnyElement> = found.iter().map(|d| self.row(d, "f", cx)).collect();
+        let list = self.list("found", rows, cx);
+        // In a dialog, which has the title
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S3)
             .child(self.head(snap, found.len(), cx))
             .when(!found.is_empty(), |x| {
                 x.child(

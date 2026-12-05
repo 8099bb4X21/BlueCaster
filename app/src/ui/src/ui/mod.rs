@@ -617,7 +617,7 @@ pub fn section(title: impl Into<SharedString>, actions: Option<AnyElement>, cx: 
 
 /// A screen: its heading, then its cards, scrolling as one
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Page {
-    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None, footer: None }
+    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None }
 }
 
 /// What [`page`] makes; add the cards with `.child(..)`
@@ -627,7 +627,6 @@ pub struct Page {
     title: SharedString,
     children: Vec<AnyElement>,
     scroll: Option<ScrollHandle>,
-    footer: Option<AnyElement>,
 }
 
 impl Page {
@@ -635,12 +634,6 @@ impl Page {
     /// instead of one the page keeps
     pub fn scroll(mut self, handle: ScrollHandle) -> Self {
         self.scroll = Some(handle);
-        self
-    }
-
-    /// A part kept at the bottom of the page, the rest scrolling above it
-    pub fn footer(mut self, footer: impl IntoElement) -> Self {
-        self.footer = Some(footer.into_any_element());
         self
     }
 }
@@ -658,16 +651,6 @@ impl RenderOnce for Page {
             Some(s) => s,
             None => window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone(),
         };
-        let footer = self.footer.map(|f| {
-            div()
-                .flex_none()
-                .px(theme::S6)
-                .pt(theme::S3)
-                .pb(theme::S4)
-                .border_t_1()
-                .border_color(cx.palette().border)
-                .child(f)
-        });
         let body = div()
             .relative()
             .flex_1()
@@ -693,7 +676,7 @@ impl RenderOnce for Page {
                     .children(self.children),
             )
             .vertical_scrollbar(&scroll);
-        div().size_full().flex().flex_col().child(body).children(footer)
+        div().size_full().flex().flex_col().child(body)
     }
 }
 

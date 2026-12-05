@@ -14,7 +14,7 @@ use ui_model::i18n::t;
 use crate::app;
 use crate::core::Core;
 use crate::theme::{self, ActivePalette as _};
-use crate::ui;
+use crate::ui::{self, ButtonKind, IconName, icon};
 use crate::ui::cable_notes::cable_notes;
 use crate::ui::device_picker::{DevicePicker, DevicePickerProps};
 
@@ -28,7 +28,7 @@ pub struct Devices {
     /// The page's scrolling: the picker scrolls it once to the device in
     /// use, else the one used last
     scroll: ScrollHandle,
-    /// The picker's card to add devices, kept at the bottom of the page
+    /// Adding devices, shown in a dialog
     add: Entity<AddDevices>,
 }
 
@@ -82,6 +82,18 @@ impl Devices {
         let mut this = Devices { core, devices: None, audio_key, picker, scroll, add };
         this.load(cx);
         this
+    }
+
+    /// Scanning for devices and adding one, in a dialog
+    fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let add = self.add.clone();
+        ui::dialog::ask(
+            ui::dialog::Question::new(t("ui.devices.add_title")),
+            move |_, _| add.clone().into_any_element(),
+            |_, _| {},
+            window,
+            cx,
+        );
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -161,7 +173,13 @@ impl Render for Devices {
             }))
             .child(all_devices(&settings, cx))
             .child(self.picker.clone())
-            .footer(self.add.clone())
+            .child(
+                div().child(
+                    ui::button("devices-add", t("ui.home.add_device"), ButtonKind::Default)
+                        .icon(icon(IconName::Add))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
+                ),
+            )
             .into_any_element()
     }
 }
