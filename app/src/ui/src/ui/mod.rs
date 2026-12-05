@@ -102,11 +102,20 @@ pub struct Choice<T> {
     /// A select's choices with the same group (next to each other) go under
     /// one heading
     pub group: Option<SharedString>,
+    /// What is wrong with it: shown on it in `.1`'s colour, the text as its
+    /// tooltip, in the list and on the list's button once chosen
+    pub warn: Option<(SharedString, gpui_kit::Hsla)>,
 }
 
 impl<T> Choice<T> {
     pub fn new(value: T, label: impl Into<SharedString>) -> Choice<T> {
-        Choice { value, label: label.into(), icon: None, disabled: false, group: None }
+        Choice { value, label: label.into(), icon: None, disabled: false, group: None, warn: None }
+    }
+
+    /// Marks it wrong: `text` says why, the entry in `color`
+    pub fn warn(mut self, text: impl Into<SharedString>, color: gpui_kit::Hsla) -> Self {
+        self.warn = Some((text.into(), color));
+        self
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -173,7 +182,9 @@ fn select_named<T: Clone + PartialEq + 'static>(
     wide: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let current = choices.iter().find(|c| c.value == *value).map(|c| c.label.clone()).unwrap_or_default();
+    let chosen = choices.iter().find(|c| c.value == *value);
+    let current = chosen.map(|c| c.label.clone()).unwrap_or_default();
+    let warn = chosen.and_then(|c| c.warn.clone());
     let name = label.map(|l| if current.is_empty() { l } else { format!("{l}: {current}").into() });
     let value = value.clone();
     let on_change = Rc::new(on_change);
@@ -181,6 +192,12 @@ fn select_named<T: Clone + PartialEq + 'static>(
     // tell assistive technology that the list can be pressed
     let button = Button::new(id).label(current).dropdown_caret(true).disabled(disabled).on_click(|_, _, _| {});
     let button = if wide { button.w_full() } else { button };
+    // What is wrong with the one chosen: in its colour, why as its tooltip
+    // (no line of its own under the list to widen or move the page)
+    let button = match warn {
+        Some((why, color)) => button.text_color(color).tooltip(why),
+        None => button,
+    };
     let button = match name {
         Some(name) => button.accessibility_label(name),
         None => button,
@@ -204,7 +221,7 @@ fn select_named<T: Clone + PartialEq + 'static>(
             }
             let (v, on_change) = (c.value.clone(), on_change.clone());
             let chosen = c.value == value;
-            let mut item = menu_choice(c.label.clone(), chosen, c.disabled);
+            let mut item = menu_choice_warn(c.label.clone(), chosen, c.disabled, c.warn.clone());
             if let Some(i) = c.icon {
                 item = item.icon(icon(i));
             }
@@ -229,9 +246,20 @@ fn select_named<T: Clone + PartialEq + 'static>(
 /// A menu entry that is one of several options, `chosen` with a check mark;
 /// add `.icon(..)` and `.on_click(..)`
 pub fn menu_choice(label: SharedString, chosen: bool, disabled: bool) -> PopupMenuItem {
+    menu_choice_warn(label, chosen, disabled, None)
+}
+
+/// A [`menu_choice`] marked wrong: in `warn`'s colour, its text the tooltip
+pub fn menu_choice_warn(
+    label: SharedString,
+    chosen: bool,
+    disabled: bool,
+    warn: Option<(SharedString, gpui_kit::Hsla)>,
+) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         div()
             .id("choice")
+            .when_some(warn.clone(), |d, (why, color)| d.text_color(color).tooltip(stream::tip(why)))
             .test_support()
             .role(Role::MenuItemRadio)
             .aria_label(label.clone())
@@ -383,7 +411,9 @@ pub fn measure_width(width: Rc<Cell<f32>>, view: gpui_kit::EntityId) -> impl Int
 
 /// Secondary text under a label or in a card (`.hint`)
 pub fn hint(s: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(text(s))
+    // min_w_0: a long hint in a wrapping line wraps itself rather than
+    // running over what is beside the line
+    div().min_w_0().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(text(s))
 }
 
 /// A section's label with its hint right after it, in one line that
@@ -397,7 +427,7 @@ pub fn label_hint(label: impl Into<SharedString>, hint_text: impl Into<SharedStr
         .child(div().child(text(label)))
         // Narrower than the hint, the line puts it under the label and
         // wraps it there
-        .child(hint(hint_text, cx).min_w_0())
+        .child(hint(hint_text, cx))
 }
 
 /// Dimmed text (`.muted`)
