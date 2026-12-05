@@ -48,6 +48,7 @@ use le_audio::pacs_ascs::{
 use le_audio::plan::{
     CisPlan, PlannedAse, StreamPlan, choose_streaming_contexts, codec_config_ltvs, source_codec_config_ltvs,
 };
+use le_audio::presets::StreamPreset;
 
 use super::LeDeviceId;
 use super::core::{CON_HANDLE_INVALID, LeCtx, LeDevice};
@@ -445,6 +446,24 @@ pub(crate) fn realign_off() -> bool {
 }
 
 /// Sets the overrides the next CIG is created with (default: none)
+/// The presentation delay asked of the sinks of a low-latency preset
+/// (Target_Latency low), as GMAP's game settings ask: BAP's 40 ms is only
+/// its presets' default, and earbuds that take 8 to 40 ms played LC3 LL
+/// 40 ms after the SDU arrived (issue #86)
+pub const LOW_LATENCY_PRESENTATION_DELAY_US: u32 = 10_000;
+
+/// The sinks' presentation delay for `preset` within `range`, the delays
+/// every sink ASE supports (lowest, highest): the preset's, at most
+/// [`LOW_LATENCY_PRESENTATION_DELAY_US`] for a low-latency preset
+fn sink_presentation_delay(preset: &StreamPreset, range: (u32, u32)) -> u32 {
+    let wanted = if preset.target_latency == TARGET_LATENCY_LOW {
+        preset.presentation_delay_us.min(LOW_LATENCY_PRESENTATION_DELAY_US)
+    } else {
+        preset.presentation_delay_us
+    };
+    wanted.min(range.1).max(range.0)
+}
+
 pub fn set_cig_overrides(o: CigOverrides) {
     *CIG_OVERRIDES.lock().unwrap_or_else(|e| e.into_inner()) = o;
 }
@@ -1123,7 +1142,7 @@ impl Unicast {
                 phy = PHY_1M;
             }
         }
-        let pd = plan.preset.presentation_delay_us.min(range[0].1).max(range[0].0);
+        let pd = sink_presentation_delay(&plan.preset, range[0]);
         let mut latency = [latency[0].max(5), latency[1].max(5)];
         let mut rtn =
             [plan.preset.rtn.min(rtn_pref[0]), src.map_or(plan.preset.rtn, |s| s.preset.rtn).min(rtn_pref[1])];
@@ -2291,6 +2310,20 @@ mod tests {
         }
         let cig = env.cig.clone().unwrap();
         assert_eq!((cig.max_transport_latency_c_to_p, cig.max_transport_latency_p_to_c), (100, 60));
+    }
+
+    #[test]
+    fn a_low_latency_preset_asks_for_the_short_presentation_delay_the_sinks_allow() {
+        let t = PresetTable::default();
+        let (ll, hr, gr) = (t.find("48_6_1").unwrap(), t.find("48_6_2").unwrap(), t.find("48_4_gr").unwrap());
+        // Earbuds that take 8 to 40 ms (issue #86)
+        assert_eq!(sink_presentation_delay(ll, (8_000, 40_000)), 10_000);
+        assert_eq!(sink_presentation_delay(hr, (8_000, 40_000)), 40_000);
+        assert_eq!(sink_presentation_delay(gr, (8_000, 40_000)), 10_000);
+        // Within what the sinks support
+        assert_eq!(sink_presentation_delay(ll, (20_000, 40_000)), 20_000);
+        assert_eq!(sink_presentation_delay(ll, (0, 5_000)), 5_000);
+        assert_eq!(sink_presentation_delay(hr, (0, 0xFF_FFFF)), 40_000);
     }
 
     #[test]
