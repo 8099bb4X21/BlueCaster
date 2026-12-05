@@ -1,9 +1,12 @@
 //! Developer > Debug's "Show unsupported features": the state as if the
 //! adapter and the devices supported everything, so that the parts of the
 //! screens that only show with support can be looked at without the
-//! hardware. Only what the adapter or a device is asked about changes: no
-//! device, profile or setting is added. A press on such a part still goes
-//! to the core, which answers as the real hardware lets it.
+//! hardware. What the adapter or a device is asked about changes, and a
+//! saved classic device without an LE Audio entry gets one with a profile
+//! of its own, so the LE Audio screens have something to show. Neither
+//! exists in the core: a press on such a part still goes to the core, which
+//! answers as the real hardware and its own profiles let it. No setting
+//! changes.
 //!
 //! [`crate::store::Store`] applies it to every state it takes while the
 //! switch is on.
@@ -13,6 +16,7 @@ use ipc::{StreamState, StreamStatus, buds_level};
 
 use crate::codecs::{CODECS, sample_rates};
 use crate::le_presets;
+use crate::profile::{default_profile_name, new_profile, twin_of};
 
 /// The call codecs a hands-free connection can list
 const VOICE_CODECS: [&str; 3] = ["cvsd", "msbc", "lc3_swb"];
@@ -25,6 +29,7 @@ const NOISE_MODES: [NoiseMode; 4] =
 /// nothing more.
 pub fn assume_supported(snap: &mut Snapshot) {
     adapter(&mut snap.adapter);
+    le_sides(snap);
     snap.devices.iter_mut().for_each(device);
     stream(&mut snap.stream);
 }
@@ -34,6 +39,51 @@ fn adapter(a: &mut AdapterState) {
     a.le_audio = Some(true);
     for info in &mut a.adapters {
         info.le_audio = Some(true);
+    }
+}
+
+/// Every saved classic audio device has an LE Audio entry right after it,
+/// and that entry a profile: the classic one's with LE Audio's name
+fn le_sides(snap: &mut Snapshot) {
+    let lone = |devices: &[Device], d: &Device| {
+        d.saved && d.audio && !d.le_audio && !d.hearing_aid && twin_of(devices, &d.address, false).is_none()
+    };
+    let mut i = 0;
+    while i < snap.devices.len() {
+        if lone(&snap.devices, &snap.devices[i]) {
+            let d = &snap.devices[i];
+            let le = Device {
+                le_audio: true,
+                rssi: None,
+                codecs: Vec::new(),
+                sbc: None,
+                codec_caps: Vec::new(),
+                codecs_on_request: Vec::new(),
+                ..d.clone()
+            };
+            snap.devices.insert(i + 1, le);
+            i += 1;
+        }
+        i += 1;
+    }
+    for d in snap.devices.iter().filter(|d| d.saved && d.le_audio && !d.hearing_aid) {
+        let same = |p: &&ipc::Profile| p.device_address.eq_ignore_ascii_case(&d.address);
+        if snap.profiles.iter().filter(same).any(|p| p.le_audio) {
+            continue;
+        }
+        let name = default_profile_name(&d.name, &d.address, true, "");
+        if snap.profiles.iter().any(|p| p.name == name) {
+            continue;
+        }
+        let base = snap.profiles.iter().find(same).cloned().unwrap_or_else(new_profile);
+        snap.profiles.push(ipc::Profile {
+            name,
+            device_address: d.address.clone(),
+            device_name: d.name.clone(),
+            le_audio: true,
+            hearing_aid: false,
+            ..base
+        });
     }
 }
 
@@ -167,6 +217,47 @@ mod tests {
         assert!(known);
         assert_eq!((sinks, mics), le_presets::all());
         assert_eq!(snap.devices[2], aid);
+    }
+
+    #[test]
+    fn a_saved_classic_device_gets_an_le_audio_entry_with_a_profile() {
+        let mut snap = snapshot();
+        // The LE Audio entry of the first device goes; one found only and
+        // one not for audio stay as they are
+        snap.devices.remove(1);
+        let mut found = snap.devices[0].clone();
+        found.address = "22:22:22:22:22:22".into();
+        found.saved = false;
+        let mut other = found.clone();
+        other.address = "33:33:33:33:33:33".into();
+        other.saved = true;
+        other.audio = false;
+        snap.devices.extend([found, other]);
+        let mut classic = new_profile();
+        classic.name = "Classic".into();
+        classic.device_address = "aa:bb:cc:dd:ee:ff".into();
+        classic.volume_sync = "avrcp".into();
+        snap.profiles.push(classic);
+        snap.settings.le_mode = "both".into();
+
+        assume_supported(&mut snap);
+        assert_eq!(snap.devices.len(), 5);
+        let le = &snap.devices[1];
+        assert!(le.le_audio && le.saved && le.codecs.is_empty());
+        assert_eq!((le.address.as_str(), le.name.as_str()), ("AA:BB:CC:DD:EE:FF", "Classic"));
+        assert!(!le.le_presets.is_empty());
+        let p = snap.profiles.iter().find(|p| p.le_audio).unwrap();
+        assert_eq!((p.name.as_str(), p.volume_sync.as_str()), ("Classic LE Audio", "avrcp"));
+        assert_eq!(snap.profiles.len(), 2);
+        // Codecs shows both sides, each with its profile
+        let entries = crate::profile::codecs_entries(&snap);
+        let sides: Vec<_> = entries.iter().filter(|e| e.address == "AA:BB:CC:DD:EE:FF").collect();
+        assert_eq!(sides.iter().map(|e| e.le_audio).collect::<Vec<_>>(), [false, true]);
+        assert!(sides.iter().all(|e| e.profile.is_some()));
+
+        let once = snap.clone();
+        assume_supported(&mut snap);
+        assert_eq!(snap, once);
     }
 
     #[test]
