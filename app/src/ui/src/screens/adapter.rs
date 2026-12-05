@@ -33,8 +33,8 @@ use ui_model::t;
 use ui_model::view::adapter::{
     AfhMode, Tone, UseButton, adapter_use_button, afh_avoided, afh_channels_bad, afh_mode, afh_shown, afh_strictness,
     assign_enabled, assign_hint, chip_card, chip_hint, chip_setting, chosen_missing, custom_firmware, detected_chip,
-    driver_firmware, is_active_adapter, is_chosen_adapter, le_audio_toggle_shown, loader_line, parse_afh_channels,
-    set_adapter_label, show_choice, status_text, status_tone, vendor_box,
+    driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, le_audio_toggle_shown, loader_line,
+    parse_afh_channels, set_adapter_label, show_choice, status_text, status_tone, vendor_box,
 };
 use ui_model::view::shared_radio::{
     SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, can_add_found, can_add_typed, found_line,
@@ -866,6 +866,18 @@ impl Adapter {
                         ))
                     }),
             )
+            // The vendor's driver's firmware and the driver's version (#86)
+            .when_some(driver_firmware_line(a), |d, line| {
+                d.child(
+                    div()
+                        .id(key_id("driver-firmware-line", id))
+                        .font_family(theme::FONT_MONO)
+                        .text_color(p.text_2)
+                        .min_w_0()
+                        .max_w_full()
+                        .child(line),
+                )
+            })
             // The chip setting is one for all adapters: with the one it applies to
             .when(!driver_fw, |d| {
                 if vendor_box(a, s) {
@@ -979,6 +991,23 @@ impl Adapter {
                 .child(body)
                 .into_any_element(),
         }
+    }
+
+    /// Whether the list leaves out USB devices that only look like an
+    /// adapter; off, in case it leaves out an adapter
+    fn filter_toggle(snap: &Snapshot, cx: &App) -> Div {
+        ui::card(cx).child(ui::first_row(ui::toggle(
+            "adapter-filter",
+            t("ui.adapter.filter"),
+            Some(t("ui.adapter.filter_hint").into()),
+            snap.settings.adapter_filter,
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.adapter_filter = v, cx);
+            },
+            cx,
+        )))
     }
 
     /// LE Audio for the whole stack, as Windows has it (issue #86), and
@@ -1392,6 +1421,7 @@ impl Render for Adapter {
                 page = page.child(self.adapter_card(&snap, a, i, chip_at, cx));
             }
         }
+        page = page.child(Adapter::filter_toggle(&snap, cx));
         // No adapter to put it with: on its own, to choose the chip beforehand
         if chip_at.is_none() {
             page = page.child(self.chip_section(&snap, None, cx));

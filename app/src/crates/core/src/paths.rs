@@ -381,6 +381,12 @@ pub fn auracast_code_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("auracast_code.bin")
 }
 
+/// The keys a re-pair took out until the device's next connection settled
+/// them (Service::repair_pairing), encrypted for the Windows user
+pub fn repair_backup_file(config: &Path) -> PathBuf {
+    pairing_dir(config).join("repair_backup.txt")
+}
+
 /// LE keys taken from Windows until a stack with LE adds them (issue #86)
 pub fn windows_le_keys_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("windows_le_keys.txt")

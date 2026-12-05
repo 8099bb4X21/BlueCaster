@@ -174,6 +174,7 @@ pub fn new_profile() -> Profile {
         media_eq: MediaEq::default(),
         call_mic_processing: Default::default(),
         call_media_eq: Default::default(),
+        crossfeed: ipc::CrossfeedSetting::default(),
     }
 }
 

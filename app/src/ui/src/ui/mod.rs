@@ -2,13 +2,14 @@
 //! switches, menus and dialogs in Windows 11's shapes (theme.rs), and the
 //! lines and cards the screens share: [`button`], [`icon_button`],
 //! [`toggle`], [`check`], [`segmented`], [`select`], [`field`], [`section`],
-//! [`banner`], [`nav_row`] and [`help_tip`].
+//! [`banner`], [`nav_line`] and [`help_tip`].
 
 pub mod cable_notes;
 pub mod capture_picker;
 pub mod charts;
 pub mod codec_cards;
 pub mod codec_details;
+pub mod crossfeed;
 pub mod device_picker;
 pub mod device_settings;
 pub mod device_switcher;
@@ -23,6 +24,7 @@ pub mod mic_processing;
 pub mod mixer;
 pub mod paired_devices;
 pub mod pairing_dialog;
+pub mod signal_chain;
 pub mod stream;
 
 use std::cell::{Cell, RefCell};
@@ -131,7 +133,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
     disabled: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    select_named(id.into(), None, value, choices, disabled, on_change)
+    select_named(id.into(), None, value, choices, disabled, false, on_change)
 }
 
 /// A [`select`] with a name for screen readers,
@@ -145,7 +147,20 @@ pub fn select_labelled<T: Clone + PartialEq + 'static>(
     disabled: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    select_named(id.into(), Some(label.into()), value, choices, disabled, on_change)
+    select_named(id.into(), Some(label.into()), value, choices, disabled, false, on_change)
+}
+
+/// A [`select_labelled`] as wide as its place (a column of
+/// [`setting_cells`])
+pub fn select_wide<T: Clone + PartialEq + 'static>(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    value: &T,
+    choices: Vec<Choice<T>>,
+    disabled: bool,
+    on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    select_named(id.into(), Some(label.into()), value, choices, disabled, true, on_change)
 }
 
 fn select_named<T: Clone + PartialEq + 'static>(
@@ -154,6 +169,7 @@ fn select_named<T: Clone + PartialEq + 'static>(
     value: &T,
     choices: Vec<Choice<T>>,
     disabled: bool,
+    wide: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let current = choices.iter().find(|c| c.value == *value).map(|c| c.label.clone()).unwrap_or_default();
@@ -163,6 +179,7 @@ fn select_named<T: Clone + PartialEq + 'static>(
     // The menu opens on the press itself; the click handler does nothing but
     // tell assistive technology that the list can be pressed
     let button = Button::new(id).label(current).dropdown_caret(true).disabled(disabled).on_click(|_, _, _| {});
+    let button = if wide { button.w_full() } else { button };
     let button = match name {
         Some(name) => button.accessibility_label(name),
         None => button,
@@ -467,6 +484,39 @@ pub fn field_stacked(
         .when_some(error, |d, e| d.child(field_error(e, cx)))
 }
 
+/// Several settings side by side in one line of a card (a hairline above
+/// it, as a [`setting_row`]): each a [`cell`], wrapping on a narrow window
+pub fn setting_cells(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap_x(theme::S6)
+        .gap_y(theme::S3)
+        .mx(-theme::S4)
+        .px(theme::S4)
+        .pt(theme::S3)
+        .border_t_1()
+        .border_color(cx.palette().border)
+}
+
+/// The width of a column of [`setting_cells`] lined up with the lines
+/// above and below it
+pub const CELL_COLUMN: Pixels = px(320.);
+
+/// One setting of [`setting_cells`]: its label above its control, an error
+/// under it
+pub fn cell(label: impl Into<SharedString>, error: Option<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .child(div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(label.into()))
+        // A column: a list's popover wrapper stretches, so a wide list fills it
+        .child(div().flex().flex_col().justify_center().min_h(px(32.)).child(control))
+        .when_some(error, |d, e| d.child(field_error(e, cx)))
+}
+
 /// A field's error, told at once by a screen reader as it appears
 fn field_error(message: SharedString, cx: &App) -> Stateful<Div> {
     alert(child_id("field-error", &message), message.clone(), true)
@@ -525,19 +575,7 @@ pub fn nav_line(
         )
 }
 
-/// [`nav_line`] under a hairline across the card: a line of its own
-pub fn nav_row(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    value: impl Into<SharedString>,
-    disabled: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> impl IntoElement {
-    nav_rule(nav_line(id, label, value, disabled, on_click, cx), cx)
-}
-
-/// A line under a hairline across the card (as [`nav_row`] draws its own)
+/// A line (as [`nav_line`]) under a hairline across the card: a line of its own
 pub fn nav_rule(line: impl IntoElement, cx: &App) -> Div {
     let p = cx.palette();
     div().flex().mx(-theme::S4).px(theme::S2).pt(theme::S3).border_t_1().border_color(p.border).child(line)
@@ -579,7 +617,7 @@ pub fn section(title: impl Into<SharedString>, actions: Option<AnyElement>, cx: 
 
 /// A screen: its heading, then its cards, scrolling as one
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Page {
-    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None }
+    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None, footer: None }
 }
 
 /// What [`page`] makes; add the cards with `.child(..)`
@@ -589,6 +627,7 @@ pub struct Page {
     title: SharedString,
     children: Vec<AnyElement>,
     scroll: Option<ScrollHandle>,
+    footer: Option<AnyElement>,
 }
 
 impl Page {
@@ -596,6 +635,12 @@ impl Page {
     /// instead of one the page keeps
     pub fn scroll(mut self, handle: ScrollHandle) -> Self {
         self.scroll = Some(handle);
+        self
+    }
+
+    /// A part kept at the bottom of the page, the rest scrolling above it
+    pub fn footer(mut self, footer: impl IntoElement) -> Self {
+        self.footer = Some(footer.into_any_element());
         self
     }
 }
@@ -613,9 +658,20 @@ impl RenderOnce for Page {
             Some(s) => s,
             None => window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone(),
         };
-        div()
+        let footer = self.footer.map(|f| {
+            div()
+                .flex_none()
+                .px(theme::S6)
+                .pt(theme::S3)
+                .pb(theme::S4)
+                .border_t_1()
+                .border_color(cx.palette().border)
+                .child(f)
+        });
+        let body = div()
             .relative()
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .child(
                 div()
                     .id(self.id)
@@ -636,7 +692,8 @@ impl RenderOnce for Page {
                     )
                     .children(self.children),
             )
-            .vertical_scrollbar(&scroll)
+            .vertical_scrollbar(&scroll);
+        div().size_full().flex().flex_col().child(body).children(footer)
     }
 }
 

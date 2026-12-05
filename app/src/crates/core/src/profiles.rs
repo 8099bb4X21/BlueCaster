@@ -72,6 +72,10 @@ fn is_zero(n: &u8) -> bool {
 fn is_zero_u32(n: &u32) -> bool {
     *n == 0
 }
+fn crossfeed_is_default(c: &ipc::CrossfeedSetting) -> bool {
+    *c == ipc::CrossfeedSetting::default()
+}
+
 fn default_aid_volume() -> i8 {
     crate::asha::DEFAULT_VOLUME
 }
@@ -282,6 +286,10 @@ pub struct Profile {
     /// codec card; none: `media_eq` (written only when set)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub call_media_eq: BTreeMap<String, MediaEq>,
+    /// Crossfeed for this device (developer mode, issue #699; written only
+    /// when not the default)
+    #[serde(skip_serializing_if = "crossfeed_is_default")]
+    pub crossfeed: ipc::CrossfeedSetting,
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
 }
@@ -344,6 +352,7 @@ impl Default for Profile {
             codec_order: Vec::new(),
             media_eq: MediaEq::default(),
             call_media_eq: BTreeMap::new(),
+            crossfeed: ipc::CrossfeedSetting::default(),
             other: BTreeMap::new(),
         }
     }
@@ -649,6 +658,7 @@ impl Profile {
         *self != *new
             && Profile {
                 media_eq: new.media_eq.clone(),
+                crossfeed: new.crossfeed,
                 mic_processing: new.mic_processing,
                 call_media_eq: new.call_media_eq.clone(),
                 call_mic_processing: new.call_mic_processing.clone(),

@@ -18,7 +18,7 @@
 //! highest boost and limits what still goes over, so the curve's shape is
 //! what changes, not the loudness.
 //!
-//! Use: [`media_eq_settings`] (the line on a device, the editor in a dialog);
+//! Use: [`media_eq_button`] (the button on a device, the editor in a dialog);
 //! [`MediaEqEditor`] and [`EqGraph`] are the views inside it. The rules are
 //! ui_model::view::media_eq.
 
@@ -45,6 +45,7 @@ use ui_model::eq::{
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, device_key};
 use ui_model::t;
+use ui_model::view::auracast::MixEq;
 use ui_model::view::media_eq::{
     self as rules, EXPORT_NAME, EqKey, FREQ_FIELD, GAIN_FIELD, GRID_DB, GRID_F, H, KeyAction, PLOT_BOTTOM, PLOT_LEFT,
     PLOT_RIGHT, PLOT_TOP, PREVIEW_MS, Q_FIELD, W, add_at, db_axis_label, eq_controls, field_text, freq_axis_label,
@@ -53,24 +54,21 @@ use ui_model::view::media_eq::{
 
 use crate::app;
 use crate::host;
+use crate::screens::auracast_mixer::AuracastMixer;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, menu_command};
 
-/// A line saying whether the playback EQ is on, with the editor in a dialog
-/// (`MediaEqSettings`)
-pub fn media_eq_settings<'a>(device: &Device, cx: &'a App) -> impl IntoElement + use<'a> {
+/// Whether the playback EQ is on, as a button that opens the editor in a
+/// dialog ("Equalizer: Off ›"), for a line with other settings of the device
+pub fn media_eq_button(device: &Device, cx: &App) -> gpui_kit::component::button::Button {
     let key = device_key(&device.address, device.le_audio);
     let on = entry_of(&key, cx)
         .is_some_and(|e| e.profile.as_ref().is_some_and(|p| p.media_eq.enabled) && !eq_off(&e.address, cx));
-    ui::nav_row(
-        ("media-eq", ui_model_key_hash(&key)),
-        t("eq.title"),
-        t(if on { "ui.state_on" } else { "ui.state_off" }),
-        false,
-        move |_, window, cx| open_editor(key.clone(), window, cx),
-        cx,
-    )
+    let label = format!("{}: {}", t("eq.title"), t(if on { "ui.state_on" } else { "ui.state_off" }));
+    ui::button(("media-eq", ui_model_key_hash(&key)), label, ButtonKind::Default)
+        .icon(icon(IconName::ChevronRight))
+        .on_click(move |_, window, cx| open_editor(key.clone(), window, cx))
 }
 
 /// The editor of the device's EQ (its key) in a dialog
@@ -281,10 +279,12 @@ pub enum EqTarget {
     /// A call codec's own while the microphone runs (Profile.call_media_eq):
     /// the device entry's key, the call codec card
     Call(String, &'static str),
+    /// One of a broadcast's outputs (the Auracast mixer's; heard at once)
+    Mixer(WeakEntity<AuracastMixer>, MixEq),
 }
 
-/// The editor in the dialog (`MediaEqEditor`): a device's EQ by its key, or
-/// a call codec's own
+/// The editor in the dialog (`MediaEqEditor`): a device's EQ by its key, a
+/// call codec's own or a broadcast output's
 pub struct MediaEqEditor {
     target: EqTarget,
     /// What is shown while a change is on its way (dragged, or saved and not
@@ -317,6 +317,11 @@ impl MediaEqEditor {
                 this.preview_now(eq, cx);
             }
         }));
+        if let EqTarget::Mixer(m, _) = &target
+            && let Some(m) = m.upgrade()
+        {
+            subs.push(cx.observe(&m, |_, _, cx| cx.notify()));
+        }
         let graph = cx.new(|cx| EqGraph::new(window, cx));
         subs.push(cx.subscribe_in(&graph, window, |this: &mut Self, _, ev: &EqGraphEvent, _, cx| match ev {
             EqGraphEvent::Select(i) => {
@@ -362,6 +367,22 @@ impl MediaEqEditor {
     fn entry(&self, cx: &App) -> Option<AudioEntry> {
         match &self.target {
             EqTarget::Device(key) | EqTarget::Call(key, _) => entry_of(key, cx),
+            EqTarget::Mixer(..) => None,
+        }
+    }
+
+    /// The mixer's settings (a broadcast output's EQ)
+    fn mix(&self, cx: &App) -> Option<(ipc::AuracastMix, MixEq)> {
+        let EqTarget::Mixer(m, g) = &self.target else { return None };
+        Some((m.upgrade()?.read(cx).state()?.mix.clone(), *g))
+    }
+
+    /// There is somewhere to save it (a device's profile; a broadcast
+    /// output's own, not the fronts' it follows)
+    fn can_save(&self, cx: &App) -> bool {
+        match &self.target {
+            EqTarget::Device(_) | EqTarget::Call(..) => self.entry(cx).is_some(),
+            EqTarget::Mixer(..) => self.mix(cx).is_some_and(|(mix, g)| !g.as_front(&mix)),
         }
     }
 
@@ -373,7 +394,16 @@ impl MediaEqEditor {
                 .and_then(|e| e.profile)
                 .map(|p| p.call_media_eq.get(*card).cloned().unwrap_or(p.media_eq))
                 .unwrap_or_default(),
+            EqTarget::Mixer(..) => self.mix(cx).map(|(mix, g)| g.get(&mix)).unwrap_or_default(),
         }
+    }
+
+    /// A broadcast output's EQ to the mixer (heard at once, saved with it)
+    fn to_mixer(&self, eq: MediaEq, cx: &mut Context<Self>) -> bool {
+        let EqTarget::Mixer(m, g) = &self.target else { return false };
+        let g = *g;
+        let _ = m.update(cx, |m, cx| m.change_eq(g, eq, cx));
+        true
     }
 
     fn eq(&self, cx: &App) -> MediaEq {
@@ -386,6 +416,11 @@ impl MediaEqEditor {
         self.pending_preview = None;
         // The executor's clock: the wall clock, and the test clock in tests
         self.last_preview = Some(cx.background_executor().now());
+        if let Some(d) = self.draft.clone()
+            && self.to_mixer(d, cx)
+        {
+            return;
+        }
         if let Some(d) = self.draft.clone()
             && !self.bypassed
         {
@@ -430,6 +465,9 @@ impl MediaEqEditor {
         self.pending_preview = None;
         self.draft = Some(next.clone());
         cx.notify();
+        if self.to_mixer(next.clone(), cx) {
+            return;
+        }
         let Some(e) = self.entry(cx) else {
             self.draft = None;
             return;
@@ -580,7 +618,7 @@ fn eq_field(label: String, cx: &App) -> Div {
 
 impl Render for MediaEqEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_entry = self.entry(cx).is_some();
+        let has_entry = self.can_save(cx);
         let saved = self.saved(cx);
         if self.draft.as_ref() == Some(&saved) {
             self.draft = None;

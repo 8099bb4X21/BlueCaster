@@ -292,6 +292,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         media_eq: p.media_eq.to_ipc(),
         call_mic_processing: p.call_mic_processing.clone(),
         call_media_eq: p.call_media_eq.iter().map(|(c, e)| (c.clone(), e.to_ipc())).collect(),
+        crossfeed: p.crossfeed,
     }
 }
 
@@ -421,6 +422,7 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.media_eq = MediaEq::from_ipc(&p.media_eq);
     c.call_mic_processing = p.call_mic_processing.iter().map(|(k, m)| (k.clone(), clamp_mic_processing(*m))).collect();
     c.call_media_eq = p.call_media_eq.iter().map(|(k, e)| (k.clone(), MediaEq::from_ipc(e))).collect();
+    c.crossfeed = p.crossfeed;
     c.codec_order = Vec::new();
     let keys = p.codec_order.iter().filter_map(|k| {
         if k.eq_ignore_ascii_case(profiles::APTXAD_LL_CARD) {
@@ -464,7 +466,6 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         mute_output: s.mute_output,
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
-        crossfeed: s.crossfeed,
         developer_mode: s.debug_mode,
         shared_radio_enabled: s.shared_radio_enabled,
         shared_radio_adapter: s.shared_radio_adapter.clone(),
@@ -528,6 +529,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_buffer_margin: s.dev_debug.le_buffer_margin,
             le_realign_off: s.dev_debug.le_realign_off,
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
+            le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -535,6 +537,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         realtek_custom_firmware: s.realtek_custom_firmware,
         adapter_id: s.adapter_id.clone(),
         auracast_adapter_id: s.auracast_adapter_id.clone(),
+        adapter_filter: s.adapter_filter,
         afh: s.afh.clone(),
         remote_sink: s.remote_sink.clone(),
         le_audio_experimental: s.le_audio_experimental,
@@ -675,7 +678,6 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.mute_output = s.mute_output;
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
-    c.crossfeed = s.crossfeed;
     c.debug_mode = s.developer_mode;
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
@@ -748,6 +750,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
         le_realign_off: s.dev_debug.le_realign_off,
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
+        le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -755,6 +758,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.realtek_custom_firmware = s.realtek_custom_firmware;
     c.adapter_id = s.adapter_id.trim().to_string();
     c.auracast_adapter_id = s.auracast_adapter_id.trim().to_string();
+    c.adapter_filter = s.adapter_filter;
     c.afh = s.afh.clone();
     c.remote_sink = s.remote_sink.clone();
     c.le_audio_experimental = s.le_audio_experimental;
@@ -961,7 +965,7 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
 /// The adapters, and whether one seems hung (AdapterState::hung)
 fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo>, bool) {
     let radios = win_sys::bt_radios::radios();
-    let (adapters, unreadable) = bluecaster_core::adapter::scan(false);
+    let (adapters, unreadable) = bluecaster_core::adapter::scan(false, settings.adapter_filter);
     let list: Vec<AdapterInfo> = adapters
         .into_iter()
         .map(|a| {
@@ -1024,11 +1028,19 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
             // Realtek's Windows driver's firmware comes first, with no config
             // file (issue #86): no download is asked for then. Custom
             // firmware: the folder's files as before.
-            let driver_fw = files
-                .as_ref()
-                .and_then(|(fw, _)| bluecaster_core::adapter::realtek_driver_firmware(fw))
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let driver_path = files.as_ref().and_then(|(fw, _)| bluecaster_core::adapter::realtek_driver_firmware(fw));
+            let driver_fw = driver_path.as_ref().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
             let from_driver = driver_fw.is_some() && !settings.realtek_custom_firmware;
+            // The driver's firmware and its version (issue #86): Realtek's
+            // as found now, other vendors' as their loader last read it
+            let driver_firmware = match (&driver_fw, &driver_path) {
+                (Some(name), Some(path)) if from_driver => Some(ipc::DriverFirmware {
+                    files: vec![name.clone()],
+                    version: bt_host::driver_package_version(path),
+                }),
+                _ if driver_fw.is_some() => None,
+                _ => bluecaster_core::adapter::driver_firmware(config_dir, a.device.vid, a.device.pid),
+            };
             if let Some(name) = driver_fw.as_ref().filter(|_| from_driver) {
                 check = Some(chips::FirmwareCheck { present: true, invalid_file: None });
                 file_names = vec![name.clone()];
@@ -1086,6 +1098,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                             .map(str::to_owned)
                     },
                 ),
+                driver_firmware,
             }
         })
         .collect();
@@ -3330,7 +3343,7 @@ impl CoreState {
     pub(crate) fn reload_from_disk(&self) {
         let settings = self.service.reload_saved();
         crate::logging::set_dev(&settings.log());
-        bluecaster_core::crossfeed::apply(settings.crossfeed());
+        self.apply_crossfeed();
         self.publish(Event::Settings(to_ipc_settings(&settings)));
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> =
@@ -3433,6 +3446,41 @@ impl CoreState {
         // Published again only if a scan changed the list meanwhile
         self.refresh_devices();
         Ok(Value::Null)
+    }
+
+    /// device.repair: the pairing keys of the device (every member of its
+    /// coordinated set) go, its name, profiles and settings stay; a session
+    /// with it ends first (its keys are in use) -> how many of its
+    /// addresses had keys on the adapter in use
+    fn repair_device(&self, address: &str, le_audio: bool) -> Result<Value, ErrorInfo> {
+        let Some(addr) = bt_host::parse_addr(address) else {
+            return Err(err("device.invalid_address", "error.invalid_address_format"));
+        };
+        let mut members = vec![addr];
+        if le_audio && let Some(group) = self.service.known_le_sets().group_of(address) {
+            members.extend(group.iter().filter_map(|m| bt_host::parse_addr(m)).filter(|m| *m != addr));
+        }
+        let (_, s) = self.snapshot();
+        let list = profiles::load(&self.config_dir());
+        let of_it = |p: &CoreProfile| {
+            p.le_audio == le_audio && bt_host::parse_addr(&p.device_address).is_some_and(|a| members.contains(&a))
+        };
+        let streaming = s.stream.profile.as_ref().is_some_and(|n| list.iter().any(|p| p.name == *n && of_it(p)));
+        if streaming && s.stream.state != StreamState::Idle {
+            self.service.disconnect_for(self.service.ticket());
+        }
+        // On this adapter only, kept until the next connection: back if it
+        // fails
+        let had = self
+            .service
+            .repair_pairing(&members, le_audio)
+            .map_err(|m| ErrorInfo { code: "device.repair_failed".into(), message: msg(&m) })?;
+        tracing::info!(
+            "device {}: pairing taken out ({had} of {} address(es) had keys); the next connection pairs anew",
+            bt_host::addr_str(&addr),
+            members.len()
+        );
+        Ok(Value::from(had))
     }
 
     /// The virtual cables taken into use (issue #86): once one came after it
@@ -3552,16 +3600,29 @@ impl CoreState {
     fn save_settings(&self, s: CoreSettings) -> Result<(), ErrorInfo> {
         s.save(&self.config_dir()).map_err(|_| err("settings.save_failed", "error.settings_save"))?;
         crate::logging::set_dev(&s.log());
-        bluecaster_core::crossfeed::apply(s.crossfeed());
         let ui = to_ipc_settings(&s);
         let hid_on = s.hid_host();
         self.service.set_settings(s);
+        // Developer mode on / off: the crossfeed of the profile in use
+        self.apply_crossfeed();
         self.publish(Event::Settings(ui));
         // Turned off: the keyboards and mice found are out of date
         if !hid_on && !self.snapshot().1.hid_candidates.is_empty() {
             self.publish(Event::HidCandidates(Vec::new()));
         }
         Ok(())
+    }
+
+    /// The crossfeed of the profile streaming (none without one), as the
+    /// settings say now: developer mode on or off
+    fn apply_crossfeed(&self) {
+        let (_, s) = self.snapshot();
+        let saved = s
+            .stream
+            .profile
+            .as_deref()
+            .and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
     }
 
     /// The Bluetooth LE keyboards and mice of a scan; published if they
@@ -3930,7 +3991,7 @@ impl CoreState {
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(saved.as_ref().filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq));
-        bluecaster_core::crossfeed::apply(self.service.settings().crossfeed());
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
         bluecaster_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
@@ -4063,6 +4124,7 @@ impl CoreState {
         let (call_eq, call_mic) = in_order.call_sound(s.stream.voice.as_ref());
         if restart_after_save(&s.stream, &key) {
             media_eq::apply((!self.eq_off(&in_order.device_address)).then_some(&call_eq));
+            bluecaster_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().debug_mode);
             bluecaster_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             bluecaster_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
@@ -4820,6 +4882,9 @@ impl CoreState {
             Method::DeviceForget { address, le_audio } => {
                 blocking(Box::new(move |me| me.forget_device(&address, le_audio == Some(true)))).await
             }
+            Method::DeviceRepair { address, le_audio } => {
+                blocking(Box::new(move |me| me.repair_device(&address, le_audio == Some(true)))).await
+            }
             Method::DeviceForgetCodecs { address } => {
                 if bt_host::parse_addr(&address).is_none() {
                     return Err(err("device.invalid_address", "error.invalid_address_format"));
@@ -5115,6 +5180,7 @@ impl CoreState {
                     let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
+                    let filter_toggled = base.adapter_filter != merged.adapter_filter;
                     let developer_off = base.debug_mode && !merged.debug_mode;
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let sync_toggled =
@@ -5135,6 +5201,10 @@ impl CoreState {
                     }
                     if chip {
                         me.reload_adapter();
+                    }
+                    // The adapter list is the one of the old rules
+                    if filter_toggled {
+                        me.refresh_adapters();
                     }
                     if hotkey_changed {
                         me.apply_resync_hotkey();
@@ -5970,6 +6040,7 @@ mod tests {
             address: None,
             bt_version: None,
             windows_name: None,
+            driver_firmware: None,
         }
     }
 
@@ -6690,7 +6761,7 @@ mod tests {
         assert_eq!(codec_stop_text("en", &stop("opus05", ipc::CodecStopKind::Refused)), "Opus (PipeWire) was refused");
         assert_eq!(codec_stop_text("ja", &stop("ldac", ipc::CodecStopKind::Unsupported)), "LDAC 非対応");
         // Every language has all four
-        for lang in ["ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru"] {
+        for lang in ["ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru", "tr", "pt-BR"] {
             for key in [
                 "status.codec_stop_unsupported",
                 "status.codec_stop_settings_unsupported",

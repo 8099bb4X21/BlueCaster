@@ -158,6 +158,21 @@ pub struct AdapterInfo {
     /// neither is known
     #[serde(default)]
     pub windows_name: Option<String>,
+    /// The firmware BlueCaster loads from the vendor's Windows driver on
+    /// this PC, as its loader last read it (remembered) or, for Realtek's
+    /// driver firmware, as found now; None if it comes from elsewhere
+    #[serde(default)]
+    pub driver_firmware: Option<DriverFirmware>,
+}
+
+/// Firmware from a vendor's Windows driver ([`AdapterInfo::driver_firmware`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct DriverFirmware {
+    /// The firmware file names ("BT_RAM_CODE_MT7925_1_1_hdr.bin")
+    pub files: Vec<String>,
+    /// The driver package's version ("26.40.3.69"), if its INF tells it
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// A Realtek firmware pair found in the settings folder
@@ -973,13 +988,36 @@ pub struct AuracastMix {
     /// Per output: polarity inverted
     pub invert: Vec<bool>,
     /// 2.1 broadcast: the crossover between the fronts and the subwoofer
-    /// (Hz, 40 to 500; 0 or missing: 80)
+    /// (Hz, 40 to 500; 0 or missing: 80): the fronts' high pass, and the
+    /// subwoofer's low pass unless `sub_crossover_hz`
     pub crossover_hz: f32,
+    /// 2.1 broadcast: the subwoofer's low pass apart from the fronts' (Hz,
+    /// 40 to 500; 0 or missing: at `crossover_hz`)
+    pub sub_crossover_hz: f32,
     /// 2.1 broadcast: the fronts play the full range (no high pass)
     pub mains_full_range: bool,
     /// Auto without a subwoofer: per output, the LFE goes to it (missing:
     /// the fronts)
     pub full_range: Vec<bool>,
+    /// Stereo width of each pair of outputs after the matrix, below and
+    /// above `width_split_hz`: 1 as it is, 0 mono, 2 the difference between
+    /// the sides doubled (missing: 1)
+    pub width: Vec<f32>,
+    /// The rear pair's width (RL RR), as `width` (empty or missing: the
+    /// front's)
+    pub width_rear: Vec<f32>,
+    /// Where the low width gives way to the high one (Hz, 100 to 2000; 0
+    /// or missing: 300)
+    pub width_split_hz: f32,
+    /// The rear pair's split while `width_rear` is set (Hz; 0 or missing:
+    /// `width_split_hz`)
+    pub width_rear_split_hz: f32,
+    /// The broadcast's equalizers: the fronts', the rear's and the centre's
+    /// (None or missing: the fronts'), the subwoofer's. Not for TWS.
+    pub eq_front: MediaEq,
+    pub eq_rear: Option<MediaEq>,
+    pub eq_center: Option<MediaEq>,
+    pub eq_sub: MediaEq,
     /// Listening tests, per input (8) and per output (4): only the soloed
     /// ones are heard when any is, the muted ones never. Not saved.
     pub solo_in: Vec<bool>,
@@ -1273,6 +1311,37 @@ pub struct Profile {
     /// codec card (as `call_mic_processing`); none: `media_eq`
     #[serde(default)]
     pub call_media_eq: std::collections::BTreeMap<String, MediaEq>,
+    /// Crossfeed for this device (developer mode): a change saved while it
+    /// streams takes effect without reconnecting
+    #[serde(default)]
+    pub crossfeed: CrossfeedSetting,
+}
+
+/// A device's crossfeed (issue #699): on or off, and the preset (kept while
+/// off). In force only in developer mode, on stereo streams.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct CrossfeedSetting {
+    pub enabled: bool,
+    /// Default, ChuMoy or JanMeier (Off reads as Default)
+    pub preset: Crossfeed,
+}
+
+impl Default for CrossfeedSetting {
+    fn default() -> Self {
+        CrossfeedSetting { enabled: false, preset: Crossfeed::Default }
+    }
+}
+
+impl CrossfeedSetting {
+    /// The preset that plays, None while off
+    pub fn in_force(&self) -> Option<Crossfeed> {
+        match (self.enabled, self.preset) {
+            (false, _) => None,
+            (true, Crossfeed::Off) => Some(Crossfeed::Default),
+            (true, p) => Some(p),
+        }
+    }
 }
 
 /// What is done to the headset microphone before apps get it
@@ -1537,6 +1606,8 @@ pub struct DevDebug {
     pub le_realign_off: bool,
     /// The LE Audio microphone's preset, taken as it is; empty: as planned
     pub le_mic_preset: String,
+    /// The LE Audio media preset, taken as it is; empty: as planned
+    pub le_media_preset: String,
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,
@@ -1568,12 +1639,14 @@ impl Default for DevLog {
     }
 }
 
-/// Developer > Crossfeed (issue #699): how much of each channel the other
-/// ear hears, for headphones. The presets are bs2b's: the cut frequency and
-/// how far under the channel's own the other one arrives below it.
+/// A crossfeed preset (issue #699): how much of each channel the other ear
+/// hears, for headphones. The presets are bs2b's: the cut frequency and how
+/// far under the channel's own the other one arrives below it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Crossfeed {
+    /// None (3.0.5-beta.11's global setting off; a profile's `preset` is
+    /// never this)
     #[default]
     Off,
     /// 700 Hz, 4.5 dB
@@ -1666,10 +1739,6 @@ pub struct Settings {
     /// is on
     #[serde(default)]
     pub all_audio_devices: bool,
-    /// Developer > Crossfeed for stereo streams (off by default), in force
-    /// while developer_mode is on; a change applies to the stream running
-    #[serde(default)]
-    pub crossfeed: Crossfeed,
     /// Developer mode: receiver test, HCI capture, debug details
     pub developer_mode: bool,
     /// Adapter > Share with Windows (experimental): sharing is on. In
@@ -1756,6 +1825,11 @@ pub struct Settings {
     /// each with the codec chosen for it (read when the next stream starts)
     #[serde(default = "yes")]
     pub auto_codec: bool,
+    /// Adapters > "Hide devices that are not Bluetooth adapters" (on by
+    /// default): off, the adapter list shows USB devices that only look
+    /// like an adapter too
+    #[serde(default = "yes")]
+    pub adapter_filter: bool,
     /// Developer mode: keyboards and mice through BlueCaster (experimental,
     /// issue #413), in force while developer_mode is on. settings.set can
     /// only turn it off; hid.enable turns it on.
@@ -2686,6 +2760,17 @@ pub enum Method {
     /// or false: the classic one)
     #[serde(rename = "device.forget")]
     DeviceForget {
+        address: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        le_audio: Option<bool>,
+    },
+    /// Forgets a saved device's pairing keys alone (its name, profiles and
+    /// settings stay): its next connection pairs anew, the device in
+    /// pairing mode; `le_audio` as in device.forget -> how many of its
+    /// addresses had keys on the adapter in use (0: nothing was removed)
+    #[serde(rename = "device.repair")]
+    DeviceRepair {
         address: String,
         #[ts(optional = nullable)]
         #[serde(default)]

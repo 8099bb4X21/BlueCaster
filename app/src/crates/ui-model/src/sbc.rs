@@ -281,6 +281,7 @@ pub(crate) mod mock {
             media_eq: MediaEq::default(),
             call_mic_processing: Default::default(),
             call_media_eq: Default::default(),
+            crossfeed: ipc::CrossfeedSetting::default(),
         }
     }
 

@@ -28,6 +28,27 @@ pub struct Devices {
     /// The page's scrolling: the picker scrolls it once to the device in
     /// use, else the one used last
     scroll: ScrollHandle,
+    /// The picker's card to add devices, kept at the bottom of the page
+    add: Entity<AddDevices>,
+}
+
+/// The card to add devices of [`Devices`]' picker, drawn apart from its list
+struct AddDevices {
+    picker: Entity<DevicePicker>,
+}
+
+impl AddDevices {
+    fn new(picker: Entity<DevicePicker>, cx: &mut Context<Self>) -> AddDevices {
+        cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+        AddDevices { picker }
+    }
+}
+
+impl Render for AddDevices {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(snap) = app::core(cx).read(cx).snap().cloned() else { return div() };
+        self.picker.update(cx, |p, cx| p.add_card(&snap, window, cx))
+    }
 }
 
 impl Devices {
@@ -49,7 +70,7 @@ impl Devices {
             }
         })
         .detach();
-        let props = DevicePickerProps { manage: true, settings: true, ..Default::default() };
+        let props = DevicePickerProps { manage: true, settings: true, add_apart: true, ..Default::default() };
         let scroll = ScrollHandle::new();
         let anchor = ScrollAnchor::for_handle(scroll.clone());
         let picker = cx.new(|cx| {
@@ -57,7 +78,8 @@ impl Devices {
             p.scroll_to_focus(anchor);
             p
         });
-        let mut this = Devices { core, devices: None, audio_key, picker, scroll };
+        let add = cx.new(|cx| AddDevices::new(picker.clone(), cx));
+        let mut this = Devices { core, devices: None, audio_key, picker, scroll, add };
         this.load(cx);
         this
     }
@@ -139,6 +161,10 @@ impl Render for Devices {
             }))
             .child(all_devices(&settings, cx))
             .child(self.picker.clone())
+            .footer(self.add.clone())
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod layout_tests;
