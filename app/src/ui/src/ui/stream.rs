@@ -419,6 +419,22 @@ impl Render for VolumeControl {
 pub fn battery_level(id: impl Into<ElementId>, percent: Option<u8>, sub: bool, cx: &App) -> AnyElement {
     let p = cx.palette();
     let level = model::battery_level(percent);
+    let number = if percent.is_some() { format!("{level}%") } else { "?".to_owned() };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(theme::S2)
+        .child(battery_symbol(percent, cx))
+        .child(div().when(sub, |d| d.text_color(p.text_2)).child(number))
+        .when(percent.is_none(), |d| d.tooltip(tip(t("ui.home.battery_refused_tip"))))
+        .into_any_element()
+}
+
+/// The small battery alone, filled and coloured with `percent`
+fn battery_symbol(percent: Option<u8>, cx: &App) -> Div {
+    let p = cx.palette();
+    let level = model::battery_level(percent);
     let color = match model::battery_tone(percent) {
         BatteryTone::Unknown => p.text_2,
         BatteryTone::Bad => p.bad,
@@ -440,16 +456,7 @@ pub fn battery_level(id: impl Into<ElementId>, percent: Option<u8>, sub: bool, c
                 .child(div().h_full().w(px(15. * f32::from(level) / 100.)).rounded(px(1.5)).bg(color)),
         )
         .child(div().w(px(2.)).h(px(5.)).rounded_r(px(1.)).bg(color.opacity(0.7)));
-    let number = if percent.is_some() { format!("{level}%") } else { "?".to_owned() };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(theme::S2)
-        .child(symbol)
-        .child(div().when(sub, |d| d.text_color(p.text_2)).child(number))
-        .when(percent.is_none(), |d| d.tooltip(tip(t("ui.home.battery_refused_tip"))))
-        .into_any_element()
+    symbol
 }
 
 /// Earbuds that report each bud and the case (AirPods): "Left 80%
@@ -461,6 +468,9 @@ pub fn bud_batteries(_key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElemen
         return None;
     }
     let p = *cx.palette();
+    // One battery in front, as low as the lower bud (not the case: it
+    // charges them)
+    let lowest = s.buds.as_ref().and_then(|b| [b.left, b.right].into_iter().flatten().map(|x| x.percent.min(100)).min());
     Some(
         div()
             .flex()
@@ -469,6 +479,7 @@ pub fn bud_batteries(_key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElemen
             // Close lines when they wrap (#595)
             .gap_x(theme::S3)
             .gap_y(theme::S1)
+            .child(battery_symbol(lowest, cx))
             // The number alone, coloured when low: three batteries fit one
             // line of a narrow card
             .children(parts.into_iter().map(|part| {
