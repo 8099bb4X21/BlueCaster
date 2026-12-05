@@ -446,19 +446,20 @@ pub(crate) fn realign_off() -> bool {
 }
 
 /// Sets the overrides the next CIG is created with (default: none)
-/// The presentation delay asked of the sinks of a low-latency preset
-/// (Target_Latency low), as GMAP's game settings ask: BAP's 40 ms is only
-/// its presets' default, and earbuds that take 8 to 40 ms played LC3 LL
-/// 40 ms after the SDU arrived (issue #86)
+/// The presentation delay LC3 LL asks of the sinks of a low-latency
+/// preset (Target_Latency low), as GMAP's game settings ask: BAP's 40 ms
+/// is only its presets' default, and earbuds that take 8 to 40 ms played
+/// LC3 LL 40 ms after the SDU arrived (issue #86)
 pub const LOW_LATENCY_PRESENTATION_DELAY_US: u32 = 10_000;
 
 /// The sinks' presentation delay for `preset` within `range`, the delays
-/// every sink ASE supports (lowest, highest): the preset's, at most
-/// [`LOW_LATENCY_PRESENTATION_DELAY_US`] for a low-latency preset, but
-/// not below `preferred_min`, the lowest delay every sink ASE prefers
-/// (0: none named one)
-fn sink_presentation_delay(preset: &StreamPreset, range: (u32, u32), preferred_min: u32) -> u32 {
-    let wanted = if preset.target_latency == TARGET_LATENCY_LOW {
+/// every sink ASE supports (lowest, highest): the preset's. With
+/// `low_latency` (LC3 LL, not a preset chosen by hand: that one keeps its
+/// own delay) a low-latency preset asks for at most
+/// [`LOW_LATENCY_PRESENTATION_DELAY_US`], but not below `preferred_min`,
+/// the lowest delay every sink ASE prefers (0: none named one)
+fn sink_presentation_delay(preset: &StreamPreset, low_latency: bool, range: (u32, u32), preferred_min: u32) -> u32 {
+    let wanted = if low_latency && preset.target_latency == TARGET_LATENCY_LOW {
         preset.presentation_delay_us.min(LOW_LATENCY_PRESENTATION_DELAY_US.max(preferred_min))
     } else {
         preset.presentation_delay_us
@@ -568,6 +569,10 @@ pub trait UnicastEnv {
     /// The CCIDs of the modules for Enable with these contexts
     fn ccids(&mut self, contexts: u16) -> Vec<u8>;
     fn cig_create(&mut self, params: &CigParams) -> u8;
+    /// LC3 LL is chosen (`BtHost::le_low_latency`)
+    fn low_latency(&self) -> bool {
+        false
+    }
     /// Developer > Debug's CIG values ([`set_cig_overrides`])
     fn cig_overrides(&self) -> CigOverrides {
         cig_overrides()
@@ -1149,7 +1154,7 @@ impl Unicast {
                 phy = PHY_1M;
             }
         }
-        let pd = sink_presentation_delay(&plan.preset, range[0], preferred_pd_min);
+        let pd = sink_presentation_delay(&plan.preset, env.low_latency(), range[0], preferred_pd_min);
         let mut latency = [latency[0].max(5), latency[1].max(5)];
         let mut rtn =
             [plan.preset.rtn.min(rtn_pref[0]), src.map_or(plan.preset.rtn, |s| s.preset.rtn).min(rtn_pref[1])];
@@ -2320,21 +2325,24 @@ mod tests {
     }
 
     #[test]
-    fn a_low_latency_preset_asks_for_the_short_presentation_delay_the_sinks_allow() {
+    fn lc3_ll_asks_for_the_short_presentation_delay_the_sinks_allow() {
         let t = PresetTable::default();
         let (ll, hr, gr) = (t.find("48_6_1").unwrap(), t.find("48_6_2").unwrap(), t.find("48_4_gr").unwrap());
         // Earbuds that take 8 to 40 ms (issue #86)
-        assert_eq!(sink_presentation_delay(ll, (8_000, 40_000), 0), 10_000);
-        assert_eq!(sink_presentation_delay(hr, (8_000, 40_000), 0), 40_000);
-        assert_eq!(sink_presentation_delay(gr, (8_000, 40_000), 0), 10_000);
+        assert_eq!(sink_presentation_delay(ll, true, (8_000, 40_000), 0), 10_000);
+        assert_eq!(sink_presentation_delay(hr, true, (8_000, 40_000), 0), 40_000);
+        assert_eq!(sink_presentation_delay(gr, true, (8_000, 40_000), 0), 10_000);
         // Within what the sinks support
-        assert_eq!(sink_presentation_delay(ll, (20_000, 40_000), 0), 20_000);
-        assert_eq!(sink_presentation_delay(ll, (0, 5_000), 0), 5_000);
-        assert_eq!(sink_presentation_delay(hr, (0, 0xFF_FFFF), 0), 40_000);
+        assert_eq!(sink_presentation_delay(ll, true, (20_000, 40_000), 0), 20_000);
+        assert_eq!(sink_presentation_delay(ll, true, (0, 5_000), 0), 5_000);
+        assert_eq!(sink_presentation_delay(hr, true, (0, 0xFF_FFFF), 0), 40_000);
         // Not below what the sinks prefer, up to the preset's own delay
-        assert_eq!(sink_presentation_delay(ll, (8_000, 40_000), 20_000), 20_000);
-        assert_eq!(sink_presentation_delay(ll, (8_000, 60_000), 50_000), 40_000);
-        assert_eq!(sink_presentation_delay(hr, (8_000, 40_000), 20_000), 40_000);
+        assert_eq!(sink_presentation_delay(ll, true, (8_000, 40_000), 20_000), 20_000);
+        assert_eq!(sink_presentation_delay(ll, true, (8_000, 60_000), 50_000), 40_000);
+        assert_eq!(sink_presentation_delay(hr, true, (8_000, 40_000), 20_000), 40_000);
+        // A preset chosen by hand keeps its own delay
+        assert_eq!(sink_presentation_delay(ll, false, (8_000, 40_000), 0), 40_000);
+        assert_eq!(sink_presentation_delay(gr, false, (8_000, 40_000), 0), 10_000);
     }
 
     #[test]
