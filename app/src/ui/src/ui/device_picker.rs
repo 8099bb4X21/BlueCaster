@@ -968,7 +968,7 @@ impl DevicePicker {
         let mode = (self.props.manage && !self.props.saved_only)
             .then(|| crate::screens::adapter::le_mode_pick(snap))
             .flatten()
-            .map(|pick| div().id("scan-le-mode").tooltip(super::stream::tip(t("ui.adapter.le_mode_hint"))).child(pick));
+            .map(|pick| div().id("scan-le-mode").child(pick));
         // Beside Scan in the card to add devices: the saved devices it found
         // too
         let show_saved = (self.props.manage && !self.props.saved_only).then(|| {

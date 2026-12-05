@@ -1269,7 +1269,6 @@
   "ui.adapter.le_mode_classic": "클래식",
   "ui.adapter.le_mode_le": "LE Audio",
   "ui.adapter.le_mode_both": "둘 다",
-  "ui.adapter.le_mode_hint": "둘 다: 장치마다 항목 하나. 기본 모드로 연결되지 않으면 다른 모드를 시도합니다(실험적).",
   "ui.adapter.rename": "이름 변경",
   "ui.adapter.rename_label": "이름",
   "ui.adapter.rename_hint": "BlueCaster에서만 표시됩니다. 비워 두면 Windows 이름(%s)을 사용합니다.",

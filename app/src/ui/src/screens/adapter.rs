@@ -1017,12 +1017,9 @@ impl Adapter {
         let mut rows = Vec::new();
         if let Some(pick) = le_mode_pick(snap) {
             rows.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::S2)
-                    .child(ui::label_hint(t("ui.adapter.le_mode"), t("ui.adapter.le_mode_hint"), cx))
-                    .child(div().child(pick)),
+                ui::setting_row(cx)
+                    .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
+                    .child(div().flex_none().child(pick)),
             );
         }
         if snap.settings.developer_mode {

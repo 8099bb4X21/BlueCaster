@@ -442,8 +442,8 @@ impl Render for Codecs {
         let options = match snap_now.as_ref().and_then(crate::screens::adapter::le_mode_pick) {
             Some(pick) => options.child(
                 ui::setting_row(cx)
-                    .child(ui::label_hint(t("ui.adapter.le_mode"), t("ui.adapter.le_mode_hint"), cx))
-                    .child(pick),
+                    .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
+                    .child(div().flex_none().child(pick)),
             ),
             None => options,
         };
@@ -848,7 +848,10 @@ fn device_head(key: &str, name: &str, macs: &[String], state: StreamState, extra
                 // As wide as a name and its address need before what is
                 // beside it wraps
                 .min_w(px(HEAD_NAME_MIN))
-                .child(div().text_size(theme::FS_LARGE).font_weight(FontWeight::SEMIBOLD).child(name))
+                // A long name ends in "…" instead of running over the EQ
+                .child(
+                    div().min_w_0().truncate().text_size(theme::FS_LARGE).font_weight(FontWeight::SEMIBOLD).child(name),
+                )
                 .when(!macs.is_empty(), |d| {
                     d.child(div().text_color(p.text_2).child(format!("({})", macs.join(", "))))
                 }),

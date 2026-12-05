@@ -1269,7 +1269,6 @@
   "ui.adapter.le_mode_classic": "Classic",
   "ui.adapter.le_mode_le": "LE Audio",
   "ui.adapter.le_mode_both": "Both",
-  "ui.adapter.le_mode_hint": "Both: one entry per device; if its default mode fails, the other one is tried (experimental).",
   "ui.adapter.rename": "Rename",
   "ui.adapter.rename_label": "Name",
   "ui.adapter.rename_hint": "Shown in BlueCaster only. Leave empty to use the Windows name (%s).",
