@@ -64,9 +64,16 @@ pub fn device_pick(device: &Device, cx: &App) -> Option<AnyElement> {
             .items_center()
             .gap(theme::S2)
             .child(t("ui.dev.crossfeed"))
-            .child(ui::select_labelled(id, t("ui.dev.crossfeed"), &value, choices(), false, move |v: &Crossfeed, _, cx| {
-                save(&entry, chosen(cur, *v), cx).detach();
-            }))
+            .child(ui::select_labelled(
+                id,
+                t("ui.dev.crossfeed"),
+                &value,
+                choices(),
+                false,
+                move |v: &Crossfeed, _, cx| {
+                    save(&entry, chosen(cur, *v), cx).detach();
+                },
+            ))
             .into_any_element(),
     )
 }

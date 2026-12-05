@@ -250,7 +250,7 @@ fn shown(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, id: &str)
 }
 
 #[gpui_kit::test]
-fn hide_this_codec_in_its_settings_takes_its_card_away(cx: &mut TestAppContext) {
+fn hide_this_codec_in_its_settings_keeps_its_card_here(cx: &mut TestAppContext) {
     let (mut h, w, _view) = open(cx, false, "sbc");
     assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-aac-more")));
     h.on(cx, w, |window, cx| window.click(SharedString::from(format!("codec-{ADDR}-aac-more")), cx));
@@ -260,8 +260,9 @@ fn hide_this_codec_in_its_settings_takes_its_card_away(cx: &mut TestAppContext) 
     assert_eq!(saved["device_modes"][ADDR]["codecs_off"], json!(["aac"]));
     h.on(cx, w, |window, cx| window.press("escape", cx));
     h.settle(cx);
-    // Only the supported codecs shown: the card hidden goes, the chosen one stays
-    assert!(!shown(&mut h, cx, w, &format!("codec-{ADDR}-aac-more")));
+    // Only the supported codecs shown: the card hidden stays (tagged; Home
+    // leaves it out), the way back to it
+    assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-aac-more")));
     assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-sbc-more")));
 }
 

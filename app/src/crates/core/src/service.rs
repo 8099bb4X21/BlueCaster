@@ -1144,9 +1144,9 @@ impl Inner {
         !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter())
     }
 
-    /// Settings::adapter_filter
+    /// Settings::adapter_filter as it applies (outside developer mode: on)
     fn adapter_filter(&self) -> bool {
-        self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on()
     }
 
     /// The broadcast's stack is up: the adapter it opened is the one a

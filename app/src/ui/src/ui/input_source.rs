@@ -227,18 +227,19 @@ impl Render for InputSource {
                 busy || off,
                 cx.listener(|this, id: &String, _, cx| this.choose(id, cx)),
             )))
-            .child(super::segmented(
-                "mic-mode",
-                &v.mode,
-                modes,
-                cx.listener(|this, m: &HeadsetMode, _, cx| this.choose_mode(*m, cx)),
-            ))
+            // Right after the list, as on the output side
             .when_some(self.refresh.clone(), |d, refresh| {
                 d.child(
                     super::icon_button("mic-refresh", IconName::ArrowSync, t("capture.app_refresh"))
                         .on_click(move |_, _, cx| refresh(cx)),
                 )
-            });
+            })
+            .child(super::segmented(
+                "mic-mode",
+                &v.mode,
+                modes,
+                cx.listener(|this, m: &HeadsetMode, _, cx| this.choose_mode(*m, cx)),
+            ));
         let processing = v.shown.mic_processing;
         // The processing's dialog reads it again whenever the core changes
         let weak = cx.entity().downgrade();
@@ -271,9 +272,9 @@ impl Render for InputSource {
                 });
             }
             InputPart::Processing => {
-                // Its text in line with the other column's (the line pads
-                // its own text)
-                return div().mx(-theme::S2).child(mic_processing_row(
+                // Its text in line with the lines above it (the line pads
+                // its own text for its hover), inside the half
+                return div().flex().mx(-theme::S2).child(mic_processing_row(
                     "mic-processing",
                     &processing,
                     off,

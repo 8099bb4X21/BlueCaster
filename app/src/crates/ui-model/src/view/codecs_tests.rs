@@ -870,15 +870,16 @@ fn le_audio_has_lc3_and_its_low_latency_card_their_rates_the_streams() {
 }
 
 #[test]
-fn codecs_the_user_hid_leave_the_supported_ones_but_come_back_with_every_codec() {
+fn codecs_the_user_hid_stay_on_codecs_tagged_with_only_supported_ones_shown() {
     let mut snap = snapshot();
     let modes = ipc::DeviceModes { codecs_off: vec!["aac".into(), "ldac".into()], ..Default::default() };
     snap.settings.device_modes.insert(XM5.into(), modes);
-    // LDAC is the one chosen: it stays, marked hidden
+    // Only supported codecs shown: the hidden ones stay, marked (the only
+    // way back to them; Home leaves them out)
     let wh = cards(&snap, XM5, true);
-    assert_eq!(ids(&wh), ["ldac", "sbc"]);
-    assert!(wh.cards[0].hidden && !wh.cards[1].hidden);
-    // Every codec shown: the hidden ones too, marked
+    assert_eq!(ids(&wh), ["ldac", "aac", "sbc"]);
+    assert!(wh.cards[0].hidden && wh.cards[1].hidden && !wh.cards[2].hidden);
+    // Every codec shown: the same
     let all = cards(&snap, XM5, false);
     assert!(all.cards.iter().any(|c| c.id == "aac" && c.hidden));
     // The order stays the default one: no Reset
@@ -886,12 +887,10 @@ fn codecs_the_user_hid_leave_the_supported_ones_but_come_back_with_every_codec()
 }
 
 #[test]
-fn le_audio_cards_the_user_hid_leave_unless_chosen() {
+fn le_audio_cards_the_user_hid_stay_tagged() {
     let off = vec!["lc3_ll".to_owned(), "lc3_manual".to_owned()];
-    let shown = |picked, hide| le_cards(&off, picked, hide).iter().map(|(c, h)| (c.id, *h)).collect::<Vec<_>>();
-    assert_eq!(shown("lc3", true), [("lc3", false)]);
-    assert_eq!(shown("lc3_ll", true), [("lc3", false), ("lc3_ll", true)]);
-    assert_eq!(shown("lc3", false).len(), LE_CARDS.len());
+    let shown = le_cards(&off).iter().map(|(c, h)| (c.id, *h)).collect::<Vec<_>>();
+    assert_eq!(shown, [("lc3", false), ("lc3_ll", true), ("lc3_manual", true)]);
 }
 
 #[test]

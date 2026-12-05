@@ -219,8 +219,8 @@ pub struct CardView {
     pub selected: bool,
     /// Its tag (None: untagged)
     pub support: Option<CodecSupport>,
-    /// Hidden by the user (DeviceModes.codecs_off): shown only with every
-    /// codec shown, or while it is the one chosen
+    /// Hidden by the user (DeviceModes.codecs_off): left out on Home,
+    /// tagged here
     pub hidden: bool,
 }
 
@@ -253,12 +253,11 @@ pub fn device_cards(
     let picked = picked_codec(snap, entry, auto_all, &order);
     let off = crate::profile::device_modes(&snap.settings, &entry.address).codecs_off;
     // Opus 05's and SSC's cards only in developer mode (issue #86); hidden,
-    // they keep their place in the order. The codecs the user hid go with
-    // the unsupported ones (the one chosen stays).
+    // they keep their place in the order. The codecs the user hid stay,
+    // tagged: Home leaves them out, this page is the way back.
     let ids: Vec<&'static str> = offered_codecs(&order, snap.settings.developer_mode)
         .into_iter()
         .filter(|id| codec_shown(id, picked.as_deref(), known, hide, on_request))
-        .filter(|id| !(hide && hidden_by_user(&off, id) && picked.as_deref() != Some(*id)))
         .collect();
     let cards = ids
         .iter()
@@ -416,14 +415,10 @@ pub fn hidden_by_user(off: &[String], id: &str) -> bool {
     off.iter().any(|c| c == id)
 }
 
-/// LE Audio's cards shown, each with whether the user hid it: with `hide`
-/// on, those hidden go (the one chosen, `picked`, stays)
-pub fn le_cards(off: &[String], picked: &str, hide: bool) -> Vec<(FixedCard, bool)> {
-    LE_CARDS
-        .iter()
-        .map(|c| (*c, hidden_by_user(off, c.id)))
-        .filter(|(c, hidden)| !(hide && *hidden && c.id != picked))
-        .collect()
+/// LE Audio's cards, each with whether the user hid it (tagged here, left
+/// out on Home)
+pub fn le_cards(off: &[String]) -> Vec<(FixedCard, bool)> {
+    LE_CARDS.iter().map(|c| (*c, hidden_by_user(off, c.id))).collect()
 }
 
 /// A device saved on both sides, its cards in one list: the LE Audio side

@@ -22,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
-    canvas, div, px, relative,
+    div, px, relative,
 };
 use ipc::{ErrorInfo, Method, Snapshot, StreamState};
 use ui_model::codecs::codec_spec;
@@ -329,11 +329,33 @@ pub struct DeviceCard {
     link: Option<(Entity<QualityIndicator>, Entity<LinkSparkline>)>,
     /// The card's width as last drawn: a narrow card has a smaller ring
     width: Rc<Cell<f32>>,
+    /// The name's line width as last drawn: the whole name on hover only
+    /// when the line cuts it
+    name_width: Rc<Cell<f32>>,
 }
 
 /// Below this width the card's ring is smaller, leaving the name and codec
 /// more room
 const NARROW_CARD: f32 = 440.;
+
+/// The card's name is wider than its line (`line`, measured; 0: not yet),
+/// so the line cuts it
+fn name_cut(name: &str, size: gpui_kit::Pixels, line: f32, window: &Window) -> bool {
+    if line <= 0. {
+        return false;
+    }
+    let font = gpui_kit::Font { weight: FontWeight::SEMIBOLD, ..gpui_kit::font(theme::FONT_DISPLAY) };
+    let run = gpui_kit::TextRun {
+        len: name.len(),
+        font,
+        color: gpui_kit::Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    f32::from(window.text_system().layout_line(SharedString::from(name.to_owned()), size, &[run], None).width)
+        > line + 0.5
+}
 
 impl DeviceCard {
     fn new(key: String, on_error: OnError, window: &mut Window, cx: &mut Context<Self>) -> DeviceCard {
@@ -345,8 +367,16 @@ impl DeviceCard {
             cx.notify();
         })
         .detach();
-        let mut this =
-            DeviceCard { entry: EntryByKey::new(key.clone()), key, on_error, busy: false, volume, link: None, width: Rc::default() };
+        let mut this = DeviceCard {
+            entry: EntryByKey::new(key.clone()),
+            key,
+            on_error,
+            busy: false,
+            volume,
+            link: None,
+            width: Rc::default(),
+            name_width: Rc::default(),
+        };
         let live = this.card(cx).is_some_and(|(_, c)| c.live);
         this.volume.update(cx, |v, cx| v.set_off(!live, cx));
         this
@@ -445,17 +475,22 @@ impl Render for DeviceCard {
         let earbuds = (has_buds || noise.is_some())
             .then(|| div().flex().flex_col().gap(theme::S3).min_w_0().children(buds).children(noise));
         // The device, battery and state, the codec; the sidebar shows the same
+        let name_size = px(22.);
         let name = div()
             .id(SharedString::from(format!("name-{key}")))
+            .relative()
             .font_family(theme::FONT_DISPLAY)
-            .text_size(px(22.))
+            .text_size(name_size)
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(relative(1.2))
             .truncate()
             .min_w_0()
+            .child(ui::measure_width(self.name_width.clone(), cx.entity_id()))
             .child(card.name.clone())
-            // The whole name on hover when the line may cut it
-            .when(card.name.chars().count() > 12, |d| d.tooltip(tip(card.name.clone())));
+            // The whole name on hover when the line cuts it
+            .when(name_cut(&card.name, name_size, self.name_width.get(), window), |d| {
+                d.tooltip(tip(card.name.clone()))
+            });
         let state_line = div()
             .flex()
             .flex_wrap()
@@ -545,21 +580,7 @@ impl Render for DeviceCard {
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.press(cx)));
 
-        let width = self.width.clone();
-        let id = cx.entity_id();
-        let measure = canvas(
-            move |bounds, window, cx| {
-                let w = f32::from(bounds.size.width);
-                if (w - width.get()).abs() > 0.5 {
-                    width.set(w);
-                    cx.notify(id);
-                    window.refresh();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full();
+        let measure = ui::measure_width(self.width.clone(), cx.entity_id());
 
         ui::card(cx)
             .relative()

@@ -14,9 +14,9 @@ use ui_model::i18n::t;
 use crate::app;
 use crate::core::Core;
 use crate::theme::{self, ActivePalette as _};
-use crate::ui::{self, ButtonKind, IconName, icon};
 use crate::ui::cable_notes::cable_notes;
 use crate::ui::device_picker::{DevicePicker, DevicePickerProps};
+use crate::ui::{self, ButtonKind, IconName, icon};
 
 pub struct Devices {
     core: Entity<Core>,
@@ -84,11 +84,15 @@ impl Devices {
         this
     }
 
-    /// Scanning for devices and adding one, in a dialog
+    /// Scanning for devices and adding one, in a dialog; closed, a scan
+    /// still running stops (as the picker's Stop does)
     fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let add = self.add.clone();
+        let picker = self.picker.downgrade();
         ui::dialog::ask(
-            ui::dialog::Question::new(t("ui.devices.add_title")),
+            ui::dialog::Question::new(t("ui.devices.add_title")).on_cancel(move |_, cx| {
+                let _ = picker.update(cx, |p, cx| p.stop_scanning(cx));
+            }),
             move |_, _| add.clone().into_any_element(),
             |_, _| {},
             window,
@@ -173,8 +177,9 @@ impl Render for Devices {
             }))
             .child(all_devices(&settings, cx))
             .child(self.picker.clone())
+            // As wide as its text, on the left
             .child(
-                div().child(
+                div().flex().child(
                     ui::button("devices-add", t("ui.home.add_device"), ButtonKind::Default)
                         .icon(icon(IconName::Add))
                         .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),

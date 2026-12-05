@@ -796,27 +796,34 @@ impl Adapter {
             });
 
         let details = {
-                let (weak, target) = (cx.entity().downgrade(), a.instance_id.clone());
-                ui::button(key_id("details", id), t("ui.adapter.details"), ButtonKind::Default).on_click(
-                    move |_, window, cx| {
-                        let (weak, target) = (weak.clone(), target.clone());
-                        let title = weak
-                            .upgrade()
-                            .and_then(|_| app::core(cx).read(cx).snap().cloned())
-                            .and_then(|snap| snap.adapter.adapters.iter().find(|x| x.instance_id == target).map(|x| adapter_title(x, &snap.settings)))
-                            .unwrap_or_default();
-                        ui::dialog::ask(
-                            ui::dialog::Question::new(title),
-                            move |_, cx| {
-                                weak.update(cx, |this, cx| this.details(&target, cx)).unwrap_or_else(|_| div().into_any_element())
-                            },
-                            |_, _| {},
-                            window,
-                            cx,
-                        );
-                    },
-                )
-            };
+            let (weak, target) = (cx.entity().downgrade(), a.instance_id.clone());
+            ui::button(key_id("details", id), t("ui.adapter.details"), ButtonKind::Default).on_click(
+                move |_, window, cx| {
+                    let (weak, target) = (weak.clone(), target.clone());
+                    let title = weak
+                        .upgrade()
+                        .and_then(|_| app::core(cx).read(cx).snap().cloned())
+                        .and_then(|snap| {
+                            snap.adapter
+                                .adapters
+                                .iter()
+                                .find(|x| x.instance_id == target)
+                                .map(|x| adapter_title(x, &snap.settings))
+                        })
+                        .unwrap_or_default();
+                    ui::dialog::ask(
+                        ui::dialog::Question::new(title),
+                        move |_, cx| {
+                            weak.update(cx, |this, cx| this.details(&target, cx))
+                                .unwrap_or_else(|_| div().into_any_element())
+                        },
+                        |_, _| {},
+                        window,
+                        cx,
+                    );
+                },
+            )
+        };
         let winusb = a.driver == DriverKind::Winusb;
         let firmware_needed = winusb && fw.status != TagStatus::Good;
         // Another adapter is the one in use: this one's card folds
@@ -853,20 +860,24 @@ impl Adapter {
             .gap_x(theme::S4)
             .gap_y(theme::S2)
             // A box below shows the state the card asks to act on
-            .when(winusb, |d| d.child(box_heading(t("ui.adapter.driver")).child(tag(
-                key_id("sum-driver", id),
-                drv.text.clone(),
-                Some(drv.status),
-                Some(a.driver_service.clone()),
-                cx,
-            ))))
-            .when(winusb && !firmware_needed, |d| d.child(box_heading(t("ui.adapter.firmware")).child(tag(
-                key_id("sum-firmware", id),
-                fw_text.clone(),
-                Some(fw.status),
-                None,
-                cx,
-            ))));
+            .when(winusb, |d| {
+                d.child(box_heading(t("ui.adapter.driver")).child(tag(
+                    key_id("sum-driver", id),
+                    drv.text.clone(),
+                    Some(drv.status),
+                    Some(a.driver_service.clone()),
+                    cx,
+                )))
+            })
+            .when(winusb && !firmware_needed, |d| {
+                d.child(box_heading(t("ui.adapter.firmware")).child(tag(
+                    key_id("sum-firmware", id),
+                    fw_text.clone(),
+                    Some(fw.status),
+                    None,
+                    cx,
+                )))
+            });
         let (driver_box, firmware_box) = self.adapter_boxes(snap, a, i, chip_at, !firmware_needed, cx);
         ui::card(cx)
             // The adapter BlueCaster has open
@@ -879,7 +890,8 @@ impl Adapter {
             })
     }
 
-    /// Details of an adapter: its driver and firmware boxes
+    /// Details of an adapter: its driver box (unless on the card) and
+    /// firmware box (unless on the card)
     fn details(&mut self, instance_id: &str, cx: &mut Context<Self>) -> AnyElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         let sorted = usable_first(&snap.adapter.adapters);
@@ -888,7 +900,8 @@ impl Adapter {
             return div().into_any_element();
         };
         let a = (*a).clone();
-        let firmware_needed = a.driver == DriverKind::Winusb && {
+        let winusb = a.driver == DriverKind::Winusb;
+        let firmware_needed = winusb && {
             let s = &snap.settings;
             adapter_firmware_tag(&AdapterFirmware::from(&a), &chip_setting(s), snap.adapter.loader.as_ref()).status
                 != TagStatus::Good
@@ -898,7 +911,8 @@ impl Adapter {
             .flex()
             .flex_col()
             .gap(theme::S3)
-            .child(driver_box)
+            // Not on WinUSB, the card shows the driver box already
+            .when(winusb, |d| d.child(driver_box))
             .when(!firmware_needed, |d| d.child(firmware_box))
             .into_any_element()
     }

@@ -969,7 +969,7 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
 /// The adapters, and whether one seems hung (AdapterState::hung)
 fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo>, bool) {
     let radios = win_sys::bt_radios::radios();
-    let (adapters, unreadable) = bluecaster_core::adapter::scan(false, settings.adapter_filter);
+    let (adapters, unreadable) = bluecaster_core::adapter::scan(false, settings.adapter_filter_on());
     let list: Vec<AdapterInfo> = adapters
         .into_iter()
         .map(|a| {
@@ -5205,7 +5205,7 @@ impl CoreState {
                     let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
-                    let filter_toggled = base.adapter_filter != merged.adapter_filter;
+                    let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
                     let developer_off = base.debug_mode && !merged.debug_mode;
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let sync_toggled =

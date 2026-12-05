@@ -585,6 +585,13 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether adapter_filter applies: its switch is in developer mode
+    /// only, so outside it the filter is on whatever was saved (the saved
+    /// value stays for when developer mode is on again)
+    pub fn adapter_filter_on(&self) -> bool {
+        self.adapter_filter || !self.debug_mode
+    }
+
     /// The logging in force: developer mode's, else the defaults
     pub fn log(&self) -> DevLog {
         if self.debug_mode { self.dev_log.clamped() } else { DevLog::default() }
@@ -821,6 +828,16 @@ mod tests {
         s.dev_log.always_verbose = "trace".into();
         s.dev_log.day_cap_mb = 1 << 20;
         assert_eq!((s.log().always_verbose.as_str(), s.log().day_cap_mb), ("trace", 10240));
+    }
+
+    #[test]
+    fn the_adapter_filter_turned_off_counts_only_in_developer_mode() {
+        let mut s = Settings { adapter_filter: false, ..Settings::default() };
+        assert!(s.adapter_filter_on());
+        s.debug_mode = true;
+        assert!(!s.adapter_filter_on());
+        s.adapter_filter = true;
+        assert!(s.adapter_filter_on());
     }
 
     #[test]

@@ -1548,7 +1548,7 @@
   "ui.codecs.use_classic": "使用傳統藍牙",
   "ui.codecs.use_le": "使用 LE Audio",
   "ui.codecs.hide_codec": "隱藏此編解碼器",
-  "ui.codecs.hide_codec_hint": "不再顯示於首頁的編解碼器清單；僅顯示支援的編解碼器時，此頁面也不會顯示。",
+  "ui.codecs.hide_codec_hint": "不再顯示於「首頁」的編解碼器清單中。",
   "ui.codecs.hidden_tag": "已隱藏",
   "ui.codecs.start_in": "優先連線",
   "ui.codecs.le_mic_auto": "自動",

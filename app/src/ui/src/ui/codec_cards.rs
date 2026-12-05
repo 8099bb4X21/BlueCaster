@@ -539,6 +539,9 @@ impl Render for CodecSettings {
             .flex()
             .flex_col()
             .gap(theme::S3)
+            // First, as in the LE Audio cards' dialogs (away from their
+            // microphone settings)
+            .child(hide)
             // What the device listed, or everything the codec has (issue #86:
             // the user's choice, the device may refuse it)
             .when_some(view.listed.clone(), |d, (label, on)| {
@@ -696,13 +699,11 @@ impl Render for CodecSettings {
                     ),
                 )
             })
-            .child(hide)
     }
 }
 
 /// A codec's "Hide this codec" (DeviceModes.codecs_off, for the device at
-/// `address`): Home's codec list leaves it out, and so does Codecs while it
-/// shows only the supported codecs
+/// `address`): Home's codec list leaves it out; Codecs shows it tagged
 pub fn hide_toggle(address: &str, card: &'static str, hidden: bool, cx: &App) -> Div {
     let address = address.trim().to_uppercase();
     super::toggle(

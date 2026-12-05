@@ -1549,7 +1549,7 @@
   "ui.codecs.use_classic": "クラシック Bluetooth を使う",
   "ui.codecs.use_le": "LE Audio を使う",
   "ui.codecs.hide_codec": "このコーデックを非表示にする",
-  "ui.codecs.hide_codec_hint": "ホームのコーデック一覧に表示されなくなります。「対応しているコーデックのみ表示」がオンのときは、このページにも表示されません。",
+  "ui.codecs.hide_codec_hint": "ホームのコーデック一覧に表示されなくなります。",
   "ui.codecs.hidden_tag": "非表示",
   "ui.codecs.start_in": "最初に接続",
   "ui.codecs.le_mic_auto": "自動",

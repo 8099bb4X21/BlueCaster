@@ -1548,7 +1548,7 @@
   "ui.codecs.use_classic": "클래식 Bluetooth 사용",
   "ui.codecs.use_le": "LE Audio 사용",
   "ui.codecs.hide_codec": "이 코덱 숨기기",
-  "ui.codecs.hide_codec_hint": "홈의 코덱 목록에 더 이상 표시되지 않습니다. '지원되는 코덱만 표시'가 켜져 있으면 이 페이지에도 표시되지 않습니다.",
+  "ui.codecs.hide_codec_hint": "홈의 코덱 목록에 더 이상 표시되지 않습니다.",
   "ui.codecs.hidden_tag": "숨김",
   "ui.codecs.start_in": "먼저 연결",
   "ui.codecs.le_mic_auto": "자동",

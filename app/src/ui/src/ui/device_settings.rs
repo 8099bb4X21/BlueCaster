@@ -353,18 +353,22 @@ impl Render for DeviceSettings {
             .gap_x(theme::S3)
             .child(div().child(super::text(t("capture.mode"))))
             .children(
-                about.split('\n').map(str::trim).filter(|l| !l.is_empty()).map(|l| super::hint(l.to_owned(), cx)),
+                about
+                    .split('\n')
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(|l| super::hint(l.to_owned(), cx).min_w_0()),
             );
         // Output on the left, input on the right, line by line, so that the
         // two halves of a line are as high; one under the other where the
         // page has no room for both (the navigation opened in a narrow
-        // window). Each half pads its own text.
+        // window). Each half pads its own text; both start at the top (a
+        // line's controls are as high, so they line up).
         let wide = super::dialog::page_inner_width(window, cx) >= px(COLUMN_MIN * 2. + 2.);
         let half = |right: bool| {
             div()
                 .flex()
                 .flex_col()
-                .justify_center()
                 .gap(theme::S3)
                 .px(theme::S4)
                 .py(theme::S3)
@@ -422,11 +426,13 @@ impl Render for DeviceSettings {
             ))
         });
         // The equalizer, the crossfeed (developer mode) and an earbud
-        // pair's channels in one line
+        // pair's channels in one line, as high as the microphone
+        // adjustments' line beside it
         let sound = div()
             .flex()
             .flex_wrap()
             .items_center()
+            .min_h(px(40.))
             .gap_x(theme::S6)
             .gap_y(theme::S2)
             .child(eq)

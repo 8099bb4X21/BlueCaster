@@ -1549,7 +1549,7 @@
   "ui.codecs.use_classic": "Использовать классический Bluetooth",
   "ui.codecs.use_le": "Использовать LE Audio",
   "ui.codecs.hide_codec": "Скрыть этот кодек",
-  "ui.codecs.hide_codec_hint": "Кодек исчезнет из списка на «Главной», а также с этой страницы, пока показываются только поддерживаемые кодеки.",
+  "ui.codecs.hide_codec_hint": "Кодек исчезнет из списка в разделе «Главная».",
   "ui.codecs.hidden_tag": "Скрыт",
   "ui.codecs.start_in": "Сначала подключать",
   "ui.codecs.le_mic_auto": "Авто",

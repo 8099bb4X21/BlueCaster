@@ -52,7 +52,8 @@ fn adding_devices_is_a_button_not_a_card(cx: &mut TestAppContext) {
     // The smallest main window (780 x 520) less its title bar, the
     // navigation closed; a scan that found more than fits
     let (mut h, w) = open(cx, (728., 488.), 8);
-    let (add, scan) = h.on(cx, w, |window, _| (window.try_find("devices-add").is_some(), window.try_find("scan").is_some()));
+    let (add, scan) =
+        h.on(cx, w, |window, _| (window.try_find("devices-add").is_some(), window.try_find("scan").is_some()));
     assert!(add, "the page has the button that opens the dialog");
     assert!(!scan, "the scan is in the dialog only");
 }

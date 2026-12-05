@@ -470,7 +470,8 @@ pub fn bud_batteries(_key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElemen
     let p = *cx.palette();
     // One battery in front, as low as the lower bud (not the case: it
     // charges them)
-    let lowest = s.buds.as_ref().and_then(|b| [b.left, b.right].into_iter().flatten().map(|x| x.percent.min(100)).min());
+    let lowest =
+        s.buds.as_ref().and_then(|b| [b.left, b.right].into_iter().flatten().map(|x| x.percent.min(100)).min());
     Some(
         div()
             .flex()

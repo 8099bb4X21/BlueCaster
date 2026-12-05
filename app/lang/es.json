@@ -1548,7 +1548,7 @@
   "ui.codecs.use_classic": "Usar Bluetooth clásico",
   "ui.codecs.use_le": "Usar LE Audio",
   "ui.codecs.hide_codec": "Ocultar este códec",
-  "ui.codecs.hide_codec_hint": "El códec deja de aparecer en la lista de Inicio. En esta página, se oculta mientras solo se muestren los códecs compatibles.",
+  "ui.codecs.hide_codec_hint": "El códec deja de aparecer en la lista de códecs de Inicio.",
   "ui.codecs.hidden_tag": "Oculto",
   "ui.codecs.start_in": "Conectar primero con",
   "ui.codecs.le_mic_auto": "Automático",

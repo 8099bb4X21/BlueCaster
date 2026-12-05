@@ -71,8 +71,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Div, DragMoveEvent, Entity, FocusHandle, FontWeight, Global,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role, ScrollAnchor, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, canvas, div,
-    px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use ipc::{AudioDevice, MediaEq, Method, Profile, StreamState};
 use ui_model::codecs::{
@@ -1405,30 +1404,11 @@ impl DeviceCodecs {
             let n = cells.len().clamp(1, usize::from(self.cols()));
             return div().grid().grid_cols(n as u16).gap(theme::S2).w(self.cards_width(n)).children(cells);
         }
-        let width = self.grid_width.clone();
-        let id = cx.entity_id();
-        let w = self.grid_width.get();
-        let gap = 8.;
-        let cols = if w > 0. { (((w + gap) / (self.card_min_w + gap)).floor() as u16).max(1) } else { 3 };
         div()
             .relative()
             .w_full()
-            .child(
-                canvas(
-                    move |bounds, window, cx| {
-                        let w = f32::from(bounds.size.width);
-                        if (w - width.get()).abs() > 0.5 {
-                            width.set(w);
-                            cx.notify(id);
-                            window.refresh();
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
-            .child(div().grid().grid_cols(cols).gap(theme::S2).children(cells))
+            .child(ui::measure_width(self.grid_width.clone(), cx.entity_id()))
+            .child(div().grid().grid_cols(self.cols()).gap(theme::S2).children(cells))
     }
 
     /// Columns of cards the measured width takes
@@ -1445,21 +1425,7 @@ impl DeviceCodecs {
 
     /// Measures the width the cards have (`grid_width`)
     fn measure(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = self.grid_width.clone();
-        let id = cx.entity_id();
-        canvas(
-            move |bounds, window, cx| {
-                let w = f32::from(bounds.size.width);
-                if (w - width.get()).abs() > 0.5 {
-                    width.set(w);
-                    cx.notify(id);
-                    window.refresh();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full()
+        ui::measure_width(self.grid_width.clone(), cx.entity_id())
     }
 
     fn cell_width(&self) -> Pixels {
@@ -1719,8 +1685,10 @@ impl DeviceCodecs {
                 let shown = shown_profile(snap, e);
                 let locked = this.locked(cx);
                 let mono = !e.le_audio;
-                // LE Audio's cards can be hidden as the music codecs' can
-                let hide = (e.le_audio && !e.device.hearing_aid).then(|| {
+                // LE Audio's cards can be hidden as the music codecs' can;
+                // first in the dialog, as there, away from the microphone's
+                // settings
+                let mut hide = (e.le_audio && !e.device.hearing_aid).then(|| {
                     let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
                     hide_toggle(&e.address, card.id, hidden_by_user(&off, card.id), cx)
                 });
@@ -1789,6 +1757,8 @@ impl DeviceCodecs {
                         .flex()
                         .flex_col()
                         .gap(theme::S3)
+                        // A hairline under it: the headings below have none
+                        .children(hide.take().map(|h| h.pb(theme::S3).border_b_1().border_color(cx.palette().border)))
                         .child(heading("ui.codecs.le_no_mic", "ui.codecs.le_no_mic_hint"))
                         .child(ui::field(
                             t("ui.codecs.le_to_headphones"),
@@ -1842,13 +1812,14 @@ impl DeviceCodecs {
                         ))
                 });
                 if let Some(m) = manual {
-                    return m.children(hide).into_any_element();
+                    return m.into_any_element();
                 }
                 let rate_control = value_box(rate, cx).into_any_element();
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme::S3)
+                    .children(hide)
                     .when(!card.no_bit_rate, |d| {
                         d.child(ui::field(
                             t("connection.quality"),
@@ -1884,7 +1855,6 @@ impl DeviceCodecs {
                         ))
                     })
                     .children(call)
-                    .children(hide)
                     .into_any_element()
             },
             |_, _| {},
@@ -1944,7 +1914,7 @@ impl DeviceCodecs {
             ui_model::view::codecs::HEARING_AID_CARDS.iter().map(|c| (*c, None, false)).collect()
         } else if e.le_audio {
             let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
-            le_cards(&off, &picked, hide()).into_iter().map(|(c, hidden)| (c, None, hidden)).collect()
+            le_cards(&off).into_iter().map(|(c, hidden)| (c, None, hidden)).collect()
         } else {
             call_cards(&mic.listed_calls, mic.call_codec.as_deref(), hide())
                 .into_iter()
@@ -2033,10 +2003,7 @@ impl Render for DeviceCodecs {
             self.fixed_grid = false;
             let n_le = self.twin.as_ref().map_or(0, |t| {
                 let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
-                t.read(cx)
-                    .current
-                    .as_ref()
-                    .map_or(0, |le| le_cards(&off, le_presets::card_of(&shown_profile(snap, le)), hide()).len())
+                t.read(cx).current.as_ref().map_or(0, |_| le_cards(&off).len())
             });
             let n_music =
                 device_cards(snap, &e, hide(), snap.settings.auto_codec, self.drag_order.as_deref()).cards.len() + n_le;

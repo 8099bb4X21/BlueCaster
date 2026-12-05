@@ -381,6 +381,13 @@ impl DevicePicker {
         app::send(Method::DeviceScanStop, cx);
     }
 
+    /// Stops a scan that runs (the dialog it was started in closed)
+    pub fn stop_scanning(&mut self, cx: &mut Context<Self>) {
+        if self.scanning(cx) {
+            self.stop_scan(cx);
+        }
+    }
+
     fn scan_clicked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(snap) = self.core.read(cx).snap() else { return };
         if snap.scanning {
@@ -884,18 +891,19 @@ impl DevicePicker {
             })
             .when(d.saved && !self.props.saved_only && !found_saved, |x| {
                 let (edit, repair, forget) = (d.clone(), d.clone(), d.clone());
-                x.child(services).child(
-                    icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
-                )
-                .child(
-                    icon_button("repair", IconName::ArrowSync, format!("{}: {label}", t("ui.device.repair")))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_repair(&repair, window, cx))),
-                )
-                .child(
-                    icon_button("forget", IconName::Delete, format!("{}: {label}", t("ui.device.forget")))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_forget(&forget, window, cx))),
-                )
+                x.child(services)
+                    .child(
+                        icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
+                    )
+                    .child(
+                        icon_button("repair", IconName::ArrowSync, format!("{}: {label}", t("ui.device.repair")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_repair(&repair, window, cx))),
+                    )
+                    .child(
+                        icon_button("forget", IconName::Delete, format!("{}: {label}", t("ui.device.forget")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_forget(&forget, window, cx))),
+                    )
             });
         let (a, n, le) = (d.address.clone(), d.name.clone(), d.le_audio);
         div()
@@ -980,15 +988,7 @@ impl DevicePicker {
             .justify_between()
             .gap(theme::S3)
             .child(div().text_color(cx.palette().text_2).child(text))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(theme::S4)
-                    .children(show_saved)
-                    .child(action),
-            )
+            .child(div().flex().flex_wrap().items_center().gap(theme::S4).children(show_saved).child(action))
     }
 
     fn manual_field(&self, cx: &mut Context<Self>) -> Div {

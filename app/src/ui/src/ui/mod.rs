@@ -357,6 +357,29 @@ pub fn frame_drawn() -> impl IntoElement {
     canvas(|_, _, _| {}, |_, _, _, _| IDS_GIVEN.with(|ids| ids.borrow_mut().clear())).absolute().size_0()
 }
 
+/// Measures the width of its parent (put it in absolutely, at full size)
+/// into `width`, and draws `view` again when that width changed. The view
+/// is told after the frame: a notify or refresh while a frame is drawn is
+/// lost, which left a grid on its fallback column count until something
+/// else drew the window again.
+pub fn measure_width(width: Rc<Cell<f32>>, view: gpui_kit::EntityId) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            let w = f32::from(bounds.size.width);
+            if (w - width.get()).abs() > 0.5 {
+                width.set(w);
+                window.on_next_frame(move |window, cx| {
+                    cx.notify(view);
+                    window.refresh();
+                });
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
 /// Secondary text under a label or in a card (`.hint`)
 pub fn hint(s: impl Into<SharedString>, cx: &App) -> Div {
     div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(text(s))
@@ -371,7 +394,9 @@ pub fn label_hint(label: impl Into<SharedString>, hint_text: impl Into<SharedStr
         .items_baseline()
         .gap_x(theme::S3)
         .child(div().child(text(label)))
-        .child(hint(hint_text, cx))
+        // Narrower than the hint, the line puts it under the label and
+        // wraps it there
+        .child(hint(hint_text, cx).min_w_0())
 }
 
 /// Dimmed text (`.muted`)
@@ -573,12 +598,6 @@ pub fn nav_line(
                 .child(value)
                 .child(icon(IconName::ChevronRight).small()),
         )
-}
-
-/// A line (as [`nav_line`]) under a hairline across the card: a line of its own
-pub fn nav_rule(line: impl IntoElement, cx: &App) -> Div {
-    let p = cx.palette();
-    div().flex().mx(-theme::S4).px(theme::S2).pt(theme::S3).border_t_1().border_color(p.border).child(line)
 }
 
 /// A card (`.card`): children one below the other

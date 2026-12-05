@@ -1549,7 +1549,7 @@
   "ui.codecs.use_classic": "Use classic Bluetooth",
   "ui.codecs.use_le": "Use LE Audio",
   "ui.codecs.hide_codec": "Hide this codec",
-  "ui.codecs.hide_codec_hint": "Removes this codec from Home's codec list, and from this page while only supported codecs are shown.",
+  "ui.codecs.hide_codec_hint": "Removes this codec from Home's codec list.",
   "ui.codecs.hidden_tag": "Hidden",
   "ui.codecs.start_in": "Connect first with",
   "ui.codecs.le_mic_auto": "Auto",
