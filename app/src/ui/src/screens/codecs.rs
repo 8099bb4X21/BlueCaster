@@ -437,16 +437,6 @@ impl Render for Codecs {
                 cx.listener(|this, v: &bool, _, cx| this.set_hide(*v, cx)),
                 cx,
             ));
-        // The Bluetooth mode (as on Adapters): what the cards below are for
-        let snap_now = self.core.read(cx).snap().cloned();
-        let options = match snap_now.as_ref().and_then(crate::screens::adapter::le_mode_pick) {
-            Some(pick) => options.child(
-                ui::setting_row(cx)
-                    .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
-                    .child(div().flex_none().child(pick)),
-            ),
-            None => options,
-        };
         let page = ui::page("codecs", t("ui.nav.codecs")).scroll(self.scroll.clone()).child(options);
         if self.sections.is_empty() {
             return page.child(Self::empty(cx)).into_any_element();

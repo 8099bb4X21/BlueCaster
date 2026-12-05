@@ -12,6 +12,7 @@
 //! adapter, v1 running) are in `ui/stream.rs`; [`codec_picker`] is here
 //! (the flyout shows it too).
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -21,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
-    div, px, relative,
+    canvas, div, px, relative,
 };
 use ipc::{ErrorInfo, Method, Snapshot, StreamState};
 use ui_model::codecs::codec_spec;
@@ -326,7 +327,13 @@ pub struct DeviceCard {
     volume: Entity<VolumeControl>,
     /// The link quality while it streams
     link: Option<(Entity<QualityIndicator>, Entity<LinkSparkline>)>,
+    /// The card's width as last drawn: a narrow card has a smaller ring
+    width: Rc<Cell<f32>>,
 }
+
+/// Below this width the card's ring is smaller, leaving the name and codec
+/// more room
+const NARROW_CARD: f32 = 440.;
 
 impl DeviceCard {
     fn new(key: String, on_error: OnError, window: &mut Window, cx: &mut Context<Self>) -> DeviceCard {
@@ -339,7 +346,7 @@ impl DeviceCard {
         })
         .detach();
         let mut this =
-            DeviceCard { entry: EntryByKey::new(key.clone()), key, on_error, busy: false, volume, link: None };
+            DeviceCard { entry: EntryByKey::new(key.clone()), key, on_error, busy: false, volume, link: None, width: Rc::default() };
         let live = this.card(cx).is_some_and(|(_, c)| c.live);
         this.volume.update(cx, |v, cx| v.set_off(!live, cx));
         this
@@ -419,13 +426,14 @@ impl Render for DeviceCard {
         }
 
         let (dot_color, text_color) = state_colors(card.state, &p);
+        let narrow = self.width.get() > 0. && self.width.get() < NARROW_CARD;
         let ring = ring_sized(
             SharedString::from(format!("ring-{key}")),
             card.state,
             if card.live { stream.volume } else { None },
-            88.,
+            if narrow { 64. } else { 88. },
             false,
-            icon(IconName::Headphones).size(px(35.)),
+            icon(IconName::Headphones).size(px(if narrow { 26. } else { 35. })),
             cx,
         );
         // Earbuds that report each bud and the case (AirPods), and their
@@ -443,12 +451,11 @@ impl Render for DeviceCard {
             .text_size(px(22.))
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(relative(1.2))
-            .line_clamp(2)
-            .text_ellipsis()
+            .truncate()
             .min_w_0()
             .child(card.name.clone())
-            // The whole name on hover when two lines cut it
-            .when(card.name.chars().count() > 36, |d| d.tooltip(tip(card.name.clone())));
+            // The whole name on hover when the line may cut it
+            .when(card.name.chars().count() > 12, |d| d.tooltip(tip(card.name.clone())));
         let state_line = div()
             .flex()
             .flex_wrap()
@@ -538,11 +545,30 @@ impl Render for DeviceCard {
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.press(cx)));
 
+        let width = self.width.clone();
+        let id = cx.entity_id();
+        let measure = canvas(
+            move |bounds, window, cx| {
+                let w = f32::from(bounds.size.width);
+                if (w - width.get()).abs() > 0.5 {
+                    width.set(w);
+                    cx.notify(id);
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+
         ui::card(cx)
+            .relative()
             .h_full()
-            .p(theme::S5)
+            .p(theme::S4)
+            .gap(theme::S2)
             .min_w_0()
-            .child(div().flex().items_center().gap(theme::S4).min_w_0().child(ring).child(info))
+            .child(measure)
+            .child(div().flex().items_center().gap(theme::S3).min_w_0().child(ring).child(info))
             .children(earbuds)
             .child(self.volume.clone())
             .children(link)

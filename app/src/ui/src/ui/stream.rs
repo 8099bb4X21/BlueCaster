@@ -389,7 +389,6 @@ impl Render for VolumeControl {
             .flex()
             .items_center()
             .gap(theme::S3)
-            .py(theme::S2)
             .px(theme::S1)
             .text_color(p.text_2)
             .when(disabled, |d| d.opacity(0.55))
@@ -456,7 +455,7 @@ pub fn battery_level(id: impl Into<ElementId>, percent: Option<u8>, sub: bool, c
 /// Earbuds that report each bud and the case (AirPods): "Left 80%
 /// Right 75% Case 30%", a bolt beside the ones charging; None: the one
 /// battery shows
-pub fn bud_batteries(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
+pub fn bud_batteries(_key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
     let parts = model::bud_parts(s);
     if parts.is_empty() {
         return None;
@@ -468,15 +467,22 @@ pub fn bud_batteries(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement
             .flex_wrap()
             .items_center()
             // Close lines when they wrap (#595)
-            .gap_x(theme::S4)
+            .gap_x(theme::S3)
             .gap_y(theme::S1)
-            .children(parts.into_iter().enumerate().map(|(i, part)| {
+            // The number alone, coloured when low: three batteries fit one
+            // line of a narrow card
+            .children(parts.into_iter().map(|part| {
+                let color = match model::battery_tone(Some(part.percent)) {
+                    BatteryTone::Bad => p.bad_text,
+                    BatteryTone::Warn => p.warn_text,
+                    BatteryTone::Good | BatteryTone::Unknown => p.text,
+                };
                 div()
                     .flex()
                     .items_center()
                     .gap(theme::S1)
                     .child(div().text_color(p.text_2).child(part.label))
-                    .child(battery_level(SharedString::from(format!("bud-{key}-{i}")), Some(part.percent), false, cx))
+                    .child(div().text_color(color).child(format!("{}%", model::battery_level(Some(part.percent)))))
                     .when(part.charging, |d| d.child(icon(IconName::Flash).xsmall().text_color(p.good)))
             }))
             .into_any_element(),

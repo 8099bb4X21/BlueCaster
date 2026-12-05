@@ -242,9 +242,8 @@ pub struct Adapter {
 }
 
 /// Bluetooth mode of audio devices: classic, LE Audio, or both with a
-/// fallback (developer mode, an adapter with LE Audio); the Adapters page
-/// and Codecs show it
-pub fn le_mode_pick(snap: &Snapshot) -> Option<AnyElement> {
+/// fallback (developer mode, an adapter with LE Audio); on the Adapters page only
+fn le_mode_pick(snap: &Snapshot) -> Option<AnyElement> {
     if !le_audio_toggle_shown(&snap.adapter, snap.settings.developer_mode) {
         return None;
     }

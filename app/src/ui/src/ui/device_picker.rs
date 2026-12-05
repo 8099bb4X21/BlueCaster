@@ -963,12 +963,6 @@ impl DevicePicker {
                 .icon(icon(if scanning { IconName::Stop } else { IconName::Search }))
                 .on_click(cx.listener(|this, _, window, cx| this.scan_clicked(window, cx)))
         };
-        // Beside Scan on Audio Devices: the Bluetooth mode (classic, LE
-        // Audio, both; as on Adapters and Codecs) decides what it finds
-        let mode = (self.props.manage && !self.props.saved_only)
-            .then(|| crate::screens::adapter::le_mode_pick(snap))
-            .flatten()
-            .map(|pick| div().id("scan-le-mode").child(pick));
         // Beside Scan in the card to add devices: the saved devices it found
         // too
         let show_saved = (self.props.manage && !self.props.saved_only).then(|| {
@@ -996,7 +990,6 @@ impl DevicePicker {
                     .flex_wrap()
                     .items_center()
                     .gap(theme::S4)
-                    .children(mode)
                     .children(show_saved)
                     .child(action),
             )
