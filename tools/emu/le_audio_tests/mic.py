@@ -32,6 +32,10 @@ cases tagged 'mic'. The playback direction is checked as in every case
   mic-ll-game    stereo headset without a GMAP role, LC3 LL (--le-low-latency)
                  and no rate chosen for the microphone: 48 kHz to it with
                  the Game context, 16 kHz from it (issue #743)
+  mic-ll-game-refused  mic-ll-game with a headset that rejects Enable with
+                 the Game context (--reject-game-enable): the stream is set
+                 up again on a new link with the usual configuration, the
+                 microphone stays (issue #743)
   mic-manual-game  LC3 manual's Game context (--le-preset 48_3_1 --le-game-mic
                  16_2_1): that preset to the headset with the Game context,
                  exactly that microphone preset from it (Conversational)
@@ -64,6 +68,8 @@ CASES = [
          tags=('mic',)),
     Case('mic-ll-game', 'stereo', GAME_DUPLEX, sink_args=['--mic'], bluecaster_args=['--le-low-latency'],
          tags=('mic',)),
+    Case('mic-ll-game-refused', 'stereo', STEREO, sink_args=['--mic', '--reject-game-enable'],
+         bluecaster_args=['--le-low-latency'], tags=('mic',)),
     Case('mic-manual-game', 'stereo', r'LC3 48000 Hz 7\.5 ms 90 octets, 2 channel\(s\) over 1 CIS',
          sink_args=['--mic'], bluecaster_args=['--le-preset', '48_3_1', '--le-game-mic', '16_2_1'], tags=('mic',)),
     Case('mic-stereo-agent', 'stereo', STEREO, sink_args=['--mic'], bluecaster_args=['--session-agent'],
@@ -77,6 +83,7 @@ EXPECTED = {
     'mic-mono-16k': ('16_2_1', 16000, 1),
     'mic-rate-16k': ('16_2_2', 16000, 1),
     'mic-ll-game': ('16_2_1', 16000, 1),
+    'mic-ll-game-refused': ('32_2_2', 32000, 1),
     'mic-manual-game': ('16_2_1', 16000, 1),
     'mic-stereo-agent': ('32_2_2', 32000, 1),
 }
@@ -175,8 +182,10 @@ def check(case, ctx):
     log = ctx['bluecaster_log']
     sink_log = ctx['sink_log']
     preset, rate, mic_cis = EXPECTED[case.name]
-    m = re.search(r'LE Audio: microphone: LC3 (\d+) kHz 10 ms (\d+) octets \(\d+ kbps\), (\d+) ch over (\d+) CIS, '
-                  r'(\S+)', log)
+    # (the last one: a stream set up again plans it again)
+    planned = list(re.finditer(r'LE Audio: microphone: LC3 (\d+) kHz 10 ms (\d+) octets \(\d+ kbps\), (\d+) ch over '
+                               r'(\d+) CIS, (\S+)', log))
+    m = planned[-1] if planned else None
     if not m:
         failures.append('BlueCaster did not plan the microphone ("LE Audio: microphone: LC3 ...")')
     elif (int(m.group(1)) * 1000, m.group(5), int(m.group(4))) != (rate, preset, mic_cis):
@@ -186,6 +195,12 @@ def check(case, ctx):
     apart = '--le-preset' in case.bluecaster_args or case.name == 'mic-ll-game'
     if apart == (FOLLOW in log):
         failures.append(f'bluecaster.log: "{FOLLOW}..." ' + ('missing' if FOLLOW not in log else 'although apart'))
+    if case.name == 'mic-ll-game-refused':
+        for line in ('Game context available: 48_5_1, 48_3_1 first', 'trying the usual configuration'):
+            if line not in log:
+                failures.append(f'bluecaster.log: no "{line}"')
+        if 'trying without it' in log:
+            failures.append('bluecaster.log: the microphone was given up')
     if case.name in ('mic-ll-game', 'mic-manual-game'):
         for line in ('Enable metadata: contexts 0x0008', 'Enable metadata (microphone): contexts 0x0002'):
             if line not in log:

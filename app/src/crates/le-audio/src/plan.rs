@@ -85,6 +85,21 @@ pub struct StreamRequest {
     /// Sink presets that stay apart from the microphone, tried before
     /// everything above ([`DuplexSinks`]); None: none
     pub duplex_sinks: Option<DuplexSinks>,
+    /// A stream planned with [`StreamRequest::duplex_sinks`] failed on
+    /// these devices: they are left out, whoever sets them
+    pub duplex_refused: bool,
+}
+
+impl StreamRequest {
+    /// `plan` (of this request) took one of the
+    /// [`StreamRequest::duplex_sinks`] presets with their contexts
+    pub fn planned_duplex(&self, plan: &StreamPlan) -> bool {
+        self.duplex_sinks.as_ref().is_some_and(|d| {
+            plan.requested_contexts == d.contexts
+                && plan.source.as_ref().is_some_and(|s| s.requested_contexts != d.contexts)
+                && d.presets.contains(&plan.preset.name)
+        })
+    }
 }
 
 /// Sinks at their own presets and contexts next to the microphone, only
@@ -125,6 +140,7 @@ impl Default for StreamRequest {
             source_rate: None,
             sinks_follow_microphone: true,
             duplex_sinks: None,
+            duplex_refused: false,
         }
     }
 }
@@ -415,9 +431,13 @@ pub fn plan_stream(
     iso: IsoLimits,
 ) -> Result<StreamPlan, String> {
     let usual = StreamRequest { duplex_sinks: None, ..request.clone() };
-    // Not with another rate chosen for the microphone
-    let wanted =
-        |d: &&DuplexSinks| request.conversational && request.source_rate.unwrap_or(d.source_rate) == d.source_rate;
+    // Not with another rate chosen for the microphone, nor after a stream
+    // with them failed
+    let wanted = |d: &&DuplexSinks| {
+        request.conversational
+            && !request.duplex_refused
+            && request.source_rate.unwrap_or(d.source_rate) == d.source_rate
+    };
     let Some(duplex) = request.duplex_sinks.as_ref().filter(wanted) else {
         return plan_request(devices, &usual, presets, iso, false);
     };
@@ -1389,6 +1409,7 @@ mod tests {
             device.sink_pacs[0].caps.max_octets = max_octets;
             let p = plan(std::slice::from_ref(&device), &request, EMU_ISO).unwrap();
             assert_eq!((p.preset.name.as_str(), p.contexts), (expected, CONTEXT_GAME));
+            assert!(request.planned_duplex(&p));
             let mic = p.source.unwrap();
             assert_eq!((mic.preset.name.as_str(), mic.contexts), ("16_1_1", CONTEXT_CONVERSATIONAL));
         }
@@ -1457,6 +1478,12 @@ mod tests {
         let p = plan(std::slice::from_ref(&device), &other, EMU_ISO).unwrap();
         assert_eq!(p, usual(&device, &other));
         assert_eq!(p.source.as_ref().unwrap().preset.sampling_hz, 32000);
+
+        // ... or a stream with the duplex presets failed before
+        let refused = StreamRequest { duplex_refused: true, ..request.clone() };
+        let p = plan(std::slice::from_ref(&device), &refused, EMU_ISO).unwrap();
+        assert_eq!(p, usual(&device, &refused));
+        assert!(!refused.planned_duplex(&p));
 
         // A sink without the Game context available
         let mut no_game = device.clone();
