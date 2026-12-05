@@ -238,6 +238,7 @@ fn game_duplex_sinks(sinks: &[u16]) -> Option<DuplexSinks> {
         presets: GAME_DUPLEX_PRESET_ORDER.iter().map(|s| s.to_string()).collect(),
         contexts: CONTEXT_GAME,
         source_rate: GAME_DUPLEX_SOURCE_HZ,
+        source_preset: None,
     })
 }
 
