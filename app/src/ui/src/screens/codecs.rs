@@ -849,7 +849,9 @@ fn device_head(key: &str, name: &str, macs: &[String], state: StreamState, extra
                 // beside it wraps
                 .min_w(px(HEAD_NAME_MIN))
                 // A long name ends in "…" instead of running over the EQ
-                .child(div().min_w_0().truncate().text_size(theme::FS_LARGE).font_weight(FontWeight::SEMIBOLD).child(name))
+                .child(
+                    div().min_w_0().truncate().text_size(theme::FS_LARGE).font_weight(FontWeight::SEMIBOLD).child(name),
+                )
                 .when(!macs.is_empty(), |d| {
                     d.child(div().text_color(p.text_2).child(format!("({})", macs.join(", "))))
                 }),
