@@ -501,6 +501,8 @@
   "ui.dev.crossfeed": "Кроссфид",
   "ui.dev.crossfeed_hint": "Звук в наушниках становится ближе к звучанию колонок: каждое ухо слышит немного другого канала.",
   "ui.dev.crossfeed_off": "Выкл.",
+  "ui.dev.crossfeed_very_strong": "Очень сильный (1000 Hz, 2 dB)",
+  "ui.dev.crossfeed_strong": "Сильный (700 Hz, 3 dB)",
   "ui.dev.crossfeed_default": "По умолчанию (700 Hz, 4,5 dB)",
   "ui.dev.crossfeed_chu_moy": "Chu Moy (700 Hz, 6 dB)",
   "ui.dev.crossfeed_jan_meier": "Jan Meier (650 Hz, 9,5 dB)",

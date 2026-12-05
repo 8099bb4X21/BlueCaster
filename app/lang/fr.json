@@ -501,6 +501,8 @@
   "ui.dev.crossfeed": "Crossfeed",
   "ui.dev.crossfeed_hint": "Le casque sonne davantage comme des enceintes : chaque oreille entend aussi un peu de l'autre canal.",
   "ui.dev.crossfeed_off": "Désactivé",
+  "ui.dev.crossfeed_very_strong": "Très fort (1000 Hz, 2 dB)",
+  "ui.dev.crossfeed_strong": "Fort (700 Hz, 3 dB)",
   "ui.dev.crossfeed_default": "Par défaut (700 Hz, 4,5 dB)",
   "ui.dev.crossfeed_chu_moy": "Chu Moy (700 Hz, 6 dB)",
   "ui.dev.crossfeed_jan_meier": "Jan Meier (650 Hz, 9,5 dB)",
