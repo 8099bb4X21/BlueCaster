@@ -493,6 +493,19 @@ fn apply_debug(request: &mut LeStreamRequest, d: &LeDebug) {
     }
 }
 
+/// LC3 manual's Game context: the headphones at `sink` with the Game
+/// context next to the microphone at exactly `mic` (Conversational), as a
+/// whole or not at all. None: `mic` is not a preset.
+pub fn manual_game_duplex(sink: &str, mic: &str) -> Option<le_audio::plan::DuplexSinks> {
+    let source_rate = le_audio::presets::PresetTable::new().find(mic)?.sampling_hz;
+    Some(le_audio::plan::DuplexSinks {
+        presets: vec![sink.to_owned()],
+        contexts: le_audio::defs::CONTEXT_GAME,
+        source_rate,
+        source_preset: Some(mic.to_owned()),
+    })
+}
+
 pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
     let mut request = LeStreamRequest::default();
     if let Some(p) = &le.preset {
@@ -646,14 +659,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     if req.developer_codecs
         && le.call_game
         && let (Some(sink), Some(mic)) = (&le.preferred_call_preset, &le.preferred_mic_preset)
-        && let Some(source_rate) = le_audio::presets::PresetTable::new().find(mic).map(|preset| preset.sampling_hz)
     {
-        call_request.duplex_sinks = Some(le_audio::plan::DuplexSinks {
-            presets: vec![sink.clone()],
-            contexts: le_audio::defs::CONTEXT_GAME,
-            source_rate,
-            source_preset: Some(mic.clone()),
-        });
+        call_request.duplex_sinks = manual_game_duplex(sink, mic);
     }
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
