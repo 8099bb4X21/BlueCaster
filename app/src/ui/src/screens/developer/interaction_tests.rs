@@ -45,7 +45,7 @@ fn settings(h: &Harness) -> serde_json::Value {
 #[gpui_kit::test]
 fn numbers_take_digits_only_and_are_held_to_their_range(cx: &mut TestAppContext) {
     let (mut h, w, d) = open(cx);
-    tab(&mut h, cx, w, &d, Tab::Overrides);
+    tab(&mut h, cx, w, &d, Tab::Codecs);
     type_into(&mut h, cx, w, &d, Num::AacBitrate, "9x9-9.9");
     assert_eq!(shown(&d, cx, Num::AacBitrate), "9999");
     assert!(h.calls("settings.set").is_empty(), "saved while typing");
@@ -120,11 +120,27 @@ fn the_log_note_is_held_to_200_characters(cx: &mut TestAppContext) {
 fn the_tws_tab_reads_the_earbuds_mixer_while_it_is_shown(cx: &mut TestAppContext) {
     let (mut h, w, d) = open(cx);
     assert!(!h.methods().iter().any(|m| m == "tws.mix"));
-    tab(&mut h, cx, w, &d, Tab::Tws);
+    h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select_tool(Tool::Tws, window, cx)));
+    // Chosen, but not shown before Tools is
+    assert!(cx.read(|cx| d.read(cx).tws.is_none()));
+    tab(&mut h, cx, w, &d, Tab::Tools);
     h.settle(cx);
     assert!(h.methods().iter().any(|m| m == "tws.mix"));
     assert!(cx.read(|cx| d.read(cx).tws.is_some()));
-    tab(&mut h, cx, w, &d, Tab::App);
+    tab(&mut h, cx, w, &d, Tab::Features);
+    assert!(cx.read(|cx| d.read(cx).tws.is_none()));
+}
+
+#[gpui_kit::test]
+fn a_tool_turned_off_in_features_leaves_tools(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select_tool(Tool::Tws, window, cx)));
+    tab(&mut h, cx, w, &d, Tab::Tools);
+    h.settle(cx);
+    assert!(cx.read(|cx| d.read(cx).tws.is_some()));
+    // Features > TWS off: Tools shows its first tool, and TWS is gone
+    h.edit(cx, |s| s["settings"]["dev_features"]["tws"] = json!(false));
+    assert_eq!(cx.read(|cx| d.read(cx).shown_tool(cx)), Tool::Hid);
     assert!(cx.read(|cx| d.read(cx).tws.is_none()));
 }
 

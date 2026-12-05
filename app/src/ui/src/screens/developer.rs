@@ -1,7 +1,10 @@
-//! Developer (shown while developer mode is on): the chip tools (ChipTools),
-//! the peer receiver test, an Auracast broadcast (Auracast), the earbuds'
-//! matrix mixer (Tws),
-//! overrides of the codec and the media path for finding out why a sink stays
+//! Developer (shown while developer mode is on). Features first: which
+//! experimental features developer mode shows and runs, one switch each, by
+//! group (ui_model::view::developer::feature_groups). Then Codecs, Tools
+//! (keyboards and mice, an Auracast broadcast, the earbuds' matrix mixer,
+//! the peer receiver test, the chip tools, measurements; each one turned
+//! off in Features is left out), Logging and Debug.
+//! Codecs: overrides of the codec and the media path for finding out why a sink stays
 //! silent (issue #87; read when the next stream is set up), each saved
 //! device's max media packet size (issue #86), when vendors' own protocols
 //! are used (issue #237: kept by vendor id, the vendors as the core lists
@@ -24,10 +27,10 @@ use ui_model::i18n::t;
 use ui_model::profile::{audio_entries, normalize_profile, profiles_of};
 use ui_model::t;
 use ui_model::view::developer::{
-    MEDIA_PRESETS, MIC_PRESETS, VENDOR_MODES, all_default, commit_bitrate, commit_day_cap, commit_iso_queue,
-    commit_keep_days, commit_pad, commit_queue_wait, default_log, hex_text, key_count_args, le_number, no_debug,
-    no_overrides, packet_commit, packet_valid, reset_all, value_names, vendor_mode_key, vendor_of, vendor_with_mode,
-    vendor_with_option, vendors_active, zero_empty,
+    FeatureItem, MEDIA_PRESETS, MIC_PRESETS, Tool, VENDOR_MODES, all_default, commit_bitrate, commit_day_cap,
+    commit_iso_queue, commit_keep_days, commit_pad, commit_queue_wait, default_log, feature_groups, hex_text,
+    key_count_args, le_number, no_debug, no_overrides, packet_commit, packet_valid, reset_all, tools, value_names,
+    vendor_mode_key, vendor_of, vendor_with_mode, vendor_with_option, vendors_active, zero_empty,
 };
 
 use crate::app;
@@ -35,26 +38,30 @@ use crate::core::Core;
 use crate::host;
 use crate::screens::auracast::Auracast;
 use crate::screens::chip_tools::ChipTools;
-use crate::screens::hid_host::HidSection;
+use crate::screens::hid_enable_dialog::open_hid_enable_dialog;
+use crate::screens::hid_host::{HidSection, hid_off_dialog};
 use crate::screens::measure::Measure;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::tws::Tws;
-use crate::theme;
+use crate::theme::{self, ActivePalette as _};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
-// The app's own settings apart from the codec and media path (issue #86)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    App,
-    Receiver,
-    Auracast,
-    Tws,
+    /// The experimental features developer mode shows
+    Features,
+    /// The codec and media path's overrides, and the vendors'
+    Codecs,
+    Tools,
+    Logging,
+    Debug,
+}
+
+/// The part of Codecs shown
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodecPart {
     Overrides,
     Vendors,
-    Logging,
-    Chip,
-    Measure,
-    Debug,
 }
 
 /// A text field bound to a setting: shows the saved value, saves what is
@@ -167,6 +174,9 @@ struct PacketField {
 pub struct Developer {
     core: Entity<Core>,
     tab: Tab,
+    codec_part: CodecPart,
+    /// The tool chosen on Tools (another one shows while it is turned off)
+    tool: Tool,
     fields: Vec<(Num, Entity<InputState>)>,
     packets: HashMap<String, PacketField>,
     note: Entity<InputState>,
@@ -227,7 +237,9 @@ impl Developer {
         let hid = cx.new(|cx| HidSection::new(window, cx));
         let mut this = Developer {
             core,
-            tab: Tab::App,
+            tab: Tab::Features,
+            codec_part: CodecPart::Overrides,
+            tool: Tool::Hid,
             fields,
             packets: HashMap::new(),
             note,
@@ -246,18 +258,26 @@ impl Developer {
         this.sync_packets(window, cx);
         // For looking at one screen: open another tab first
         if let Some(name) = crate::demo::dev_tab() {
-            let tab = match name.as_str() {
-                "overrides" => Tab::Overrides,
-                "vendors" => Tab::Vendors,
-                "logging" => Tab::Logging,
-                "receiver" => Tab::Receiver,
-                "auracast" => Tab::Auracast,
-                "tws" => Tab::Tws,
-                "chip" => Tab::Chip,
-                "measure" => Tab::Measure,
-                "debug" => Tab::Debug,
-                _ => Tab::App,
+            let tool = |t| (Tab::Tools, Some(t));
+            let (tab, tool) = match name.as_str() {
+                "codecs" | "overrides" => (Tab::Codecs, None),
+                "vendors" => {
+                    this.codec_part = CodecPart::Vendors;
+                    (Tab::Codecs, None)
+                }
+                "logging" => (Tab::Logging, None),
+                "debug" => (Tab::Debug, None),
+                "tools" | "hid" => tool(Tool::Hid),
+                "receiver" => tool(Tool::Receiver),
+                "auracast" => tool(Tool::Auracast),
+                "tws" => tool(Tool::Tws),
+                "chip" => tool(Tool::Chip),
+                "measure" => tool(Tool::Measure),
+                _ => (Tab::Features, None),
             };
+            if let Some(t) = tool {
+                this.tool = t;
+            }
             this.select_tab(tab, window, cx);
         }
         this
@@ -299,85 +319,159 @@ impl Developer {
 
     fn select_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
-        // A tab's part lives while it is shown
-        self.receiver = (tab == Tab::Receiver).then(|| cx.new(|cx| ReceiverTest::new(window, cx)));
-        self.auracast = (tab == Tab::Auracast).then(|| cx.new(|cx| Auracast::new(window, cx)));
-        self.tws = (tab == Tab::Tws).then(|| cx.new(|cx| Tws::new(window, cx)));
-        self.chip = (tab == Tab::Chip).then(|| cx.new(|cx| ChipTools::new(window, cx)));
-        self.measure = (tab == Tab::Measure).then(|| cx.new(|cx| Measure::new(window, cx)));
+        self.sync_tool(window, cx);
         cx.notify();
     }
 
-    // ---- App settings ----
+    fn select_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
+        self.tool = tool;
+        self.sync_tool(window, cx);
+        cx.notify();
+    }
 
-    fn app_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
+    /// The tool shown: the one chosen while Features has it on, else the
+    /// first one
+    fn shown_tool(&self, cx: &App) -> Tool {
+        let offered = self.settings(cx).map(|s| tools(&s)).unwrap_or_default();
+        if offered.contains(&self.tool) { self.tool } else { Tool::Hid }
+    }
+
+    /// A tool's part lives while it is shown
+    fn sync_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = (self.tab == Tab::Tools).then(|| self.shown_tool(cx));
+        let wants = |t: Tool| shown == Some(t);
+        if wants(Tool::Receiver) != self.receiver.is_some() {
+            self.receiver = wants(Tool::Receiver).then(|| cx.new(|cx| ReceiverTest::new(window, cx)));
+        }
+        if wants(Tool::Auracast) != self.auracast.is_some() {
+            self.auracast = wants(Tool::Auracast).then(|| cx.new(|cx| Auracast::new(window, cx)));
+        }
+        if wants(Tool::Tws) != self.tws.is_some() {
+            self.tws = wants(Tool::Tws).then(|| cx.new(|cx| Tws::new(window, cx)));
+        }
+        if wants(Tool::Chip) != self.chip.is_some() {
+            self.chip = wants(Tool::Chip).then(|| cx.new(|cx| ChipTools::new(window, cx)));
+        }
+        if wants(Tool::Measure) != self.measure.is_some() {
+            self.measure = wants(Tool::Measure).then(|| cx.new(|cx| Measure::new(window, cx)));
+        }
+    }
+
+    // ---- Features ----
+
+    fn features_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
+        let assume = self.core.read(cx).store.assume_supported();
         let reset = ui::button("dev-reset-all", t("ui.dev.reset_all"), ButtonKind::Default)
             .icon(icon(IconName::ArrowReset))
-            .disabled(all_default(s) && !self.core.read(cx).store.assume_supported())
+            .disabled(all_default(s) && !assume)
             .on_click(|_, _, cx| {
                 app::save_settings(reset_all, cx);
                 app::core(cx).update(cx, |core, cx| core.set_assume_supported(false, cx));
             });
+        let hid_on = ui_model::view::hid::hid_on(Some(s));
+        let groups = feature_groups().into_iter().map(|g| {
+            let rows = g.items.into_iter().map(|item| match item {
+                FeatureItem::Setting(f) => ui::toggle(
+                    f.id,
+                    t(f.label),
+                    f.hint.map(|h| t(h).into()),
+                    (f.get)(s),
+                    false,
+                    move |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| (f.set)(s, v), cx);
+                    },
+                    cx,
+                ),
+                // As on Tools: the core says whether it is on, the dialogs
+                // turn it on or off
+                FeatureItem::Hid => ui::toggle(
+                    "dev-feature-hid",
+                    t("ui.dev.hid_toggle"),
+                    None,
+                    hid_on,
+                    false,
+                    |v, window, cx| {
+                        if *v {
+                            open_hid_enable_dialog(window, cx);
+                        } else {
+                            hid_off_dialog(window, cx);
+                        }
+                    },
+                    cx,
+                ),
+                FeatureItem::ShowUnsupported => ui::toggle(
+                    "dev-assume-supported",
+                    t("ui.dev.assume_supported"),
+                    None,
+                    assume,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::core(cx).update(cx, |core, cx| core.set_assume_supported(v, cx));
+                    },
+                    cx,
+                ),
+            });
+            feature_group(t(g.title), rows, cx)
+        });
         tab_panel()
-            .child(ui::section(t("ui.nav.mixer"), None, cx).child(ui::toggle(
-                "dev-volume-mixer",
-                t("ui.dev.volume_mixer"),
-                Some(t("ui.dev.volume_mixer_hint").into()),
-                s.volume_mixer,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.volume_mixer = v, cx);
-                },
-                cx,
-            )))
-            .child(
-                ui::section(t("ui.nav.devices"), None, cx)
-                    .child(ui::toggle(
-                        "dev-all-audio-devices",
-                        t("ui.dev.all_audio_devices"),
-                        None,
-                        s.all_audio_devices,
-                        false,
-                        |v, _, cx| {
-                            let v = *v;
-                            app::save_settings(move |s| s.all_audio_devices = v, cx);
-                        },
-                        cx,
-                    ))
-                    .child(ui::toggle(
-                        "dev-hide-cable-warning",
-                        t("ui.dev.hide_cable_warning"),
-                        None,
-                        s.vb_cable_note_hidden || s.hifi_cable_note_hidden,
-                        false,
-                        |v, _, cx| {
-                            let v = *v;
-                            app::save_settings(
-                                move |s| {
-                                    s.vb_cable_note_hidden = v;
-                                    s.hifi_cable_note_hidden = v;
-                                },
-                                cx,
-                            );
-                        },
-                        cx,
-                    )),
-            )
-            .child(ui::section(t("update.check"), None, cx).child(ui::toggle(
-                "dev-include-alphas",
-                t("ui.dev.include_alphas"),
-                None,
-                s.include_alphas,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.include_alphas = v, cx);
-                },
-                cx,
-            )))
-            .child(self.hid.clone())
+            .child(ui::hint(t("ui.dev.features_hint"), cx))
+            .child(div().flex().flex_wrap().items_start().gap(theme::S4).children(groups))
             .child(div().flex().child(reset))
+    }
+
+    // ---- Tools ----
+
+    fn tools_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
+        let shown = self.shown_tool(cx);
+        let label = |tool: Tool| match tool {
+            Tool::Hid => t("ui.dev.hid_tab"),
+            Tool::Auracast => t("ui.dev.auracast"),
+            Tool::Tws => t("ui.dev.tws"),
+            Tool::Receiver => t("receiver.title"),
+            Tool::Chip => t("ui.dev.chip"),
+            Tool::Measure => t("ui.dev.measure"),
+        };
+        let choices = tools(s).into_iter().map(|tool| Choice::new(tool, label(tool))).collect();
+        let pick = ui::segmented(
+            "dev-tool",
+            &shown,
+            choices,
+            cx.listener(|this, tool: &Tool, window, cx| this.select_tool(*tool, window, cx)),
+        );
+        let part: AnyElement = match shown {
+            Tool::Hid => self.hid.clone().into_any_element(),
+            Tool::Receiver => self.receiver.clone().map_or_else(|| div().into_any_element(), |r| r.into_any_element()),
+            Tool::Auracast => self.auracast.clone().map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
+            Tool::Tws => self.tws.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
+            Tool::Chip => self.chip.clone().map_or_else(|| div().into_any_element(), |c| c.into_any_element()),
+            Tool::Measure => self.measure.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
+        };
+        tab_panel().child(div().flex().child(pick)).child(part)
+    }
+
+    // ---- Codecs ----
+
+    fn codecs_tab(&self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
+        let parts = vec![
+            Choice::new(CodecPart::Overrides, t("ui.dev.codec_settings")),
+            Choice::new(CodecPart::Vendors, t("ui.dev.vendors")),
+        ];
+        let pick = ui::segmented(
+            "dev-codec-part",
+            &self.codec_part,
+            parts,
+            cx.listener(|this, part: &CodecPart, _, cx| {
+                this.codec_part = *part;
+                cx.notify();
+            }),
+        );
+        let part = match self.codec_part {
+            CodecPart::Overrides => self.overrides_tab(snap, window, cx),
+            CodecPart::Vendors => self.vendors_tab(snap, cx),
+        };
+        tab_panel().child(div().flex().child(pick)).child(part)
     }
 
     // ---- Codec settings ----
@@ -832,8 +926,7 @@ impl Developer {
 
     fn debug_tab(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
         let d = snap.settings.dev_debug.clone();
-        let assume = self.core.read(cx).store.assume_supported();
-        let active = d != no_debug() || assume;
+        let active = d != no_debug();
         let toggle =
             |id: &'static str, key: &str, value: bool, disabled: bool, set: fn(&mut CoreSettings, bool), cx: &App| {
                 ui::toggle(
@@ -973,18 +1066,6 @@ impl Developer {
                     ))
                     .children(self.keys_compare(snap, cx)),
             )
-            .child(ui::section(t("ui.dev.window_section"), None, cx).child(ui::toggle(
-                "dev-assume-supported",
-                t("ui.dev.assume_supported"),
-                None,
-                assume,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::core(cx).update(cx, |core, cx| core.set_assume_supported(v, cx));
-                },
-                cx,
-            )))
     }
 
     /// The adapters the comparison can be run for, and the one chosen
@@ -1096,6 +1177,17 @@ fn tab_panel() -> Div {
     div().flex().flex_col().gap(theme::S4)
 }
 
+/// A group of Features: its small heading, then its switches
+fn feature_group(title: String, rows: impl Iterator<Item = Div>, cx: &App) -> Div {
+    let heading = div()
+        .text_size(theme::FS_SMALL)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .text_color(cx.palette().text_2)
+        .pb(theme::S1)
+        .child(ui::text(title));
+    ui::card(cx).gap(theme::S2).flex_1().flex_basis(px(360.)).min_w(px(300.)).child(heading).children(rows)
+}
+
 /// A tab's intro, a warning while anything on it is changed
 fn intro_banner(active: bool, intro: &str, cx: &App) -> gpui_kit::Stateful<Div> {
     if active {
@@ -1108,28 +1200,20 @@ fn intro_banner(active: bool, intro: &str, cx: &App) -> gpui_kit::Stateful<Div> 
 impl Render for Developer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
+        // A tool turned off in Features while it was shown: the first one
+        self.sync_tool(window, cx);
         let tabs = vec![
-            Choice::new(Tab::App, t("ui.dev.app_settings")).icon(IconName::Settings),
-            Choice::new(Tab::Overrides, t("ui.dev.codec_settings")).icon(IconName::Wrench),
-            Choice::new(Tab::Vendors, t("ui.dev.vendors")).icon(IconName::Headphones),
+            Choice::new(Tab::Features, t("ui.dev.features")).icon(IconName::Settings),
+            Choice::new(Tab::Codecs, t("ui.nav.codecs")).icon(IconName::Wrench),
+            Choice::new(Tab::Tools, t("ui.dev.tools")).icon(IconName::Beaker),
             Choice::new(Tab::Logging, t("ui.dev.logging")).icon(IconName::Record),
-            Choice::new(Tab::Receiver, t("receiver.title")).icon(IconName::Beaker),
-            Choice::new(Tab::Auracast, t("ui.dev.auracast")).icon(IconName::Pulse),
-            Choice::new(Tab::Tws, t("ui.dev.tws")).icon(IconName::Headphones),
-            Choice::new(Tab::Chip, t("ui.dev.chip")).icon(IconName::UsbStick),
-            Choice::new(Tab::Measure, t("ui.dev.measure")).icon(IconName::Flash),
             Choice::new(Tab::Debug, t("ui.dev.debug")).icon(IconName::Layer),
         ];
         let panel: AnyElement = match self.tab {
-            Tab::App => self.app_tab(&snap.settings, cx).into_any_element(),
-            Tab::Overrides => self.overrides_tab(&snap, window, cx).into_any_element(),
-            Tab::Vendors => self.vendors_tab(&snap, cx).into_any_element(),
+            Tab::Features => self.features_tab(&snap.settings, cx).into_any_element(),
+            Tab::Codecs => self.codecs_tab(&snap, window, cx).into_any_element(),
+            Tab::Tools => self.tools_tab(&snap.settings, cx).into_any_element(),
             Tab::Logging => self.logging_tab(&snap, cx).into_any_element(),
-            Tab::Receiver => self.receiver.clone().map_or_else(|| div().into_any_element(), |r| r.into_any_element()),
-            Tab::Auracast => self.auracast.clone().map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
-            Tab::Tws => self.tws.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
-            Tab::Chip => self.chip.clone().map_or_else(|| div().into_any_element(), |c| c.into_any_element()),
-            Tab::Measure => self.measure.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
             Tab::Debug => self.debug_tab(&snap, cx).into_any_element(),
         };
         ui::page("developer", t("ui.nav.developer"))

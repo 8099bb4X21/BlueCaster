@@ -471,6 +471,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
         developer_mode: s.debug_mode,
+        dev_features: s.dev_features,
         shared_radio_enabled: s.shared_radio_enabled,
         shared_radio_adapter: s.shared_radio_adapter.clone(),
         shared_radio_peers: s
@@ -587,6 +588,7 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.dev_vendors != base.dev_vendors
         || m.dev_log != base.dev_log
         || m.dev_debug != base.dev_debug
+        || m.dev_features != base.dev_features
         || m.bt_chip_pid != base.bt_chip_pid
         || m.bt_chip_fw_stem != base.bt_chip_fw_stem
         || m.realtek_custom_firmware != base.realtek_custom_firmware
@@ -683,6 +685,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
     c.debug_mode = s.developer_mode;
+    c.dev_features = s.dev_features;
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
     c.shared_radio_peers = shared_radio_peers(&s.shared_radio_peers);
@@ -2907,7 +2910,10 @@ impl CoreState {
             base
         };
         let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
-        let mut shown = tray_profiles(&s.profiles, s.settings.le_audio_experimental && s.settings.developer_mode);
+        let mut shown = tray_profiles(
+            &s.profiles,
+            s.settings.le_audio_experimental && s.settings.developer_mode && s.settings.dev_features.le_audio,
+        );
         if s.settings.device_order != "added" {
             tray_by_name(&mut shown, &s.devices);
         }
@@ -3633,7 +3639,7 @@ impl CoreState {
             .profile
             .as_deref()
             .and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
-        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().crossfeed());
     }
 
     /// The Bluetooth LE keyboards and mice of a scan; published if they
@@ -3793,7 +3799,7 @@ impl CoreState {
             .unwrap_or(p)
             .to_request(settings.legacy_max_media_payload())
             .map_err(|_| err("profile.invalid_address", "error.invalid_address"))?;
-        req.developer_codecs = settings.debug_mode;
+        req.developer_codecs = settings.developer_codecs();
         req.source = settings.source_in_force(req.source);
         req.volume_sync = effective_volume_sync(settings.volume_sync, req.volume_sync);
         req.mute_output = settings.mutes_output();
@@ -3828,7 +3834,7 @@ impl CoreState {
     pub fn start_custom(&self, c: &CustomStream) -> Result<(), ErrorInfo> {
         let settings = self.service.settings();
         let mut req = custom_request(c, settings.legacy_max_media_payload())?;
-        req.developer_codecs = settings.debug_mode;
+        req.developer_codecs = settings.developer_codecs();
         req.mute_output = settings.mutes_output();
         tracing::info!("custom stream to {}: codec {}, source {}", c.device, c.codec, req.source);
         self.begin_stream(req, None);
@@ -4016,7 +4022,7 @@ impl CoreState {
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(saved.as_ref().filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq));
-        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().crossfeed());
         bluecaster_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
@@ -4149,7 +4155,7 @@ impl CoreState {
         let (call_eq, call_mic) = in_order.call_sound(s.stream.voice.as_ref());
         if restart_after_save(&s.stream, &key) {
             media_eq::apply((!self.eq_off(&in_order.device_address)).then_some(&call_eq));
-            bluecaster_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().debug_mode);
+            bluecaster_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().crossfeed());
             bluecaster_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             bluecaster_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
@@ -5206,7 +5212,7 @@ impl CoreState {
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
                     let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
-                    let developer_off = base.debug_mode && !merged.debug_mode;
+                    let developer_off = base.developer_codecs() && !merged.developer_codecs();
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let sync_toggled =
                         base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
@@ -5338,7 +5344,7 @@ impl CoreState {
                         let (_, s) = me.snapshot();
                         if let Some(name) = s.stream.profile.clone().filter(|_| streams_developer_codec(&s.stream)) {
                             tracing::info!(
-                                "developer mode off: profile {} streams a codec of developer mode, starts again",
+                                "developer codecs off: profile {} streams a codec of developer mode, starts again",
                                 bluecaster_core::diag::quoted(&name)
                             );
                             me.restart_profile(&name)?;
@@ -5434,7 +5440,7 @@ impl CoreState {
                     // stack, with the same profile (issue #86)
                     if let Some(mut req) = again {
                         let settings = me.service.settings();
-                        req.developer_codecs = settings.debug_mode;
+                        req.developer_codecs = settings.developer_codecs();
                         let profile = me.starting_profile.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         me.begin_stream(req, profile);
                     }

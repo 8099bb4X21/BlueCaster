@@ -158,7 +158,7 @@ pub fn picked_codec<O: AsRef<str>>(snap: &Snapshot, entry: &AudioEntry, auto_all
     let codec = card_of(&p.codec, &p.quality).to_owned();
     // Outside developer mode its codecs are left out, as the core does: one
     // chosen is used as one the device does not offer, never asked for anyway
-    let developer = snap.settings.developer_mode;
+    let developer = crate::view::developer::developer_codecs(&snap.settings);
     let known = offered_codecs(known_codecs(&snap.devices, &entry.address), developer);
     let blocked = !developer && developer_only(&codec);
     // One it may offer once chosen stays chosen (issue #30)
@@ -255,7 +255,7 @@ pub fn device_cards(
     // Opus 05's and SSC's cards only in developer mode (issue #86); hidden,
     // they keep their place in the order. The codecs the user hid stay,
     // tagged: Home leaves them out, this page is the way back.
-    let ids: Vec<&'static str> = offered_codecs(&order, snap.settings.developer_mode)
+    let ids: Vec<&'static str> = offered_codecs(&order, crate::view::developer::developer_codecs(&snap.settings))
         .into_iter()
         .filter(|id| codec_shown(id, picked.as_deref(), known, hide, on_request))
         .collect();
