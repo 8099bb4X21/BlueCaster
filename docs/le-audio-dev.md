@@ -389,7 +389,7 @@ database is fixed once att_server runs.
   low-latency preset (Target_Latency low, such as `48_6_1`) asks its sinks
   for at most 10 ms, GMAP's value, where BAP's presets name 40 ms, and not
   less than the lowest delay its sink ASEs prefer. A preset chosen by hand
-  (LC3 manual, a developer override) keeps its own delay.
+  (the LC3 cards' developer override) keeps its own delay.
 - The max transport latency is capped by the servers' preference.
 - Framed ISO is used when an ASE cannot do unframed.
 
