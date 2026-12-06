@@ -1399,7 +1399,8 @@ hold the LE keys of classic devices (issue #86).
     (`btstack-sys/src/ctkd.rs`), just as Windows and Linux get them from
     headphones without LE Audio.
   - Forgetting the device deletes them (`BtHost::forget_link_key`).
-  - Emulator cases: `ctkd-developer-off` and `ctkd-le-off`.
+  - Emulator: no case covers this mode (it needs Windows sharing). `ctkd`
+    and `ctkd-developer-off` cover the keys with LE Audio on.
 - **LE hidden.** A BtHost with neither `le_keys` nor `le_audio` (tests,
   tools) keeps LE hidden, the default for every run.
   - `btstack-sys/src/transport.rs` clears LE Supported (Controller) in Read
