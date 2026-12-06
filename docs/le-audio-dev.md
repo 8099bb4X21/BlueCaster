@@ -385,7 +385,11 @@ database is fixed once att_server runs.
   every channel carries the downmix.
 - One CIG: id 1, or another id while BTstack still holds id 1.
 - CIS in plan order, at most `MAX_CIS` (4).
-- The presentation delay is clamped to every ASE's range.
+- The presentation delay is clamped to every ASE's range. With LC3 LL, a
+  low-latency preset (Target_Latency low, such as `48_6_1`) asks its sinks
+  for at most 10 ms, GMAP's value, where BAP's presets name 40 ms, and not
+  less than the lowest delay its sink ASEs prefer. A preset chosen by hand
+  (LC3 manual, a developer override) keeps its own delay.
 - The max transport latency is capped by the servers' preference.
 - Framed ISO is used when an ASE cannot do unframed.
 
@@ -646,15 +650,17 @@ Details:
   goes again on `HCI_EVENT_TRANSPORT_PACKET_SENT`.
 - **Watchdog**: a CIS without a completion for 2 s while SDUs wait in the
   controller is stalled ("CIS 0x....: no SDU completed for 2 s").
-  - On a MediaTek controller, a CIS waits up to 6 s for its first
+  - On a MediaTek controller, a CIS waits up to 10 s for its first
     completion. An MT7925 completed the first SDU of a stream without a
     microphone 0.1 to 2 s after the first send, and the starts that
     reached 2 s were set up again, which cost more than the wait (issue
-    #86).
+    #86). With a 6 s wait, 7 of 16 such starts took 0.7 to 7.8 s, and the
+    three given up at 6 s completed 0.9 to 1.8 s later. Streams with a
+    microphone (a CIS with both directions) completed at once every time.
   - All CIS stalled: the stream is reported lost and set up again.
   - Some CIS stalled: the others play on, with `LeStreamStats::cis_stalled`
     and `status.le_no_audio`.
-  - A CIS stalled from the start (within 8 s) has the session set the
+  - A CIS stalled from the start (within 12 s) has the session set the
     stream up again once.
 - **Logs**:
   - every LE CIS Established: "CIS 0x.... parameters: NSE, BN, FT, max PDU,

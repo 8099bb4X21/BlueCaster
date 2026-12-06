@@ -77,9 +77,9 @@ const MEMBER_WAIT: Duration = Duration::from_secs(3);
 /// member joins
 const MEMBER_WAIT_RECONNECT: Duration = Duration::from_secs(1);
 /// A CIS stalled within this of the start never got audio through: the
-/// stream is set up again once (a MediaTek controller waits up to 6 s for
+/// stream is set up again once (a MediaTek controller waits up to 10 s for
 /// a CIS's first completion, bt_host's STALL_FIRST_MS_MEDIATEK)
-const STALLED_START: Duration = Duration::from_secs(8);
+const STALLED_START: Duration = Duration::from_secs(12);
 /// A member that left this recently may still advertise on its way off
 const JUST_LEFT: Duration = Duration::from_secs(5);
 /// How long the rest of a set is looked for when its last earbud left,
