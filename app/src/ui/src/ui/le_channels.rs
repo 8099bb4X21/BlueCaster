@@ -148,34 +148,15 @@ pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
         .collect()
 }
 
-/// What the device's channel settings do, for its line: the crossfeed
-/// preset, "Swap L/R", what one earbud plays; Off while none is set
-fn summary(device: &Device, cx: &App) -> String {
-    let key = device_key(&device.address, device.le_audio);
-    let other = other_side(device, cx);
-    let le = if device.le_audio { Some(device.clone()) } else { other };
-    let swapped = entry_of(&key, cx).and_then(|e| e.profile).is_some_and(|p| p.le_swap_channels);
-    let alone = le
-        .as_ref()
-        .filter(|d| in_set(d))
-        .map(|d| AloneChannel::of(entry_of(&device_key(&d.address, true), cx).and_then(|e| e.profile).as_ref()))
-        .filter(|a| *a != AloneChannel::Mono);
-    let parts: Vec<String> = super::crossfeed::device_summary(device, cx)
-        .into_iter()
-        .chain(swapped.then(|| t("ui.profile.le_swap_channels")))
-        .chain(alone.map(|a| format!("{}: {}", t("ui.profile.le_alone_channel"), a.label())))
-        .collect();
-    if parts.is_empty() { t("ui.state_off") } else { parts.join(" \u{b7} ") }
-}
-
 /// Audio Devices: the device's other settings (crossfeed, channels) as a
-/// line that opens them in a dialog, beside the microphone adjustments' line
+/// line that opens them in a dialog, beside the microphone adjustments'
+/// line; no value (there are too many to sum up)
 pub fn channels_line(device: &Device, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let d = device.clone();
     super::nav_line(
         "device-more-settings",
         t("ui.profile.more_settings"),
-        summary(device, cx),
+        "",
         false,
         move |_, window, cx| {
             let d = d.clone();

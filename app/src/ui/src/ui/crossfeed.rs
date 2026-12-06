@@ -53,16 +53,6 @@ pub fn device_field(device: &Device, cx: &App) -> Option<AnyElement> {
     developer(cx).then(|| field_of(device_key(&device.address, device.le_audio), cx))?
 }
 
-/// The device's crossfeed preset while one is on, for a summary (developer
-/// mode only)
-pub fn device_summary(device: &Device, cx: &App) -> Option<String> {
-    if !developer(cx) {
-        return None;
-    }
-    let c = in_force_of(&device_key(&device.address, device.le_audio), cx);
-    choices().into_iter().find(|ch| ch.value == c && c != Crossfeed::Off).map(|ch| ch.label.to_string())
-}
-
 /// What plays for the device of `key` (Off without a profile)
 pub fn in_force_of(key: &str, cx: &App) -> Crossfeed {
     app::core(cx)

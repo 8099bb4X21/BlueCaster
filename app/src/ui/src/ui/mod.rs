@@ -627,8 +627,9 @@ pub fn nav_line(
     row()
         .id(id)
         // A button for assistive technology, named "<label>: <value>"
+        // ("<label>" without a value)
         .role(gpui_kit::Role::Button)
-        .aria_label(SharedString::from(format!("{label}: {value}")))
+        .aria_label(if value.is_empty() { label.clone() } else { SharedString::from(format!("{label}: {value}")) })
         .flex_1()
         .px(theme::S2)
         .rounded(theme::RADIUS)
