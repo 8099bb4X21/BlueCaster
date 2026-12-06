@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "關閉的功能會隱藏，也不會被使用。",
   "ui.dev.tools": "工具",
   "ui.dev.peripherals_tab": "周邊裝置",
+  "ui.dev.feature_peripherals_hint": "在「工具」中顯示藍牙鍵盤與滑鼠，以及與 Windows 共用。",
   "ui.dev.group_audio": "音訊",
   "ui.dev.group_bluetooth": "藍牙",
   "ui.dev.group_updates": "更新",

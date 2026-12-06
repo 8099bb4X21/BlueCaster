@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Вимкнені функції приховуються й не використовуються.",
   "ui.dev.tools": "Інструменти",
   "ui.dev.peripherals_tab": "Периферійні пристрої",
+  "ui.dev.feature_peripherals_hint": "Показує в «Інструментах» Bluetooth-клавіатури й миші та спільний доступ із Windows.",
   "ui.dev.group_audio": "Звук",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Оновлення",

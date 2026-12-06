@@ -12,9 +12,10 @@ export type DevFeatures = {
  */
 crossfeed: boolean, 
 /**
- * Adapters > Share with Windows
+ * Tools > Peripherals (keyboards and mice, Share with Windows): turned
+ * on through a confirmation that asks for more than a click
  */
-shared_radio: boolean, 
+peripherals: boolean, 
 /**
  * The AFH blend modes (Adapters > AFH)
  */

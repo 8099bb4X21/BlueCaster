@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Features you turn off are hidden and not used.",
   "ui.dev.tools": "Tools",
   "ui.dev.peripherals_tab": "Peripherals",
+  "ui.dev.feature_peripherals_hint": "Shows Bluetooth keyboards and mice and Windows sharing in Tools.",
   "ui.dev.group_audio": "Audio",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Updates",

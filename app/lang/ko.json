@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "꺼 둔 기능은 숨겨지고 사용되지 않습니다.",
   "ui.dev.tools": "도구",
   "ui.dev.peripherals_tab": "주변 장치",
+  "ui.dev.feature_peripherals_hint": "도구에 Bluetooth 키보드 및 마우스와 Windows 공유를 표시합니다.",
   "ui.dev.group_audio": "오디오",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "업데이트",

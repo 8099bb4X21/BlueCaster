@@ -146,7 +146,7 @@ fn a_tool_turned_off_in_features_leaves_tools(cx: &mut TestAppContext) {
     assert!(cx.read(|cx| d.read(cx).tws.is_some()));
     // Features > TWS off: Tools shows its first tool, and TWS is gone
     h.edit(cx, |s| s["settings"]["dev_features"]["tws"] = json!(false));
-    assert_eq!(cx.read(|cx| d.read(cx).shown_tool(cx)), Tool::Hid);
+    assert_eq!(cx.read(|cx| d.read(cx).shown_tool(cx)), Some(Tool::Hid));
     assert!(cx.read(|cx| d.read(cx).tws.is_none()));
 }
 

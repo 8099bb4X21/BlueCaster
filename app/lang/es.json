@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Las funciones desactivadas se ocultan y no se usan.",
   "ui.dev.tools": "Herramientas",
   "ui.dev.peripherals_tab": "Periféricos",
+  "ui.dev.feature_peripherals_hint": "Muestra los teclados y ratones Bluetooth y el uso compartido con Windows en Herramientas.",
   "ui.dev.group_audio": "Audio",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Actualizaciones",

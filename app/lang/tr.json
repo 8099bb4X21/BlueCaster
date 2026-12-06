@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Kapatılan özellikler gizlenir ve kullanılmaz.",
   "ui.dev.tools": "Araçlar",
   "ui.dev.peripherals_tab": "Çevre birimleri",
+  "ui.dev.feature_peripherals_hint": "Bluetooth klavye ve fareleri ile Windows paylaşımını Araçlar'da gösterir.",
   "ui.dev.group_audio": "Ses",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Güncelleştirmeler",

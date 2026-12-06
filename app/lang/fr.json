@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Les fonctionnalités désactivées sont masquées et ne sont pas utilisées.",
   "ui.dev.tools": "Outils",
   "ui.dev.peripherals_tab": "Périphériques",
+  "ui.dev.feature_peripherals_hint": "Affiche les claviers et souris Bluetooth et le partage avec Windows dans Outils.",
   "ui.dev.group_audio": "Audio",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Mises à jour",

@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "关闭的功能将被隐藏，也不会被使用。",
   "ui.dev.tools": "工具",
   "ui.dev.peripherals_tab": "外设",
+  "ui.dev.feature_peripherals_hint": "在“工具”中显示蓝牙键盘和鼠标，以及与 Windows 共享。",
   "ui.dev.group_audio": "音频",
   "ui.dev.group_bluetooth": "蓝牙",
   "ui.dev.group_updates": "更新",

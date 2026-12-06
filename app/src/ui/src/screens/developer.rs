@@ -38,8 +38,8 @@ use crate::core::Core;
 use crate::host;
 use crate::screens::auracast::Auracast;
 use crate::screens::chip_tools::ChipTools;
-use crate::screens::hid_enable_dialog::open_hid_enable_dialog;
-use crate::screens::hid_host::{HidSection, hid_off_dialog};
+use crate::screens::hid_enable_dialog::open_peripherals_dialog;
+use crate::screens::hid_host::{HidSection, hid_off_dialog_then};
 use crate::screens::measure::Measure;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::tws::Tws;
@@ -353,15 +353,15 @@ impl Developer {
     }
 
     /// The tool shown: the one chosen while Features has it on, else the
-    /// first one
-    fn shown_tool(&self, cx: &App) -> Tool {
+    /// first one; none while Features has none on
+    fn shown_tool(&self, cx: &App) -> Option<Tool> {
         let offered = self.settings(cx).map(|s| tools(&s)).unwrap_or_default();
-        if offered.contains(&self.tool) { self.tool } else { Tool::Hid }
+        if offered.contains(&self.tool) { Some(self.tool) } else { offered.first().copied() }
     }
 
     /// A tool's part lives while it is shown
     fn sync_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = (self.tab == Tab::Tools).then(|| self.shown_tool(cx));
+        let shown = (self.tab == Tab::Tools).then(|| self.shown_tool(cx)).flatten();
         let wants = |t: Tool| shown == Some(t);
         if wants(Tool::Receiver) != self.receiver.is_some() {
             self.receiver = wants(Tool::Receiver).then(|| cx.new(|cx| ReceiverTest::new(window, cx)));
@@ -391,7 +391,6 @@ impl Developer {
                 app::save_settings(reset_all, cx);
                 app::core(cx).update(cx, |core, cx| core.set_assume_supported(false, cx));
             });
-        let hid_on = ui_model::view::hid::hid_on(Some(s));
         let all = feature_groups();
         let shown = all.iter().find(|g| g.title == self.feature_group).map_or("ui.dev.group_audio", |g| g.title);
         let pick = ui::segmented(
@@ -404,36 +403,24 @@ impl Developer {
             }),
         );
         let groups = all.into_iter().filter(|g| g.title == shown).map(|g| {
-            let rows = g.items.into_iter().map(|item| match item {
-                FeatureItem::Setting(f) => ui::toggle(
+            let rows = g.items.into_iter().map(|FeatureItem::Setting(f)| {
+                let peripherals = f.id == "dev-feature-peripherals";
+                ui::toggle(
                     f.id,
                     t(f.label),
                     f.hint.map(|h| t(h).into()),
                     (f.get)(s),
                     false,
-                    move |v, _, cx| {
+                    move |v, window, cx| {
                         let v = *v;
-                        app::save_settings(move |s| (f.set)(s, v), cx);
-                    },
-                    cx,
-                ),
-                // As on Tools: the core says whether it is on, the dialogs
-                // turn it on or off
-                FeatureItem::Hid => ui::toggle(
-                    "dev-feature-hid",
-                    t("ui.dev.hid_toggle"),
-                    None,
-                    hid_on,
-                    false,
-                    |v, window, cx| {
-                        if *v {
-                            open_hid_enable_dialog(window, cx);
+                        if peripherals {
+                            peripherals_switch(v, window, cx);
                         } else {
-                            hid_off_dialog(window, cx);
+                            app::save_settings(move |s| (f.set)(s, v), cx);
                         }
                     },
                     cx,
-                ),
+                )
             });
             feature_group(rows, cx)
         });
@@ -453,7 +440,7 @@ impl Developer {
     // ---- Tools ----
 
     fn tools_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
-        let shown = self.shown_tool(cx);
+        let Some(shown) = self.shown_tool(cx) else { return tab_panel() };
         let label = |tool: Tool| match tool {
             Tool::Hid => t("ui.dev.peripherals_tab"),
             Tool::Auracast => t("ui.dev.auracast"),
@@ -1220,3 +1207,17 @@ impl Render for Developer {
 
 #[cfg(test)]
 mod interaction_tests;
+
+/// Developer > Features > Peripherals: on after the confirmation of
+/// keyboards and mice; off at once, through the question of keyboards and
+/// mice while they are on (they go off with it)
+fn peripherals_switch(on: bool, window: &mut Window, cx: &mut App) {
+    let off = || app::save_settings(|s| s.dev_features.peripherals = false, cx);
+    if on {
+        open_peripherals_dialog(window, cx);
+    } else if ui_model::view::hid::hid_on(app::core(cx).read(cx).snap().map(|s| &s.settings)) {
+        hid_off_dialog_then(|cx| app::save_settings(|s| s.dev_features.peripherals = false, cx), window, cx);
+    } else {
+        off();
+    }
+}

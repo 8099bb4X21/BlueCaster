@@ -1636,8 +1636,9 @@ impl Default for DevLog {
 pub struct DevFeatures {
     /// Each device's crossfeed (Audio Devices, the flyout)
     pub crossfeed: bool,
-    /// Adapters > Share with Windows
-    pub shared_radio: bool,
+    /// Tools > Peripherals (keyboards and mice, Share with Windows): turned
+    /// on through a confirmation that asks for more than a click
+    pub peripherals: bool,
     /// The AFH blend modes (Adapters > AFH)
     pub afh_blend: bool,
     /// The codecs of developer mode (Opus 05)
@@ -1662,7 +1663,7 @@ impl DevFeatures {
     /// Every feature on
     pub const ALL_ON: DevFeatures = DevFeatures {
         crossfeed: true,
-        shared_radio: true,
+        peripherals: true,
         afh_blend: true,
         developer_codecs: true,
         pairing_keys: true,

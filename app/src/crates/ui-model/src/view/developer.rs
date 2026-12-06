@@ -37,8 +37,6 @@ pub struct FeatureSwitch {
 #[derive(Clone, Copy)]
 pub enum FeatureItem {
     Setting(FeatureSwitch),
-    /// Keyboards and mice: turned on and off through their own dialogs
-    Hid,
 }
 
 /// A group of Developer > Features under its heading (a language key)
@@ -62,7 +60,6 @@ const fn switch(
 /// (also shown where the feature is); the others say whether the feature
 /// shows and runs at all (Settings.dev_features).
 pub fn feature_groups() -> Vec<FeatureGroup> {
-    use FeatureItem::Hid;
     vec![
         FeatureGroup {
             title: "ui.dev.group_audio",
@@ -104,16 +101,6 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
             title: "ui.dev.group_bluetooth",
             items: vec![
                 switch(
-                    "dev-feature-shared-radio",
-                    "ui.adapter.shared_radio",
-                    None,
-                    |s| s.dev_features.shared_radio,
-                    |s, v| s.dev_features.shared_radio = v,
-                ),
-                // Keyboards and mice: beside Share with Windows, which
-                // leaves them to Windows
-                Hid,
-                switch(
                     "dev-feature-afh-blend",
                     "ui.dev.feature_afh_blend",
                     None,
@@ -142,6 +129,15 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
         FeatureGroup {
             title: "ui.dev.tools",
             items: vec![
+                // Turned on through the confirmation of keyboards and mice
+                // (screens::developer)
+                switch(
+                    "dev-feature-peripherals",
+                    "ui.dev.peripherals_tab",
+                    Some("ui.dev.feature_peripherals_hint"),
+                    |s| s.dev_features.peripherals,
+                    |s, v| s.dev_features.peripherals = v,
+                ),
                 switch(
                     "dev-feature-services",
                     "ui.dev.feature_services",
@@ -217,7 +213,7 @@ pub enum Tool {
 pub fn tools(s: &Settings) -> Vec<Tool> {
     let f = &s.dev_features;
     [
-        (Tool::Hid, true),
+        (Tool::Hid, f.peripherals),
         (Tool::Auracast, f.auracast),
         (Tool::Tws, f.tws),
         (Tool::Receiver, f.receiver_test),
@@ -513,11 +509,11 @@ mod tests {
 
     #[test]
     fn features_are_off_until_turned_on_and_count_only_in_developer_mode() {
-        // A file without the switches: every feature off, keyboards and mice' page only
+        // A file without the switches: every feature off, no tool
         let mut s = settings();
         assert_eq!(s.dev_features, DevFeatures::default());
         assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed || f.pairing_keys));
-        assert_eq!(tools(&s), [Tool::Hid]);
+        assert!(tools(&s).is_empty());
         s.dev_features = DevFeatures::ALL_ON;
         assert!(developer_codecs(&s) && feature(&s, |f| f.crossfeed && f.pairing_keys));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Auracast, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::Measure]);
@@ -537,7 +533,7 @@ mod tests {
         let mut ids = Vec::new();
         for g in &groups {
             for item in &g.items {
-                let FeatureItem::Setting(f) = item else { continue };
+                let FeatureItem::Setting(f) = item;
                 let mut s = settings();
                 for v in [true, false, true] {
                     (f.set)(&mut s, v);
@@ -554,9 +550,8 @@ mod tests {
         let mut s = settings();
         for g in &groups {
             for item in &g.items {
-                if let FeatureItem::Setting(f) = item {
-                    (f.set)(&mut s, false);
-                }
+                let FeatureItem::Setting(f) = item;
+                (f.set)(&mut s, false);
             }
         }
         let off = serde_json::to_value(s.dev_features).unwrap();

@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Ausgeschaltete Funktionen werden ausgeblendet und nicht verwendet.",
   "ui.dev.tools": "Tools",
   "ui.dev.peripherals_tab": "Peripheriegeräte",
+  "ui.dev.feature_peripherals_hint": "Zeigt Bluetooth-Tastaturen und -Mäuse sowie die Freigabe für Windows unter „Tools“ an.",
   "ui.dev.group_audio": "Audio",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Updates",

@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "オフにした機能は表示されず、使用されません。",
   "ui.dev.tools": "ツール",
   "ui.dev.peripherals_tab": "周辺機器",
+  "ui.dev.feature_peripherals_hint": "ツールに Bluetooth キーボードとマウス、Windows との共有を表示します。",
   "ui.dev.group_audio": "オーディオ",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "アップデート",

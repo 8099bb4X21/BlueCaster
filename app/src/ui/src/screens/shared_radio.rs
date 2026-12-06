@@ -14,7 +14,6 @@ use gpui_kit::{
 use ipc::{Method, NearbyLeDevice, Settings, Snapshot};
 use ui_model::i18n::t;
 use ui_model::t;
-use ui_model::view::developer::feature;
 use ui_model::view::shared_radio::{
     SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, can_add_found, can_add_typed, found_line,
     found_title, is_listed, link_for, listed_nearby, peer_line, peer_title, peers_full, peers_heading,
@@ -112,14 +111,12 @@ impl SharedRadio {
         let s = &snap.settings;
         let peers = &s.shared_radio_peers;
         let choices = adapter_choices(&snap.adapter.adapters);
-        let on = feature(s, |f| f.shared_radio);
-        if !shared_radio_shown(on, !choices.is_empty(), peers.len()) {
-            // Turned on in Features, but no adapter it can use: say why
-            // instead of showing nothing
-            return on.then(|| {
+        if !shared_radio_shown(s.developer_mode, !choices.is_empty(), peers.len()) {
+            // No adapter it can use: say why instead of showing nothing
+            return Some(
                 ui::section(t("ui.adapter.shared_radio"), None, cx)
-                    .child(ui::hint(t("ui.adapter.shared_needs_intel"), cx))
-            });
+                    .child(ui::hint(t("ui.adapter.shared_needs_intel"), cx)),
+            );
         }
         let p = *cx.palette();
         let selected = selected_adapter(s, &choices);

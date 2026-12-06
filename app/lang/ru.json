@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Отключённые функции скрыты и не используются.",
   "ui.dev.tools": "Инструменты",
   "ui.dev.peripherals_tab": "Периферийные устройства",
+  "ui.dev.feature_peripherals_hint": "Показывает в «Инструментах» Bluetooth-клавиатуры и мыши и общий доступ с Windows.",
   "ui.dev.group_audio": "Звук",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Обновления",

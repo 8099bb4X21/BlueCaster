@@ -483,6 +483,7 @@
   "ui.dev.features_hint": "Os recursos desativados ficam ocultos e não são usados.",
   "ui.dev.tools": "Ferramentas",
   "ui.dev.peripherals_tab": "Periféricos",
+  "ui.dev.feature_peripherals_hint": "Mostra teclados e mouses Bluetooth e o compartilhamento com o Windows em Ferramentas.",
   "ui.dev.group_audio": "Áudio",
   "ui.dev.group_bluetooth": "Bluetooth",
   "ui.dev.group_updates": "Atualizações",

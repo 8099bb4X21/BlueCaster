@@ -717,7 +717,7 @@ impl Settings {
     /// developer mode with sharing on (the list stays while it is off)
     pub fn shared_radio(&self) -> Option<(String, Vec<String>)> {
         let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
-        let on = self.debug_mode && self.dev_features.shared_radio && self.shared_radio_enabled;
+        let on = self.debug_mode && self.dev_features.peripherals && self.shared_radio_enabled;
         (on && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
             .then(|| (self.shared_radio_adapter.clone(), peers))
     }
@@ -864,7 +864,7 @@ mod tests {
         assert!(s.afh_blend() && s.crossfeed() && s.developer_codecs());
         assert!(s.shared_radio().is_some());
         s.dev_features = ipc::DevFeatures {
-            shared_radio: false,
+            peripherals: false,
             afh_blend: false,
             crossfeed: false,
             developer_codecs: false,
