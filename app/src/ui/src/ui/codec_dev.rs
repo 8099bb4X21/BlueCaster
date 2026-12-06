@@ -281,8 +281,8 @@ fn device_le_rows(entry: &ui_model::profile::AudioEntry, cx: &App) -> Div {
         let entry = entry.clone();
         super::toggle(
             "dev-le-device-call-game",
-            t("ui.codecs.dev_le_device_call_game"),
-            Some(t("ui.codecs.dev_le_device_call_game_hint").into()),
+            t("ui.dev.le_game_context"),
+            Some(t("ui.dev.le_game_context_hint").into()),
             p.le_call_game,
             p.le_call_preset.is_empty() || p.le_mic_preset.is_empty(),
             move |v, _, cx| {
