@@ -427,6 +427,10 @@ pub struct Device {
     /// says: the UI keeps them choosable (issue #30)
     #[serde(default)]
     pub codecs_on_request: Vec<String>,
+    /// Codec keys among `codecs` the device does not list but streams with:
+    /// one asked for anyway that started, or one the user marked (issue #86)
+    #[serde(default)]
+    pub codecs_assumed: Vec<String>,
     /// An LE Audio entry (experimental; le_audio_devices.txt and the LE
     /// scan). A dual-mode device has two entries with the same address, a
     /// classic one and an LE Audio one: address and this flag identify an
@@ -2852,6 +2856,10 @@ pub enum Method {
     /// asked for Hi-Res): its next connection reads it again
     #[serde(rename = "device.forget_codecs")]
     DeviceForgetCodecs { address: String },
+    /// Takes a codec the classic device does not list as listed (`on`), or
+    /// no longer: its next connection may stream with it, Auto included
+    #[serde(rename = "device.codec_assumed")]
+    DeviceCodecAssumed { address: String, codec: String, on: bool },
     /// Adds or replaces a profile (`original_name`: the one renamed)
     #[serde(rename = "profile.save")]
     ProfileSave { profile: Box<Profile>, original_name: Option<String> },

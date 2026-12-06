@@ -1560,6 +1560,8 @@
   "ui.eq_chip_off": "Cliquez pour activer les égaliseurs de cet appareil, clic droit pour les modifier.",
   "ui.codecs.hide_codec": "Masquer ce codec",
   "ui.codecs.hide_codec_hint": "Le codec n'apparaît plus dans la liste de l'Accueil.",
+  "ui.codecs.assumed_codec": "Fonctionne avec cet appareil",
+  "ui.codecs.assumed_codec_hint": "L'appareil n'annonce pas ce codec mais le lit. Il figure alors dans la liste de l'accueil et dans Auto. S'active de lui-même dès que le codec a été lu une fois.",
   "ui.codecs.dev_hint": "Forçages pour les développeurs. Les modifications s'appliquent au prochain démarrage d'un flux.",
   "ui.codecs.dev_le_hint": "Ces préréglages s'appliquent à LC3 et à LC3 LL.",
   "ui.codecs.dev_le_device_hint": "Ces préréglages sont enregistrés dans le profil de cet appareil et remplacent ceux de tous les appareils.",

@@ -1721,6 +1721,8 @@ impl Inner {
         if codecs.vendor.is_none() {
             codecs.vendor = known.get(&addr.to_uppercase()).and_then(|k| k.vendor.clone());
         }
+        // Not listed, so never in what it offers now
+        codecs.assumed = known.get(&addr.to_uppercase()).map(|k| k.assumed.clone()).unwrap_or_default();
         if known.get(&addr.to_uppercase()) == Some(&codecs) {
             return;
         }
@@ -1799,6 +1801,34 @@ impl Inner {
     pub fn hi_res_asked(&self, addr: &str) -> bool {
         let known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
         known.get(&addr.to_uppercase()).is_some_and(|k| k.hi_res_asked)
+    }
+
+    /// The codecs a device streams with but does not list
+    /// ([`stream::KnownCodecs::assumed`])
+    pub fn assumed_codecs(&self, addr: &str) -> Vec<codec::CodecKind> {
+        let known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        known
+            .get(&addr.to_uppercase())
+            .map(|k| k.assumed.iter().filter_map(|c| codec::CodecKind::from_key(c)).collect())
+            .unwrap_or_default()
+    }
+
+    /// A codec the device does not list taken as listed from now on (`on`),
+    /// or no longer. Whether it changed.
+    pub fn set_assumed(&self, addr: &str, kind: codec::CodecKind, on: bool) -> bool {
+        let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = known.entry(addr.to_uppercase()).or_default();
+        let key = kind.key();
+        if entry.assumed.iter().any(|c| c == key) == on {
+            return false;
+        }
+        entry.assumed.retain(|c| c != key);
+        if on {
+            entry.assumed.push(key.to_string());
+        }
+        tracing::info!("codecs of {addr}: {} {} as listed", kind.name(), if on { "taken" } else { "no longer taken" });
+        self.save_codecs(&known);
+        true
     }
 
     pub fn set_hi_res_asked(&self, addr: &str) {
@@ -2678,6 +2708,12 @@ impl Service {
 
     /// Forgets what a device offered, and that it was asked for Hi-Res: its
     /// next connection reads and asks again (issue #237). False: nothing kept.
+    /// A codec the device does not list taken as listed, or no longer
+    /// ([`Inner::set_assumed`]); whether it changed
+    pub fn set_assumed(&self, address: &str, kind: codec::CodecKind, on: bool) -> bool {
+        self.inner.set_assumed(address, kind, on)
+    }
+
     pub fn forget_device_codecs(&self, address: &str) -> bool {
         let mut known = self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner());
         if known.remove(&address.to_uppercase()).is_none() {

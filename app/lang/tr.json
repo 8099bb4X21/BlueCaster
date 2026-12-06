@@ -1561,6 +1561,8 @@
   "ui.eq_chip_off": "Bu cihazın ekolayzerlerini açmak için tıklayın, düzenlemek için sağ tıklayın.",
   "ui.codecs.hide_codec": "Bu codec'i gizle",
   "ui.codecs.hide_codec_hint": "Giriş sayfasındaki codec listesinden kaldırılır.",
+  "ui.codecs.assumed_codec": "Bu cihazla çalışır",
+  "ui.codecs.assumed_codec_hint": "Cihaz bu codec'i listelemiyor ama onunla çalıyor. Böylece ana ekrandaki listede ve Auto'da yer alır. Codec bir kez çaldığında kendiliğinden açılır.",
   "ui.codecs.dev_hint": "Geliştiriciler için geçersiz kılmalar. Değişiklikler bir sonraki akış başladığında geçerli olur.",
   "ui.codecs.dev_le_hint": "Bu ön ayarlar hem LC3 hem de LC3 LL için geçerlidir.",
   "ui.codecs.dev_le_device_hint": "Bu ön ayarlar bu cihazın profilinde saklanır ve tüm cihazlar için olanların yerine geçer.",

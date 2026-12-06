@@ -491,6 +491,27 @@ pub struct KnownCodecs {
     /// one of [`vendor::VENDORS`]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor: Option<String>,
+    /// Codec keys it does not list but streams with: one asked for anyway
+    /// that started, or one the user marked on its card. Each connection
+    /// takes them as listed ([`with_assumed`]), so Auto and Home's list have
+    /// them too. Sony WF-1000XM6 in their LE Audio mode list SBC and AAC
+    /// only, yet take LDAC on the SBC endpoint; after a reset they list LDAC
+    /// again only once each of their connection modes (Quality, Stability,
+    /// LE Audio) was chosen in Sony's app. Kept until the record is cleared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assumed: Vec<String>,
+}
+
+/// The device's caps with the codecs it streams with but does not list
+/// ([`KnownCodecs::assumed`]) added as if it listed them
+pub fn with_assumed(remote: RemoteCaps, assumed: &[CodecKind]) -> RemoteCaps {
+    assumed.iter().fold(remote, |r, &k| match r.forcing(k).filter(|_| !r.has(k)) {
+        Some(caps) => {
+            tracing::info!("codec: {} taken as listed: the device streamed with it before", k.name());
+            caps
+        }
+        None => r,
+    })
 }
 
 impl KnownCodecs {
@@ -502,6 +523,7 @@ impl KnownCodecs {
             caps: codec_device_caps(remote),
             hi_res_asked: false,
             vendor: None,
+            assumed: Vec::new(),
         }
     }
 
@@ -2008,6 +2030,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
     }
     inner.record_codecs(&addr, KnownCodecs::of(&remote));
+    // What it streamed with before though it does not list it
+    let assumed = inner.assumed_codecs(&addr);
+    remote = with_assumed(remote, &assumed);
     records = Records::Asking(inner.learn_services(host.clone(), req.device, records.take_known()));
     tracing::info!("device connected, choosing the codec");
     tracing::debug!(
@@ -2282,6 +2307,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
             Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
         };
+        let caps = with_assumed(caps, &assumed);
         listed_remote = as_asked(caps.clone(), forced, None);
         remote = as_asked(caps, forced, unlisted);
         configured =
@@ -2385,6 +2411,11 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
 
     tracing::debug!("stream: started {} ms after the request", session_start.elapsed().as_millis());
+    // Asked for though not listed, and it streams: taken as listed from now
+    // on (Home's list, Auto), until the record is cleared
+    if forced == Some(kind) {
+        inner.set_assumed(&addr, kind, true);
+    }
     inner.notify(StreamState::Streaming, fallback_text.clone().unwrap_or_else(|| Msg::new("status.connected")));
     let mut info = StreamInfo {
         codec: kind.name().into(),
@@ -2450,14 +2481,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
 
     // A reconnect builds the configuration anew from what the device lists
     // then (v1 read its capabilities again)
-    let rebuild = |r: &RemoteCaps| match as_asked(r.clone(), forced, unlisted).configuration_with(
-        kind,
-        format.sample_rate,
-        channels,
-        bits,
-        asks,
-        req.sbc_params(kind),
-    ) {
+    let rebuild = |r: &RemoteCaps| match as_asked(with_assumed(r.clone(), &assumed), forced, unlisted)
+        .configuration_with(kind, format.sample_rate, channels, bits, asks, req.sbc_params(kind))
+    {
         Ok(c) => Some(c),
         Err(e) => {
             tracing::warn!("reconnect: {e}");
@@ -3019,7 +3045,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             }
             break;
         };
-        r.remote = as_asked(r.remote, forced, unlisted);
+        r.remote = as_asked(with_assumed(r.remote, &assumed), forced, unlisted);
         // The encoder follows the new stream: its MTU and the device's
         // settings (e.g. its SBC bitpool range) may have changed
         let new_config = EncoderConfig {
@@ -3243,6 +3269,21 @@ mod tests {
         let keys = codec_keys(&remote);
         assert!(keys.contains(&"sbc".to_string()) && keys.contains(&"aac".to_string()));
         assert_eq!(keys.len(), 2);
+    }
+
+    #[test]
+    fn a_codec_streamed_with_before_is_taken_as_listed() {
+        // Sony WF-1000XM6 in their LE Audio mode: SBC and AAC listed, LDAC
+        // taken on the SBC endpoint
+        let mut remote = caps::RemoteCaps::default();
+        remote.add_sbc(1);
+        remote.add_aac(2);
+        assert!(!remote.has(CodecKind::Ldac));
+        let taken = with_assumed(remote.clone(), &[CodecKind::Ldac]);
+        assert!(taken.has(CodecKind::Ldac) && taken.has(CodecKind::Aac));
+        // One it lists stays as listed
+        assert_eq!(with_assumed(remote.clone(), &[CodecKind::Aac]), remote);
+        assert_eq!(with_assumed(remote.clone(), &[]), remote);
     }
 
     #[test]
