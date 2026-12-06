@@ -1596,6 +1596,9 @@ pub struct DevDebug {
     pub le_mic_preset: String,
     /// The LE Audio media preset, taken as it is; empty: as planned
     pub le_media_preset: String,
+    /// Both presets with the Game context next to the microphone
+    #[serde(default)]
+    pub le_game_context: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,

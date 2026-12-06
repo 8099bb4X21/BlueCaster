@@ -916,6 +916,15 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   feature), the BAP low-latency presets go first instead (`48_6_1, 48_4_1,
   48_2_1, 32_2_1, 24_2_1, 16_2_1`, at most 20 ms on the radio), with the
   Media context.
+- **Game context next to the microphone, chosen by hand** (issue #743): in
+  developer mode, the LC3 and LC3 LL settings' Developer tab has a media
+  preset, a microphone preset and **Game audio with the microphone**.
+  With both presets set and the switch on, a stream with the microphone
+  asks for the media preset with the Game context and the microphone
+  preset with Conversational (`le_stream::manual_game_duplex`, the same as
+  the CLI's `--le-preset` with `--le-game-mic`). If a sink lacks Game or
+  refuses the combination, the usual configuration follows. Emulator case:
+  `mic-manual-game` (CLI).
 
 ### BAS (Battery Service client, `bas.rs`)
 

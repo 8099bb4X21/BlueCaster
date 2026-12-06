@@ -460,6 +460,10 @@ pub struct DevDebug {
     /// latency; empty: as planned (issue #86: does the SDU size or the
     /// microphone's direction make an MT7925 start at once?)
     pub le_media_preset: String,
+    /// With both presets set and the microphone in the stream: the media
+    /// preset with the Game context next to the microphone preset
+    /// (Conversational), as a whole or the usual way (issue #743)
+    pub le_game_context: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link instead of a new one
     pub le_mic_retry_same_link: bool,

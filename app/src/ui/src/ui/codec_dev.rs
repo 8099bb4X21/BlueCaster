@@ -190,6 +190,20 @@ pub fn panel(card: &str, s: &Settings, aac_bitrate: Option<&Entity<InputState>>,
                 .child(select("dev-le-mic-preset", "ui.dev.le_mic_preset", &d.le_mic_preset, &MIC_PRESETS, |s, v| {
                     s.dev_debug.le_mic_preset = v;
                 }))
+                // Both presets: the media one with the Game context next to
+                // the microphone's (issue #743)
+                .child(super::toggle(
+                    "dev-le-game-context",
+                    t("ui.dev.le_game_context"),
+                    Some(t("ui.dev.le_game_context_hint").into()),
+                    d.le_game_context,
+                    d.le_media_preset.trim().is_empty() || d.le_mic_preset.trim().is_empty(),
+                    |v: &bool, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.dev_debug.le_game_context = v, cx);
+                    },
+                    cx,
+                ))
         }
         None => body,
     }
