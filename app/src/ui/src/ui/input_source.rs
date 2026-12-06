@@ -52,9 +52,6 @@ use crate::theme::{self, ActivePalette as _};
 
 pub use crate::screens::codecs::save_headset_mic;
 
-/// Reads Windows' devices again
-pub type Refresh = Rc<dyn Fn(&mut App)>;
-
 /// What the parent shows of the device: its outputs and its output source
 pub struct InputSourceProps {
     pub device: Device,
@@ -87,8 +84,6 @@ pub struct InputSource {
     props: InputSourceProps,
     part: InputPart,
     busy: Entity<InputBusy>,
-    /// Reads Windows' devices again (the parent holds the list)
-    refresh: Option<Refresh>,
 }
 
 impl InputSource {
@@ -101,12 +96,7 @@ impl InputSource {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         cx.observe(&busy, |_, _, cx| cx.notify()).detach();
-        InputSource { core, props, part, busy, refresh: None }
-    }
-
-    /// What the refresh button beside the list does
-    pub fn on_refresh(&mut self, f: Refresh) {
-        self.refresh = Some(f);
+        InputSource { core, props, part, busy }
     }
 
     /// The device has an input side to show
@@ -256,12 +246,6 @@ impl Render for InputSource {
             // What follows the list wraps as one, as the output's does
             .child(
                 trailing()
-                    .when_some(self.refresh.clone(), |d, refresh| {
-                        d.child(
-                            super::icon_button("mic-refresh", IconName::ArrowSync, t("capture.app_refresh"))
-                                .on_click(move |_, _, cx| refresh(cx)),
-                        )
-                    })
                     .child(super::segmented(
                         "mic-mode",
                         &v.mode,

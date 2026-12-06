@@ -2,14 +2,13 @@
 //! Audio Devices beside the EQ and switched on or off in the flyout. A
 //! stream of the device takes a change at once.
 
-use gpui_kit::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, Task, Window};
+use gpui_kit::{AnyElement, App, IntoElement as _, Task, Window};
 use ipc::{Crossfeed, CrossfeedSetting, Device};
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries, device_key};
 
 use crate::app;
 use crate::screens::codecs::save_entry;
-use crate::theme;
 use crate::ui::{self, Choice, dialog};
 
 /// The presets, strongest first
@@ -48,35 +47,20 @@ fn switched(cur: CrossfeedSetting, on: bool) -> CrossfeedSetting {
     CrossfeedSetting { enabled: on, ..cur }
 }
 
-/// Audio Devices: the device's crossfeed, its name and list on the line of
-/// the EQ (developer mode only)
-pub fn device_pick(device: &Device, cx: &App) -> Option<AnyElement> {
+/// Audio Devices' channels dialog: the device's crossfeed with its hint
+/// (developer mode only)
+pub fn device_field(device: &Device, cx: &App) -> Option<AnyElement> {
+    developer(cx).then(|| field_of(device_key(&device.address, device.le_audio), cx))?
+}
+
+/// The device's crossfeed preset while one is on, for a summary (developer
+/// mode only)
+pub fn device_summary(device: &Device, cx: &App) -> Option<String> {
     if !developer(cx) {
         return None;
     }
-    let key = device_key(&device.address, device.le_audio);
-    let entry = audio_entries(app::core(cx).read(cx).snap()?).into_iter().find(|e| e.key == key)?;
-    let cur = entry.profile.as_ref().map(|p| p.crossfeed).unwrap_or_default();
-    let value = cur.in_force().unwrap_or(Crossfeed::Off);
-    let id = ("crossfeed", key.bytes().fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(usize::from(b))));
-    Some(
-        gpui_kit::div()
-            .flex()
-            .items_center()
-            .gap(theme::S2)
-            .child(t("ui.dev.crossfeed"))
-            .child(ui::select_labelled(
-                id,
-                t("ui.dev.crossfeed"),
-                &value,
-                choices(),
-                false,
-                move |v: &Crossfeed, _, cx| {
-                    save(&entry, chosen(cur, *v), cx).detach();
-                },
-            ))
-            .into_any_element(),
-    )
+    let c = in_force_of(&device_key(&device.address, device.le_audio), cx);
+    choices().into_iter().find(|ch| ch.value == c && c != Crossfeed::Off).map(|ch| ch.label.to_string())
 }
 
 /// What plays for the device of `key` (Off without a profile)

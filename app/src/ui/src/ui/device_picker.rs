@@ -806,7 +806,9 @@ impl DevicePicker {
 
     /// One device's row; on the Audio Devices screen a saved one has its
     /// settings below it
-    fn row(&self, d: &Device, prefix: &str, fold: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+    /// `fold`: the fold button, and whether the entry is folded; the name
+    /// folds and unfolds it too
+    fn row(&self, d: &Device, prefix: &str, fold: Option<(AnyElement, bool)>, cx: &mut Context<Self>) -> AnyElement {
         let p = *cx.palette();
         let key = device_key(&d.address, d.le_audio);
         let label = device_label(d);
@@ -817,11 +819,20 @@ impl DevicePicker {
         let mut addresses = vec![d.address.clone()];
         // Every address of a set: both earbuds'
         addresses.extend(d.set_addresses.iter().cloned());
+        let folded = fold.as_ref().map(|f| f.1);
         let text = div()
+            .id("name")
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
+            .when_some(folded, |x, folded| {
+                let key = key.clone();
+                x.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                    this.saved_folded.insert(key.clone(), !folded);
+                    cx.notify();
+                }))
+            })
             .child(div().font_weight(FontWeight::SEMIBOLD).line_clamp(2).text_ellipsis().child(label.clone()))
             .child(
                 div()
@@ -835,6 +846,9 @@ impl DevicePicker {
             icon_button("services", IconName::Info, format!("{}: {label}", t("ui.pairing.services")))
                 .on_click(move |_, window, cx| super::pairing_dialog::open(&d, window, cx))
         };
+        // Developer > Features > Services
+        let services_on =
+            self.core.read(cx).snap().is_some_and(|s| ui_model::view::developer::feature(&s.settings, |f| f.services));
         // A saved device the scan found, among the found ones: marked, its
         // actions are on its own entry
         let found_saved = d.saved && prefix == "f";
@@ -902,7 +916,7 @@ impl DevicePicker {
             })
             .when(d.saved && !self.props.saved_only && !found_saved, |x| {
                 let (edit, repair, forget) = (d.clone(), d.clone(), d.clone());
-                x.child(services)
+                x.when(services_on, |x| x.child(services))
                     .child(
                         icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
                             .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
@@ -927,7 +941,7 @@ impl DevicePicker {
             .when(chosen, |x| x.bg(p.surface_2).border_l_2().border_color(p.accent_fill))
             .when(found_saved, |x| x.border_l_2().border_color(p.bad))
             .when(!d.audio, |x| x.opacity(0.6))
-            .when_some(fold, |x, f| x.child(div().flex_none().child(f)))
+            .when_some(fold, |x, f| x.child(div().flex_none().child(f.0)))
             .when(picking, |x| {
                 x.child(
                     Radio::new("pick")
@@ -1098,29 +1112,30 @@ impl DevicePicker {
         };
         // The entry to scroll to: none for the first (the page shows it)
         let focus_at = self.focus.as_ref().and_then(|_| saved.iter().position(is_open));
-        // Only that device's settings show (the first's without one); one
-        // device alone never folds
+        // Only that device's settings show (the first's without one)
         let open_any = saved.iter().any(is_open);
-        let can_fold = self.props.settings && saved.len() > 1;
+        let can_fold = self.props.settings;
         self.saved_folded.retain(|k, _| keys.contains(k));
         let mut entries = Vec::new();
         for (at, (d, key)) in saved.iter().zip(&keys).enumerate() {
             let folded =
                 can_fold && *self.saved_folded.get(key).unwrap_or(&(if open_any { !is_open(d) } else { at > 0 }));
-            let fold = can_fold.then(|| {
-                let key = key.clone();
-                let label = device_label(d);
-                icon_button(
-                    "fold",
-                    if folded { IconName::ChevronRight } else { IconName::ChevronDown },
-                    format!("{}: {label}", t(if folded { "ui.adapter.expand" } else { "ui.adapter.collapse" })),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.saved_folded.insert(key.clone(), !folded);
-                    cx.notify();
-                }))
-                .into_any_element()
-            });
+            let fold = can_fold
+                .then(|| {
+                    let key = key.clone();
+                    let label = device_label(d);
+                    icon_button(
+                        "fold",
+                        if folded { IconName::ChevronRight } else { IconName::ChevronDown },
+                        format!("{}: {label}", t(if folded { "ui.adapter.expand" } else { "ui.adapter.collapse" })),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.saved_folded.insert(key.clone(), !folded);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+                })
+                .map(|f| (f, folded));
             let settings = (self.props.settings && !folded).then(|| {
                 let view = self
                     .settings

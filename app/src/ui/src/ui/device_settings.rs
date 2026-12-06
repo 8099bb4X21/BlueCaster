@@ -11,8 +11,6 @@
 //! The list's entries, the format and the profiles a change goes into are
 //! worked out in ui_model::view::devices.
 
-use std::rc::Rc;
-
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -177,13 +175,6 @@ impl DeviceSettings {
             }
         })
         .detach();
-        let weak = cx.entity().downgrade();
-        let refresh: Rc<dyn Fn(&mut App)> = Rc::new(move |cx: &mut App| {
-            let _ = weak.update(cx, |this, cx| this.load_devices(cx));
-        });
-        for view in &input {
-            view.update(cx, |i, _| i.on_refresh(refresh.clone()));
-        }
         let mut this = DeviceSettings {
             core,
             device,
@@ -380,7 +371,6 @@ impl Render for DeviceSettings {
                 })
                 .collect();
         let format = capture_format(&device_fields(&shown), &profiles, devices, &snap);
-        let eq = super::media_eq::media_eq_button(&self.device, cx);
         let (source_icon, _) = capture_text(&shown);
         // Windows' default output while connected, beside the device it
         // makes the default (developer mode; on for everyone else)
@@ -492,19 +482,14 @@ impl Render for DeviceSettings {
                     cx,
                 ))
             });
-        // The equalizer, the crossfeed (developer mode) and an earbud
-        // pair's channels in one line, as high as the microphone
-        // adjustments' line beside it
+        // The equalizer and the other settings (crossfeed, Swap L/R, one earbud),
+        // each a line that opens a dialog, as the microphone adjustments'
         let sound = div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .min_h(px(40.))
-            .gap_x(theme::S6)
-            .gap_y(theme::S2)
-            .child(eq)
-            .children(super::crossfeed::device_pick(&self.device, cx))
-            .children(super::le_channels::le_channels(&self.device, cx));
+            .flex_col()
+            .gap(theme::S1)
+            .child(super::media_eq::media_eq_line(&self.device, cx))
+            .child(super::le_channels::channels_line(&self.device, cx));
         let [input_source, processing] = self.input.clone();
         // A device without an input side (no microphone to show) has no
         // right halves

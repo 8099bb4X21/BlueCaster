@@ -177,13 +177,13 @@ impl Render for Devices {
             }))
             .child(all_devices(&settings, cx))
             .child(self.picker.clone())
-            // As wide as its text, on the left
+            // The page's width, its text in the middle
             .child(
-                div().flex().child(
-                    ui::button("devices-add", t("ui.home.add_device"), ButtonKind::Default)
-                        .icon(icon(IconName::Add))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
-                ),
+                ui::button("devices-add", t("ui.home.add_device"), ButtonKind::Default)
+                    .icon(icon(IconName::Add))
+                    .w_full()
+                    .h(gpui_kit::px(40.))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
             )
             .into_any_element()
     }

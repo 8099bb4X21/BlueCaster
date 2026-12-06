@@ -39,8 +39,6 @@ pub enum FeatureItem {
     Setting(FeatureSwitch),
     /// Keyboards and mice: turned on and off through their own dialogs
     Hid,
-    /// Debug's "Show unsupported features": the window's own, not saved
-    ShowUnsupported,
 }
 
 /// A group of Developer > Features under its heading (a language key)
@@ -64,7 +62,7 @@ const fn switch(
 /// (also shown where the feature is); the others say whether the feature
 /// shows and runs at all (Settings.dev_features).
 pub fn feature_groups() -> Vec<FeatureGroup> {
-    use FeatureItem::{Hid, ShowUnsupported};
+    use FeatureItem::Hid;
     vec![
         FeatureGroup {
             title: "ui.dev.group_audio",
@@ -144,16 +142,13 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
         },
         FeatureGroup {
             title: "ui.nav.codecs",
-            items: vec![
-                switch(
-                    "dev-feature-developer-codecs",
-                    "ui.dev.feature_developer_codecs",
-                    None,
-                    |s| s.dev_features.developer_codecs,
-                    |s, v| s.dev_features.developer_codecs = v,
-                ),
-                ShowUnsupported,
-            ],
+            items: vec![switch(
+                "dev-feature-developer-codecs",
+                "ui.dev.feature_developer_codecs",
+                None,
+                |s| s.dev_features.developer_codecs,
+                |s, v| s.dev_features.developer_codecs = v,
+            )],
         },
         FeatureGroup {
             title: "ui.dev.group_devices",
@@ -172,6 +167,13 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
         FeatureGroup {
             title: "ui.dev.tools",
             items: vec![
+                switch(
+                    "dev-feature-services",
+                    "ui.dev.feature_services",
+                    None,
+                    |s| s.dev_features.services,
+                    |s, v| s.dev_features.services = v,
+                ),
                 switch(
                     "dev-feature-pairing-keys",
                     "ui.dev.feature_pairing_keys",

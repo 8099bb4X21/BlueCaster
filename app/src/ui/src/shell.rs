@@ -17,7 +17,7 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::{self, IconName, icon};
 use crate::windows;
 
-const NAV: [(RouteName, IconName, &str); 9] = [
+const NAV: [(RouteName, IconName, &str); 10] = [
     (RouteName::Home, IconName::Home, "ui.nav.home"),
     (RouteName::Codecs, IconName::Headphones, "ui.nav.codecs"),
     (RouteName::Devices, IconName::Bluetooth, "ui.nav.devices"),
@@ -27,6 +27,7 @@ const NAV: [(RouteName, IconName, &str); 9] = [
     (RouteName::Settings, IconName::Settings, "ui.nav.settings"),
     (RouteName::About, IconName::Info, "ui.nav.about"),
     // Shown in developer mode only: last, out of the way
+    (RouteName::Tools, IconName::Beaker, "ui.dev.tools"),
     (RouteName::Developer, IconName::Wrench, "ui.nav.developer"),
 ];
 
@@ -127,7 +128,7 @@ impl MainWindow {
         let settings = self.core.read(cx).snap().map(|s| &s.settings);
         match name {
             RouteName::Mixer => app::mixer_shown(settings),
-            RouteName::Developer => settings.is_some_and(|s| s.developer_mode),
+            RouteName::Developer | RouteName::Tools => settings.is_some_and(|s| s.developer_mode),
             _ => true,
         }
     }

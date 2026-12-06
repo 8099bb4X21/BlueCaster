@@ -43,7 +43,7 @@ use crate::screens::hid_host::{HidSection, hid_off_dialog};
 use crate::screens::measure::Measure;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::tws::Tws;
-use crate::theme::{self, ActivePalette as _};
+use crate::theme;
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +62,14 @@ enum Tab {
 enum CodecPart {
     Overrides,
     Vendors,
+}
+
+/// The part of Debug shown
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DebugPart {
+    Mediatek,
+    LeAudio,
+    Keys,
 }
 
 /// A text field bound to a setting: shows the saved value, saves what is
@@ -168,7 +176,12 @@ struct PacketField {
 pub struct Developer {
     core: Entity<Core>,
     tab: Tab,
+    /// The Tools page of the navigation: the tools alone
+    tools_page: bool,
     codec_part: CodecPart,
+    /// The group of Features shown (its title's key)
+    feature_group: &'static str,
+    debug_part: DebugPart,
     /// The tool chosen on Tools (another one shows while it is turned off)
     tool: Tool,
     fields: Vec<(Num, Entity<InputState>)>,
@@ -232,7 +245,10 @@ impl Developer {
         let mut this = Developer {
             core,
             tab: Tab::Features,
+            tools_page: false,
             codec_part: CodecPart::Overrides,
+            feature_group: "ui.dev.group_audio",
+            debug_part: DebugPart::Mediatek,
             tool: Tool::Hid,
             fields,
             packets: HashMap::new(),
@@ -311,6 +327,15 @@ impl Developer {
         app::save_settings(move |settings| n.commit(&text, settings), cx);
     }
 
+    /// The navigation's Tools page (developer mode)
+    pub fn tools_page(window: &mut Window, cx: &mut Context<Self>) -> Developer {
+        let mut this = Developer::new(window, cx);
+        this.tab = Tab::Tools;
+        this.tools_page = true;
+        this.sync_tool(window, cx);
+        this
+    }
+
     fn select_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         self.sync_tool(window, cx);
@@ -363,7 +388,18 @@ impl Developer {
                 app::core(cx).update(cx, |core, cx| core.set_assume_supported(false, cx));
             });
         let hid_on = ui_model::view::hid::hid_on(Some(s));
-        let groups = feature_groups().into_iter().map(|g| {
+        let all = feature_groups();
+        let shown = all.iter().find(|g| g.title == self.feature_group).map_or("ui.dev.group_audio", |g| g.title);
+        let pick = ui::segmented(
+            "dev-feature-group",
+            &shown,
+            all.iter().map(|g| Choice::new(g.title, t(g.title))).collect(),
+            cx.listener(|this, g: &&'static str, _, cx| {
+                this.feature_group = g;
+                cx.notify();
+            }),
+        );
+        let groups = all.into_iter().filter(|g| g.title == shown).map(|g| {
             let rows = g.items.into_iter().map(|item| match item {
                 FeatureItem::Setting(f) => ui::toggle(
                     f.id,
@@ -394,25 +430,20 @@ impl Developer {
                     },
                     cx,
                 ),
-                FeatureItem::ShowUnsupported => ui::toggle(
-                    "dev-assume-supported",
-                    t("ui.dev.assume_supported"),
-                    None,
-                    assume,
-                    false,
-                    |v, _, cx| {
-                        let v = *v;
-                        app::core(cx).update(cx, |core, cx| core.set_assume_supported(v, cx));
-                    },
-                    cx,
-                ),
             });
-            feature_group(t(g.title), rows, cx)
+            feature_group(rows, cx)
         });
         tab_panel()
-            .child(ui::hint(t("ui.dev.features_hint"), cx))
-            .child(div().flex().flex_wrap().items_start().gap(theme::S4).children(groups))
-            .child(div().flex().child(reset))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S4)
+                    .child(div().flex_1().min_w_0().child(ui::hint(t("ui.dev.features_hint"), cx)))
+                    .child(div().flex_none().child(reset)),
+            )
+            .child(div().flex().child(pick))
+            .children(groups)
     }
 
     // ---- Tools ----
@@ -888,98 +919,134 @@ impl Developer {
                     cx,
                 )
             };
+        // The window's own, not saved
+        let assume = ui::toggle(
+            "dev-assume-supported",
+            t("ui.dev.assume_supported"),
+            None,
+            self.core.read(cx).store.assume_supported(),
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::core(cx).update(cx, |core, cx| core.set_assume_supported(v, cx));
+            },
+            cx,
+        );
+        let parts = vec![
+            Choice::new(DebugPart::Mediatek, t("ui.dev.mtk_section")),
+            Choice::new(DebugPart::LeAudio, t("ui.dev.le_section")),
+            Choice::new(DebugPart::Keys, t("ui.dev.keys_section")),
+        ];
+        let pick = ui::segmented(
+            "dev-debug-part",
+            &self.debug_part,
+            parts,
+            cx.listener(|this, part: &DebugPart, _, cx| {
+                this.debug_part = *part;
+                cx.notify();
+            }),
+        );
+        let part = self.debug_part;
         tab_panel()
             .child(intro_banner(active, "ui.dev.debug_intro", cx))
-            .child(
-                ui::section(t("ui.dev.mtk_section"), None, cx)
-                    .child(toggle(
-                        "dev-mtk-iso-bulk",
-                        "ui.dev.mtk_iso_bulk",
-                        d.mtk_iso_bulk,
-                        false,
-                        |s, v| s.dev_debug.mtk_iso_bulk = v,
-                        cx,
-                    ))
-                    .child(self.num_field(Num::MtkPad, "ui.dev.mtk_iso_pad", None, d.mtk_iso_bulk, cx))
-                    .child(self.num_field(
-                        Num::MtkCommand,
-                        "ui.dev.mtk_command",
-                        Some("ui.dev.mtk_command_hint"),
-                        false,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-mtk-command-before-reset",
-                        "ui.dev.mtk_command_before_reset",
-                        d.mtk_command_before_reset,
-                        d.mtk_command.is_empty(),
-                        |s, v| s.dev_debug.mtk_command_before_reset = v,
-                        cx,
-                    ))
-                    .child(self.num_field(
-                        Num::MtkRegister,
-                        "ui.dev.mtk_register",
-                        Some("ui.dev.mtk_register_hint"),
-                        false,
-                        cx,
-                    ))
-                    .child(self.num_field(Num::MtkQueue, "ui.dev.mtk_iso_queue", None, false, cx)),
-            )
+            .child(ui::card(cx).child(ui::first_row(assume)))
+            .child(div().flex().child(pick))
+            .when(part == DebugPart::Mediatek, |x| {
+                x.child(
+                    ui::section(t("ui.dev.mtk_section"), None, cx)
+                        .child(toggle(
+                            "dev-mtk-iso-bulk",
+                            "ui.dev.mtk_iso_bulk",
+                            d.mtk_iso_bulk,
+                            false,
+                            |s, v| s.dev_debug.mtk_iso_bulk = v,
+                            cx,
+                        ))
+                        .child(self.num_field(Num::MtkPad, "ui.dev.mtk_iso_pad", None, d.mtk_iso_bulk, cx))
+                        .child(self.num_field(
+                            Num::MtkCommand,
+                            "ui.dev.mtk_command",
+                            Some("ui.dev.mtk_command_hint"),
+                            false,
+                            cx,
+                        ))
+                        .child(toggle(
+                            "dev-mtk-command-before-reset",
+                            "ui.dev.mtk_command_before_reset",
+                            d.mtk_command_before_reset,
+                            d.mtk_command.is_empty(),
+                            |s, v| s.dev_debug.mtk_command_before_reset = v,
+                            cx,
+                        ))
+                        .child(self.num_field(
+                            Num::MtkRegister,
+                            "ui.dev.mtk_register",
+                            Some("ui.dev.mtk_register_hint"),
+                            false,
+                            cx,
+                        ))
+                        .child(self.num_field(Num::MtkQueue, "ui.dev.mtk_iso_queue", None, false, cx)),
+                )
+            })
             // LE Audio stream experiments: the CIG's latency, RTN and packing,
             // the microphone preset, where the retry without the microphone
             // runs. Empty fields keep what BlueCaster plans.
-            .child(
-                ui::section(t("ui.dev.le_section"), None, cx)
-                    .child(ui::hint(t("ui.dev.le_section_hint"), cx))
-                    .child(self.num_field(Num::LeLatencyCToP, "ui.dev.le_latency_c_to_p", None, false, cx))
-                    .child(self.num_field(Num::LeLatencyPToC, "ui.dev.le_latency_p_to_c", None, false, cx))
-                    .child(self.num_field(Num::LeRtnCToP, "ui.dev.le_rtn_c_to_p", None, false, cx))
-                    .child(self.num_field(Num::LeRtnPToC, "ui.dev.le_rtn_p_to_c", None, false, cx))
-                    .child(toggle(
-                        "dev-le-interleaved",
-                        "ui.dev.le_interleaved",
-                        d.le_interleaved,
-                        false,
-                        |s, v| s.dev_debug.le_interleaved = v,
-                        cx,
-                    ))
-                    .child(self.num_field(
-                        Num::LeBufferMargin,
-                        "ui.dev.le_buffer_margin",
-                        Some("ui.dev.le_buffer_margin_hint"),
-                        false,
-                        cx,
-                    ))
-                    // On unless turned off: saved as le_realign_off
-                    .child(toggle(
-                        "dev-le-realign",
-                        "ui.dev.le_realign",
-                        !d.le_realign_off,
-                        false,
-                        |s, v| s.dev_debug.le_realign_off = !v,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-le-mic-retry",
-                        "ui.dev.le_mic_retry_same_link",
-                        d.le_mic_retry_same_link,
-                        false,
-                        |s, v| s.dev_debug.le_mic_retry_same_link = v,
-                        cx,
-                    )),
-            )
-            .child(
-                ui::section(t("ui.dev.keys_section"), None, cx)
-                    .child(toggle(
-                        "dev-le-keys-to-windows",
-                        "ui.dev.le_keys_to_windows",
-                        d.le_keys_to_windows,
-                        false,
-                        |s, v| s.dev_debug.le_keys_to_windows = v,
-                        cx,
-                    ))
-                    .children(self.keys_compare(snap, cx)),
-            )
+            .when(part == DebugPart::LeAudio, |x| {
+                x.child(
+                    ui::section(t("ui.dev.le_section"), None, cx)
+                        .child(ui::hint(t("ui.dev.le_section_hint"), cx))
+                        .child(self.num_field(Num::LeLatencyCToP, "ui.dev.le_latency_c_to_p", None, false, cx))
+                        .child(self.num_field(Num::LeLatencyPToC, "ui.dev.le_latency_p_to_c", None, false, cx))
+                        .child(self.num_field(Num::LeRtnCToP, "ui.dev.le_rtn_c_to_p", None, false, cx))
+                        .child(self.num_field(Num::LeRtnPToC, "ui.dev.le_rtn_p_to_c", None, false, cx))
+                        .child(toggle(
+                            "dev-le-interleaved",
+                            "ui.dev.le_interleaved",
+                            d.le_interleaved,
+                            false,
+                            |s, v| s.dev_debug.le_interleaved = v,
+                            cx,
+                        ))
+                        .child(self.num_field(
+                            Num::LeBufferMargin,
+                            "ui.dev.le_buffer_margin",
+                            Some("ui.dev.le_buffer_margin_hint"),
+                            false,
+                            cx,
+                        ))
+                        // On unless turned off: saved as le_realign_off
+                        .child(toggle(
+                            "dev-le-realign",
+                            "ui.dev.le_realign",
+                            !d.le_realign_off,
+                            false,
+                            |s, v| s.dev_debug.le_realign_off = !v,
+                            cx,
+                        ))
+                        .child(toggle(
+                            "dev-le-mic-retry",
+                            "ui.dev.le_mic_retry_same_link",
+                            d.le_mic_retry_same_link,
+                            false,
+                            |s, v| s.dev_debug.le_mic_retry_same_link = v,
+                            cx,
+                        )),
+                )
+            })
+            .when(part == DebugPart::Keys, |x| {
+                x.child(
+                    ui::section(t("ui.dev.keys_section"), None, cx)
+                        .child(toggle(
+                            "dev-le-keys-to-windows",
+                            "ui.dev.le_keys_to_windows",
+                            d.le_keys_to_windows,
+                            false,
+                            |s, v| s.dev_debug.le_keys_to_windows = v,
+                            cx,
+                        ))
+                        .children(self.keys_compare(snap, cx)),
+                )
+            })
     }
 
     /// The adapters the comparison can be run for, and the one chosen
@@ -1092,14 +1159,9 @@ fn tab_panel() -> Div {
 }
 
 /// A group of Features: its small heading, then its switches
-fn feature_group(title: String, rows: impl Iterator<Item = Div>, cx: &App) -> Div {
-    let heading = div()
-        .text_size(theme::FS_SMALL)
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        .text_color(cx.palette().text_2)
-        .pb(theme::S1)
-        .child(ui::text(title));
-    ui::card(cx).gap(theme::S2).flex_1().flex_basis(px(360.)).min_w(px(300.)).child(heading).children(rows)
+fn feature_group(rows: impl Iterator<Item = Div>, cx: &App) -> Div {
+    // The first line without its top border, as other cards
+    ui::card(cx).children(rows.enumerate().map(|(i, r)| if i == 0 { ui::first_row(r) } else { r }))
 }
 
 /// A tab's intro, a warning while anything on it is changed
@@ -1116,10 +1178,12 @@ impl Render for Developer {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         // A tool turned off in Features while it was shown: the first one
         self.sync_tool(window, cx);
+        if self.tools_page {
+            return ui::page("tools", t("ui.dev.tools")).child(self.tools_tab(&snap.settings, cx)).into_any_element();
+        }
         let tabs = vec![
             Choice::new(Tab::Features, t("ui.dev.features")).icon(IconName::Settings),
             Choice::new(Tab::Codecs, t("ui.nav.codecs")).icon(IconName::Wrench),
-            Choice::new(Tab::Tools, t("ui.dev.tools")).icon(IconName::Beaker),
             Choice::new(Tab::Logging, t("ui.dev.logging")).icon(IconName::Record),
             Choice::new(Tab::Debug, t("ui.dev.debug")).icon(IconName::Layer),
         ];

@@ -1631,7 +1631,7 @@ impl Default for DevLog {
 /// (bluecaster_core::settings::DevFeatures). Each counts only while
 /// developer_mode is on; a feature turned off is neither shown nor in force,
 /// its own settings are kept. Absent (older files and clients): on, as
-/// before the switches existed.
+/// before the switches existed; Services, which is new, off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct DevFeatures {
@@ -1657,6 +1657,8 @@ pub struct DevFeatures {
     pub tws: bool,
     /// Developer > Tools > Measure
     pub measure: bool,
+    /// The Services button of a device on Audio Devices (off by default)
+    pub services: bool,
 }
 
 impl Default for DevFeatures {
@@ -1673,6 +1675,7 @@ impl Default for DevFeatures {
             auracast: true,
             tws: true,
             measure: true,
+            services: false,
         }
     }
 }

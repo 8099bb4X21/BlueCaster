@@ -741,8 +741,10 @@ impl Adapter {
         };
         let winusb = a.driver == DriverKind::Winusb;
         let firmware_needed = winusb && fw.status != TagStatus::Good;
-        // Another adapter is the one in use: this one's card folds
-        let folded = *self.folded.get(id).unwrap_or(&(adapter.active.is_some() && !active && !firmware_needed));
+        // Open by default: an adapter on the WinUSB driver, or the first
+        // one while none is (where setup starts)
+        let open = winusb || (i == 0 && !adapter.adapters.iter().any(|x| x.driver == DriverKind::Winusb));
+        let folded = *self.folded.get(id).unwrap_or(&!open);
         let rename_label = format!("{}: {title_text}", t("ui.adapter.rename"));
         let to_rename = a.clone();
         let rename = ui::icon_button(key_id("rename", id), IconName::Edit, rename_label)
@@ -784,17 +786,23 @@ impl Adapter {
             .text_color(p.text_2)
             .child(adapter_ids(a))
             .when_some(ids_hint, |d, h| d.tooltip(move |window, cx| Tooltip::new(h.clone()).build(window, cx)));
-        // Folded: the driver's and the firmware's state stay beside the IDs
-        let ids =
-            div().flex().flex_wrap().items_center().gap_x(theme::S3).gap_y(theme::S1).child(ids).when(folded, |d| {
-                d.child(tag(
-                    key_id("fold-driver", id),
-                    drv.text.clone(),
-                    Some(drv.status),
-                    Some(a.driver_service.clone()),
-                    cx,
-                ))
-                .when(winusb, |d| d.child(tag(key_id("fold-firmware", id), fw_text.clone(), Some(fw.status), None, cx)))
+        // Top right: the driver's state, and the firmware's while it needs
+        // doing (the boxes in the body show the rest)
+        let states = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
+            .gap(theme::S2)
+            .child(tag(
+                key_id("sum-driver", id),
+                drv.text.clone(),
+                Some(drv.status),
+                Some(a.driver_service.clone()),
+                cx,
+            ))
+            .when(firmware_needed, |d| {
+                d.child(tag(key_id("sum-firmware", id), fw_text.clone(), Some(fw.status), None, cx))
             });
 
         // Which adapter BlueCaster opens
@@ -815,35 +823,6 @@ impl Adapter {
                     .on_click(|_, _, cx| Adapter::choose_adapter(String::new(), cx)),
             });
 
-        let details = {
-            let (weak, target) = (cx.entity().downgrade(), a.instance_id.clone());
-            ui::button(key_id("details", id), t("ui.adapter.details"), ButtonKind::Default).on_click(
-                move |_, window, cx| {
-                    let (weak, target) = (weak.clone(), target.clone());
-                    let title = weak
-                        .upgrade()
-                        .and_then(|_| app::core(cx).read(cx).snap().cloned())
-                        .and_then(|snap| {
-                            snap.adapter
-                                .adapters
-                                .iter()
-                                .find(|x| x.instance_id == target)
-                                .map(|x| adapter_title(x, &snap.settings))
-                        })
-                        .unwrap_or_default();
-                    ui::dialog::ask(
-                        ui::dialog::Question::new(title),
-                        move |_, cx| {
-                            weak.update(cx, |this, cx| this.details(&target, cx))
-                                .unwrap_or_else(|_| div().into_any_element())
-                        },
-                        |_, _| {},
-                        window,
-                        cx,
-                    );
-                },
-            )
-        };
         let fold = {
             let key = id.to_owned();
             ui::icon_button(
@@ -858,79 +837,22 @@ impl Adapter {
         };
         let head = div()
             .flex()
-            .items_start()
+            .items_center()
             .gap(theme::S3)
             .child(div().flex_none().child(fold))
-            .child(div().flex_none().mt(px(2.)).text_color(p.text_2).child(icon(IconName::UsbStick).size(px(24.))))
-            .child(div().flex().flex_col().flex_1().min_w_0().gap(px(2.)).child(title).child(ids))
-            .when_some(use_button, |d, b| d.child(div().flex_none().child(b)))
-            .child(div().flex_none().child(details));
+            .child(div().flex_none().text_color(p.text_2).child(icon(IconName::UsbStick).size(px(24.))))
+            // The name and the IDs under it, as a device's on Audio Devices
+            .child(div().flex().flex_col().flex_1().min_w_0().child(title).child(ids))
+            .child(div().flex_none().child(states))
+            .when_some(use_button, |d, b| d.child(div().flex_none().child(b)));
 
-        // On the card: the driver's and the firmware's state and Details;
-        // what still needs doing (the WinUSB driver, the firmware) stays on
-        // the card, the rest is in Details
-        let summary = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(theme::S4)
-            .gap_y(theme::S2)
-            // A box below shows the state the card asks to act on
-            .when(winusb, |d| {
-                d.child(box_heading(t("ui.adapter.driver")).child(tag(
-                    key_id("sum-driver", id),
-                    drv.text.clone(),
-                    Some(drv.status),
-                    Some(a.driver_service.clone()),
-                    cx,
-                )))
-            })
-            .when(winusb && !firmware_needed, |d| {
-                d.child(box_heading(t("ui.adapter.firmware")).child(tag(
-                    key_id("sum-firmware", id),
-                    fw_text.clone(),
-                    Some(fw.status),
-                    None,
-                    cx,
-                )))
-            });
-        let (driver_box, firmware_box) = self.adapter_boxes(snap, a, i, chip_at, !firmware_needed, cx);
+        // Open: the driver box and the firmware box
+        let (driver_box, firmware_box) = self.adapter_boxes(snap, a, i, chip_at, true, cx);
         ui::card(cx)
             // The adapter BlueCaster has open
             .when(active, |d| d.border_color(p.accent_fill))
             .child(head)
-            .when(!folded, |d| {
-                d.when(winusb, |d| d.child(summary))
-                    .when(!winusb, |d| d.child(driver_box))
-                    .when(firmware_needed, |d| d.child(firmware_box))
-            })
-    }
-
-    /// Details of an adapter: its driver box (unless on the card) and
-    /// firmware box (unless on the card)
-    fn details(&mut self, instance_id: &str, cx: &mut Context<Self>) -> AnyElement {
-        let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
-        let sorted = usable_first(&snap.adapter.adapters);
-        let chip_at = chip_card(&sorted);
-        let Some((i, a)) = sorted.iter().enumerate().find(|(_, x)| x.instance_id == instance_id) else {
-            return div().into_any_element();
-        };
-        let a = (*a).clone();
-        let winusb = a.driver == DriverKind::Winusb;
-        let firmware_needed = winusb && {
-            let s = &snap.settings;
-            adapter_firmware_tag(&AdapterFirmware::from(&a), &chip_setting(s), snap.adapter.loader.as_ref()).status
-                != TagStatus::Good
-        };
-        let (driver_box, firmware_box) = self.adapter_boxes(&snap, &a, i, chip_at, false, cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S3)
-            // Not on WinUSB, the card shows the driver box already
-            .when(winusb, |d| d.child(driver_box))
-            .when(!firmware_needed, |d| d.child(firmware_box))
-            .into_any_element()
+            .when(!folded, |d| d.child(driver_box).child(firmware_box))
     }
 
     /// An adapter's driver box and firmware box. `anchored`: the firmware
@@ -1158,9 +1080,8 @@ impl Adapter {
         )))
     }
 
-    /// LE Audio for the whole stack, as Windows has it (issue #86), and
-    /// hearing aids, which need Bluetooth LE but not LE Audio (discussion
-    /// #584); both in developer mode
+    /// LE Audio for the whole stack, as Windows has it (issue #86). Hearing
+    /// aids are a switch of Developer > Features.
     fn le_audio_toggle(snap: &Snapshot, cx: &App) -> Option<Div> {
         let mut rows = Vec::new();
         if let Some(pick) = le_mode_pick(snap) {
@@ -1169,20 +1090,6 @@ impl Adapter {
                     .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
                     .child(div().flex_none().child(pick)),
             );
-        }
-        if snap.settings.developer_mode {
-            rows.push(ui::toggle(
-                "hearing-aids",
-                t("ui.adapter.hearing_aids"),
-                Some(t("ui.adapter.hearing_aids_hint").into()),
-                snap.settings.hearing_aids,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.hearing_aids = v, cx);
-                },
-                cx,
-            ));
         }
         let mut rows = rows.into_iter();
         let first = rows.next()?;

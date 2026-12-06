@@ -1626,11 +1626,7 @@ impl DeviceCodecs {
             // Visible hint for dragging (the cards' description has the keys
             // too); Reset beside it while the order is changed
             .when(view.cards.len() > 1, |d| {
-                let hint = if le_first.is_some() {
-                    format!("{} {}", t("ui.codecs.order_hint"), t("ui.codecs.order_hint_both"))
-                } else {
-                    t("ui.codecs.order_hint")
-                };
+                let hint = t("ui.codecs.order_hint");
                 d.child(ui::inline().child(ui::hint(hint, cx)).when(reset, |d| {
                     d.child(
                         ui::button(

@@ -76,6 +76,12 @@ fn the_mediatek_fields_and_le_audio_values(cx: &mut TestAppContext) {
     type_into(&mut h, cx, w, &d, Num::MtkRegister, " 40 01 0000abcd 00000001 ");
     h.on(cx, w, |window, cx| window.press("enter", cx));
     assert_eq!(settings(&h)["dev_debug"]["mtk_register"], "40 01 0000ABCD 00000001");
+    h.on(cx, w, |_, cx| {
+        d.update(cx, |d, cx| {
+            d.debug_part = DebugPart::LeAudio;
+            cx.notify();
+        })
+    });
     type_into(&mut h, cx, w, &d, Num::LeLatencyPToC, "100");
     h.on(cx, w, |window, cx| window.press("enter", cx));
     assert_eq!(settings(&h)["dev_debug"]["le_latency_p_to_c_ms"], 100);

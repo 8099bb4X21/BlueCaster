@@ -5,10 +5,7 @@
 //! profile (`le_swap_channels`, `le_alone_channel`); a stream of it takes a
 //! change in place, from the next frame.
 
-use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div,
-};
+use gpui_kit::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div};
 use ipc::{Device, Profile};
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries, device_key, dual_mode_on, twin_of};
@@ -90,10 +87,10 @@ fn other_side(device: &Device, cx: &App) -> Option<Device> {
     twin_of(&snap.devices, &device.address, device.le_audio).cloned()
 }
 
-/// A device's channel settings, each for one line with others: left and
-/// right swapped (classic and LE Audio; in Both modes saved for both sides,
-/// the one that streams takes it), and what an earbud alone plays (an LE
-/// Audio set only)
+/// The device's channel settings for its dialog: the crossfeed (developer
+/// mode), left and right swapped (classic and LE Audio; in Both modes saved
+/// for both sides, the one that streams takes it), and what an earbud alone
+/// plays (an LE Audio set only)
 pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
     let key = device_key(&device.address, device.le_audio);
     let other = other_side(device, cx);
@@ -106,40 +103,92 @@ pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
     let swap = {
         let keys: Vec<String> =
             std::iter::once(key.clone()).chain(other.as_ref().map(|d| device_key(&d.address, d.le_audio))).collect();
-        super::check("le-swap-channels", t("ui.profile.le_swap_channels"), swapped, false, move |v: &bool, _, cx| {
-            let v = *v;
-            for k in &keys {
-                save(k, move |p| p.le_swap_channels = v, cx);
-            }
-        })
+        super::toggle(
+            "le-swap-channels",
+            t("ui.profile.le_swap_channels"),
+            None,
+            swapped,
+            false,
+            move |v: &bool, _, cx| {
+                let v = *v;
+                for k in &keys {
+                    save(k, move |p| p.le_swap_channels = v, cx);
+                }
+            },
+            cx,
+        )
     };
     let key = le_key.unwrap_or(key);
     let choices = AloneChannel::ALL.iter().map(|&c| Choice::new(c, c.label())).collect();
-    let alone_select = super::select_labelled(
-        "le-alone-channel",
-        t("ui.profile.le_alone_channel"),
-        &alone,
-        choices,
-        false,
-        move |v: &AloneChannel, _, cx| {
-            let v = *v;
-            save(&key, move |p| p.le_alone_channel = v.saved().to_owned(), cx);
-        },
-    );
-    // Only a set has an earbud that can be left alone; its hint as the
-    // label's tooltip, so that the EQ's whole line fits one row
+    // Only a set has an earbud that can be left alone
     let alone_field = le.as_ref().is_some_and(in_set).then(|| {
-        div()
-            .id("le-alone-field")
-            .flex()
-            .items_center()
-            .gap_x(theme::S2)
-            .child(super::text(t("ui.profile.le_alone_channel")))
-            .child(div().min_w(gpui_kit::px(170.)).child(alone_select.into_any_element()))
-            .tooltip(super::stream::tip(t("ui.profile.le_alone_channel_hint")))
-            .into_any_element()
+        super::field(
+            t("ui.profile.le_alone_channel"),
+            Some(t("ui.profile.le_alone_channel_hint").into()),
+            None,
+            div().w(gpui_kit::px(170.)).child(super::select_labelled(
+                "le-alone-channel",
+                t("ui.profile.le_alone_channel"),
+                &alone,
+                choices,
+                false,
+                move |v: &AloneChannel, _, cx| {
+                    let v = *v;
+                    save(&key, move |p| p.le_alone_channel = v.saved().to_owned(), cx);
+                },
+            )),
+            cx,
+        )
+        .into_any_element()
     });
-    std::iter::once(swap.into_any_element()).chain(alone_field).collect()
+    super::crossfeed::device_field(device, cx)
+        .into_iter()
+        .chain(std::iter::once(swap.into_any_element()))
+        .chain(alone_field)
+        .collect()
+}
+
+/// What the device's channel settings do, for its line: the crossfeed
+/// preset, "Swap L/R", what one earbud plays; Off while none is set
+fn summary(device: &Device, cx: &App) -> String {
+    let key = device_key(&device.address, device.le_audio);
+    let other = other_side(device, cx);
+    let le = if device.le_audio { Some(device.clone()) } else { other };
+    let swapped = entry_of(&key, cx).and_then(|e| e.profile).is_some_and(|p| p.le_swap_channels);
+    let alone = le
+        .as_ref()
+        .filter(|d| in_set(d))
+        .map(|d| AloneChannel::of(entry_of(&device_key(&d.address, true), cx).and_then(|e| e.profile).as_ref()))
+        .filter(|a| *a != AloneChannel::Mono);
+    let parts: Vec<String> = super::crossfeed::device_summary(device, cx)
+        .into_iter()
+        .chain(swapped.then(|| t("ui.profile.le_swap_channels")))
+        .chain(alone.map(|a| format!("{}: {}", t("ui.profile.le_alone_channel"), a.label())))
+        .collect();
+    if parts.is_empty() { t("ui.state_off") } else { parts.join(" \u{b7} ") }
+}
+
+/// Audio Devices: the device's other settings (crossfeed, channels) as a
+/// line that opens them in a dialog, beside the microphone adjustments' line
+pub fn channels_line(device: &Device, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let d = device.clone();
+    super::nav_line(
+        "device-more-settings",
+        t("ui.profile.more_settings"),
+        summary(device, cx),
+        false,
+        move |_, window, cx| {
+            let d = d.clone();
+            super::dialog::ask(
+                super::dialog::Question::new(t("ui.profile.more_settings")),
+                move |_, cx| div().flex().flex_col().gap(theme::S3).children(le_channels(&d, cx)).into_any_element(),
+                |_, _| {},
+                window,
+                cx,
+            );
+        },
+        cx,
+    )
 }
 
 #[cfg(test)]
