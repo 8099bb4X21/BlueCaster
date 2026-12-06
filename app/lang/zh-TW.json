@@ -1524,7 +1524,7 @@
   "ui.profile.codec_not_supported": "不支援",
   "ui.profile.codec_support_unknown": "未確認",
   "ui.profile.codecs_hide": "僅顯示支援的編解碼器",
-  "ui.profile.codec_options_listed": "僅顯示 %s 支援的選項",
+  "ui.profile.codec_options_listed": "僅顯示支援的選項",
   "ui.profile.unlisted_warn_title": "解除鎖定不支援的選項？",
   "ui.profile.unlisted_warn": "解除鎖定裝置未正式支援的選項可能導致非預期的結果，例如裝置重新開機或損毀。請自行承擔風險。",
   "ui.profile.unlisted_warn_accept": "我了解風險",

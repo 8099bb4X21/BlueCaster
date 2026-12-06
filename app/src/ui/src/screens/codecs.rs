@@ -596,11 +596,12 @@ fn dual_head(snap: &ipc::Snapshot, e: &AudioEntry) -> Option<AnyElement> {
         )
     };
     Some(
+        // One under the other, so the header keeps its width for the name
         div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(theme::S4)
+            .flex_col()
+            .items_start()
+            .gap(theme::S1)
             .child(use_side(false))
             .child(use_side(true))
             .into_any_element(),
@@ -1849,6 +1850,8 @@ impl DeviceCodecs {
                 let call = (le_presets::CALL_CARDS.contains(&card.id) && !e.device.hearing_aid)
                     .then(|| call_section(weak.clone(), card.id, e, &shown, cx));
                 let rate_control = value_box(rate, cx).into_any_element();
+                // Under the tabs' own line: no second line above the first row
+                let hide = hide.map(|h| if tabs.is_some() { ui::first_row(h) } else { h });
                 div()
                     .flex()
                     .flex_col()

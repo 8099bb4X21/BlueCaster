@@ -1524,7 +1524,7 @@
   "ui.profile.codec_not_supported": "No compatible",
   "ui.profile.codec_support_unknown": "Sin confirmar",
   "ui.profile.codecs_hide": "Mostrar solo los códecs compatibles",
-  "ui.profile.codec_options_listed": "Mostrar solo opciones que admite %s",
+  "ui.profile.codec_options_listed": "Mostrar solo las opciones compatibles",
   "ui.profile.unlisted_warn_title": "¿Desbloquear opciones no admitidas?",
   "ui.profile.unlisted_warn": "Desbloquear opciones que el dispositivo no admite oficialmente puede causar resultados inesperados, como que el dispositivo se reinicie o se dañe. Actívelas bajo su propio riesgo.",
   "ui.profile.unlisted_warn_accept": "Entiendo el riesgo",

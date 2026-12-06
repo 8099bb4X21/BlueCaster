@@ -584,6 +584,8 @@ impl Render for CodecSettings {
         let warn = input.warn_unlisted;
         let address = input.address.clone();
         let hide = hide_toggle(&input.address, self.card, input.codecs_off.iter().any(|c| c == self.card), cx);
+        // Under the tabs' own line: no second line above the first row
+        let hide = if tabs.is_some() { super::first_row(hide) } else { hide };
         div()
             .children(tabs)
             .flex()

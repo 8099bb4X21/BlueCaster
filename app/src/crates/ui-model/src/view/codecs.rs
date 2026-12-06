@@ -1050,7 +1050,7 @@ pub fn settings_view(v: &CodecChoice, props: &SettingsProps) -> SettingsView {
 
     SettingsView {
         title: t!("ui.profile.codec_settings", &name),
-        listed: listed.then(|| (t!("ui.profile.codec_options_listed", props.device_name), !v.unlisted_options)),
+        listed: listed.then(|| (t("ui.profile.codec_options_listed"), !v.unlisted_options)),
         quality,
         rate,
         depth,

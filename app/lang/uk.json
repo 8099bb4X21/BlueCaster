@@ -1525,7 +1525,7 @@
   "ui.profile.codec_not_supported": "Не підтримується",
   "ui.profile.codec_support_unknown": "Не підтверджено",
   "ui.profile.codecs_hide": "Показувати лише підтримувані кодеки",
-  "ui.profile.codec_options_listed": "Показувати лише варіанти, які підтримує %s",
+  "ui.profile.codec_options_listed": "Показувати лише підтримувані варіанти",
   "ui.profile.unlisted_warn_title": "Розблокувати непідтримувані варіанти?",
   "ui.profile.unlisted_warn": "Розблокування варіантів, офіційно не підтримуваних пристроєм, може призвести до неочікуваних наслідків, як-от перезавантаження або пошкодження пристрою. Вмикайте на власний ризик.",
   "ui.profile.unlisted_warn_accept": "Я розумію ризик",

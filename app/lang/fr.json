@@ -1524,7 +1524,7 @@
   "ui.profile.codec_not_supported": "Non pris en charge",
   "ui.profile.codec_support_unknown": "Non confirmé",
   "ui.profile.codecs_hide": "Afficher uniquement les codecs pris en charge",
-  "ui.profile.codec_options_listed": "Afficher seulement les options prises en charge par %s",
+  "ui.profile.codec_options_listed": "Afficher seulement les options prises en charge",
   "ui.profile.unlisted_warn_title": "Déverrouiller les options non prises en charge ?",
   "ui.profile.unlisted_warn": "Déverrouiller des options que l'appareil ne prend pas officiellement en charge peut avoir des effets inattendus, comme un redémarrage ou une corruption de l'appareil. Activez-les à vos risques et périls.",
   "ui.profile.unlisted_warn_accept": "Je comprends le risque",

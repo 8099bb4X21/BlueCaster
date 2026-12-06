@@ -1525,7 +1525,7 @@
   "ui.profile.codec_not_supported": "非対応",
   "ui.profile.codec_support_unknown": "未確認",
   "ui.profile.codecs_hide": "対応しているコーデックのみ表示",
-  "ui.profile.codec_options_listed": "%s が対応しているオプションのみ表示",
+  "ui.profile.codec_options_listed": "対応しているオプションのみ表示",
   "ui.profile.unlisted_warn_title": "非対応のオプションを解除しますか？",
   "ui.profile.unlisted_warn": "デバイスが公式に対応していないオプションを解除すると、デバイスの再起動や破損など、予期しない結果になることがあります。自己責任で有効にしてください。",
   "ui.profile.unlisted_warn_accept": "リスクを理解しました",

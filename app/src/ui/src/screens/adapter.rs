@@ -764,13 +764,23 @@ impl Adapter {
             .when(!device_name.is_empty(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(device_name.clone()).build(window, cx))
             });
-        let title = div()
+        let title = div().flex().flex_wrap().items_center().gap(theme::S2).child(name).child(rename);
+        let ids_hint = adapter_ids_hint(a);
+        let ids = div()
+            .id(key_id("adapter-ids", id))
+            .font_family(theme::FONT_MONO)
+            .text_color(p.text_2)
+            .child(adapter_ids(a))
+            .when_some(ids_hint, |d, h| d.tooltip(move |window, cx| Tooltip::new(h.clone()).build(window, cx)));
+        // Top right: the driver's state, and the firmware's while it needs
+        // doing (the boxes in the body show the rest)
+        // In use or chosen above, the driver's state (and the firmware's)
+        // below, on the right: the name keeps its line
+        let states = div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(theme::S2)
-            .child(name)
-            .child(rename)
+            .flex_col()
+            .items_end()
+            .gap(theme::S1)
             .when(active, |d| {
                 d.child(tag(key_id("active", id), t("ui.adapter.active"), Some(TagStatus::Good), None, cx))
             })
@@ -782,22 +792,7 @@ impl Adapter {
                     Some(t("ui.adapter.chosen_hint")),
                     cx,
                 ))
-            });
-        let ids_hint = adapter_ids_hint(a);
-        let ids = div()
-            .id(key_id("adapter-ids", id))
-            .font_family(theme::FONT_MONO)
-            .text_color(p.text_2)
-            .child(adapter_ids(a))
-            .when_some(ids_hint, |d, h| d.tooltip(move |window, cx| Tooltip::new(h.clone()).build(window, cx)));
-        // Top right: the driver's state, and the firmware's while it needs
-        // doing (the boxes in the body show the rest)
-        let states = div()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .items_center()
-            .gap(theme::S2)
+            })
             .child(tag(
                 key_id("sum-driver", id),
                 drv.text.clone(),
@@ -1094,23 +1089,6 @@ impl Adapter {
                 .child(body)
                 .into_any_element(),
         }
-    }
-
-    /// Whether the list also shows USB devices that only look like an
-    /// adapter (`adapter_filter` off), in case the filter leaves one out
-    fn filter_toggle(snap: &Snapshot, cx: &App) -> Div {
-        ui::card(cx).child(ui::first_row(ui::toggle(
-            "adapter-filter",
-            t("ui.adapter.show_others"),
-            Some(t("ui.adapter.show_others_hint").into()),
-            !snap.settings.adapter_filter,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.adapter_filter = !v, cx);
-            },
-            cx,
-        )))
     }
 
     fn afh_section(
@@ -1501,9 +1479,6 @@ impl Render for Adapter {
             }
         }
         if self.tab == AdapterTab::Adapters {
-            if snap.settings.developer_mode {
-                page = page.child(Adapter::filter_toggle(&snap, cx));
-            }
             // No adapter to put it with: on its own, to choose the chip beforehand
             if chip_at.is_none() {
                 page = page.child(self.chip_section(&snap, None, None, cx));

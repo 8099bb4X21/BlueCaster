@@ -1525,7 +1525,7 @@
   "ui.profile.codec_not_supported": "Desteklenmiyor",
   "ui.profile.codec_support_unknown": "Doğrulanmadı",
   "ui.profile.codecs_hide": "Yalnızca desteklenen codec'leri göster",
-  "ui.profile.codec_options_listed": "Yalnızca %s cihazının desteklediği seçenekleri göster",
+  "ui.profile.codec_options_listed": "Yalnızca desteklenen seçenekleri göster",
   "ui.profile.unlisted_warn_title": "Desteklenmeyen seçeneklerin kilidi açılsın mı?",
   "ui.profile.unlisted_warn": "Cihazın resmi olarak desteklemediği seçeneklerin kilidini açmak, cihazın yeniden başlaması veya bozulması gibi beklenmedik sonuçlara yol açabilir. Sorumluluk size aittir.",
   "ui.profile.unlisted_warn_accept": "Riski anlıyorum",

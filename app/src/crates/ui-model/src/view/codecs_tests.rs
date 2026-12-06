@@ -428,7 +428,7 @@ fn offers_what_the_device_does_not_list_once_its_supported_options_are_not_the_o
     let p = props(&snap, d, d.sbc.as_ref());
     let mut v = open(&snap, MOTO, "lhdcv5");
     let view = settings_view(&v, &p);
-    assert_eq!(view.listed, Some((t!("ui.profile.codec_options_listed", "moto buds+"), true)));
+    assert_eq!(view.listed, Some((t("ui.profile.codec_options_listed"), true)));
     let not_96 = t!("ui.profile.sbc_not_offered", "96000 Hz");
     assert!(!labels(&view.rate).contains(&not_96));
     assert!(apply_change(&mut v, Change::Unlisted(true), &p));
@@ -490,7 +490,7 @@ fn opening_alone_changes_nothing() {
     let d = device(&snap, XM5);
     assert_eq!(
         settings_view(&v, &props(&snap, d, d.sbc.as_ref())).listed,
-        Some((t!("ui.profile.codec_options_listed", "WH-1000XM5"), true))
+        Some((t("ui.profile.codec_options_listed"), true))
     );
 }
 

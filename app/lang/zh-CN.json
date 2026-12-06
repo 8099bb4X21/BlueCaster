@@ -1524,7 +1524,7 @@
   "ui.profile.codec_not_supported": "不支持",
   "ui.profile.codec_support_unknown": "未确认",
   "ui.profile.codecs_hide": "仅显示支持的编解码器",
-  "ui.profile.codec_options_listed": "仅显示 %s 支持的选项",
+  "ui.profile.codec_options_listed": "仅显示支持的选项",
   "ui.profile.unlisted_warn_title": "解锁不受支持的选项？",
   "ui.profile.unlisted_warn": "解锁设备未正式支持的选项可能导致意外结果，例如设备重启或损坏。启用风险自负。",
   "ui.profile.unlisted_warn_accept": "我了解风险",
