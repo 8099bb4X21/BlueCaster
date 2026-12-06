@@ -2654,6 +2654,10 @@ impl UnicastEnv for LeCtx<'_> {
         status
     }
 
+    fn low_latency(&self) -> bool {
+        self.core.shared.low_latency.load(Ordering::Acquire)
+    }
+
     fn cig_remove(&mut self, cig_id: u8) -> u8 {
         let status = self.stack.cig_remove(cig_id);
         tracing::debug!("LE Audio: LE Remove CIG {cig_id} -> 0x{status:02X}");
