@@ -1637,8 +1637,6 @@ impl Default for DevLog {
 pub struct DevFeatures {
     /// Each device's crossfeed (Audio Devices, the flyout)
     pub crossfeed: bool,
-    /// Adapters > Bluetooth mode (Classic, LE Audio, both)
-    pub le_audio: bool,
     /// Adapters > Share with Windows
     pub shared_radio: bool,
     /// The AFH blend modes (Adapters > AFH)
@@ -1665,7 +1663,6 @@ impl Default for DevFeatures {
     fn default() -> Self {
         DevFeatures {
             crossfeed: true,
-            le_audio: true,
             shared_radio: true,
             afh_blend: true,
             developer_codecs: true,

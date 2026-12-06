@@ -2905,7 +2905,8 @@ impl CoreState {
         let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
         let mut shown = tray_profiles(
             &s.profiles,
-            s.settings.le_audio_experimental && s.settings.developer_mode && s.settings.dev_features.le_audio,
+            bluecaster_core::settings::le_mode_of(&s.settings.le_mode, s.settings.le_audio_experimental)
+                != bluecaster_core::settings::LE_MODE_CLASSIC,
         );
         if s.settings.device_order != "added" {
             tray_by_name(&mut shown, &s.devices);
@@ -8024,9 +8025,10 @@ mod tests {
         assert_eq!((stored.mic_device_id.as_str(), stored.mic_device_name.as_str()), ("{cable}", "CABLE Input"));
         assert_eq!(to_ipc_profile(&stored, 679), mic);
 
-        let base = CoreSettings::default();
+        // New settings: Both modes, GMAP low latency off
+        assert_eq!(to_ipc_settings(&CoreSettings::default()).le_mode, "both");
+        let base = CoreSettings { le_mode: "classic".into(), le_audio_experimental: false, ..CoreSettings::default() };
         let ui = to_ipc_settings(&base);
-        // LE Audio off by default (issue #86: Adapters' switch), GMAP low latency off
         assert!(!ui.le_audio_experimental && !ui.le_audio_low_latency);
         let on = Settings { le_audio_experimental: true, le_audio_low_latency: true, ..ui };
         let merged = merge_settings(&base, &on);

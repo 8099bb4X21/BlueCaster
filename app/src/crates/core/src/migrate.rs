@@ -195,22 +195,23 @@ pub fn prepare(dir: &Path) -> Report {
     if let Some(note) = paths::take_folder_note() {
         tracing::info!("{note}");
     }
+    // Read before a schema step saves the settings, which drops it
+    let legacy_crossfeed = Settings::load(dir).legacy_crossfeed;
     let mut report = prepare_settings(dir);
     // After v1's files were backed up as they were
     crate::paths::move_loose_firmware(dir);
     report.profiles_folded = consolidate_profiles(dir);
-    report.crossfeed_seeded = crossfeed_into_profiles(dir);
+    report.crossfeed_seeded = crossfeed_into_profiles(dir, legacy_crossfeed);
     report
 }
 
 /// 3.0.5-beta.11's crossfeed for every device into each profile without one
 /// of its own (see the module documentation); how many got it
-fn crossfeed_into_profiles(dir: &Path) -> usize {
-    let mut settings = Settings::load(dir);
-    if settings.legacy_crossfeed == ipc::Crossfeed::Off {
+fn crossfeed_into_profiles(dir: &Path, preset: ipc::Crossfeed) -> usize {
+    if preset == ipc::Crossfeed::Off {
         return 0;
     }
-    let preset = settings.legacy_crossfeed;
+    let mut settings = Settings::load(dir);
     let mut list = profiles::load(dir);
     let mut seeded = 0;
     for p in list.iter_mut().filter(|p| p.crossfeed == ipc::CrossfeedSetting::default()) {
@@ -347,6 +348,8 @@ fn prepare_settings(dir: &Path) -> Report {
     if !relayout(dir, &mut report) {
         return report;
     }
+    // Schema 9's Bluetooth mode
+    set_le_mode(&mut settings);
     if schema_before.is_some() {
         match settings.save(dir) {
             Ok(()) => report.schema_written = true,
@@ -429,6 +432,21 @@ fn drop_forgotten(dir: &Path, settings: &mut Settings) {
     }
 }
 
+/// Schema 9: a Bluetooth mode for every settings file. An empty `le_mode`
+/// meant `le_audio_experimental`'s mode, in force only in developer mode.
+fn set_le_mode(settings: &mut Settings) {
+    if settings.le_mode.is_empty() {
+        settings.le_mode = if settings.debug_mode {
+            crate::settings::le_mode_of("", settings.le_audio_experimental)
+        } else {
+            crate::settings::LE_MODE_BOTH
+        }
+        .to_owned();
+        tracing::info!("settings: Bluetooth mode {}", settings.le_mode);
+    }
+    settings.le_audio_experimental = settings.le_mode != crate::settings::LE_MODE_CLASSIC;
+}
+
 /// The schema steps after v2's first one, for a folder v2 already used
 fn upgrade_v2(dir: &Path, report: &mut Report) {
     let mut settings = Settings::load(dir);
@@ -457,6 +475,11 @@ fn upgrade_v2(dir: &Path, report: &mut Report) {
     // 7: what forgetting a device left behind
     if report.schema_before.is_some_and(|n| n < 7) {
         drop_forgotten(dir, &mut settings);
+    }
+    // 9: LE Audio out of developer mode. A mode chosen stays; developer
+    // mode keeps the one it had; everyone else gets Both.
+    if report.schema_before.is_some_and(|n| n < 9) {
+        set_le_mode(&mut settings);
     }
     match settings.save(dir) {
         Ok(()) => report.schema_written = true,
@@ -694,6 +717,30 @@ mod tests {
         let r = prepare(dir);
         assert_eq!(r, Report { schema_before: Some(SCHEMA_VERSION), ..Report::default() });
         assert!(std::fs::read_to_string(b.join("link_keys.txt")).unwrap().starts_with("AA:BB"));
+    }
+
+    /// Schema 9: a mode chosen stays, developer mode keeps the one it had,
+    /// everyone else gets Both
+    #[test]
+    fn every_settings_file_gets_a_bluetooth_mode() {
+        let t = TempDir::new("schema9");
+        let dir = &t.0;
+        std::fs::create_dir_all(dir).unwrap();
+        let mode = |json: &str| {
+            std::fs::write(Settings::path(dir), json).unwrap();
+            prepare(dir);
+            let s = Settings::load(dir);
+            assert_eq!(s.le_audio_experimental, s.le_mode != "classic");
+            s.le_mode
+        };
+        assert_eq!(mode(r#"{"schema_version":8,"le_audio_experimental":true}"#), "both");
+        assert_eq!(mode(r#"{"schema_version":8,"le_audio_experimental":false}"#), "both");
+        assert_eq!(mode(r#"{"schema_version":8,"debug_mode":true,"le_audio_experimental":true}"#), "le");
+        assert_eq!(mode(r#"{"schema_version":8,"debug_mode":true,"le_audio_experimental":false}"#), "classic");
+        assert_eq!(mode(r#"{"schema_version":8,"le_mode":"classic","le_audio_experimental":false}"#), "classic");
+        assert_eq!(mode(r#"{"schema_version":8,"le_mode":"le","le_audio_experimental":true}"#), "le");
+        // Done once: a mode chosen later stays
+        assert_eq!(mode(&format!(r#"{{"schema_version":{SCHEMA_VERSION},"le_mode":"classic"}}"#)), "classic");
     }
 
     #[test]

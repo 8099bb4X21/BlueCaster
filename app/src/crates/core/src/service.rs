@@ -946,7 +946,7 @@ impl Inner {
         // What went over the air before a failure or a lost connection; not
         // for a refusal by a setting, which sent nothing (a tester's clicks
         // on a refused device saved 7 and pushed the useful ones out)
-        let refusal = matches!(msg.key, "error.le_audio_disabled" | "error.le_audio_developer");
+        let refusal = msg.key == "error.le_audio_disabled";
         self.settle_repair(state, refusal);
         // A microphone that did not open (playback goes on): what went over
         // the air too

@@ -13,8 +13,9 @@ use bt_host::media::{MEDIA_PAYLOAD_LIMIT_DEFAULT, clamp_media_payload_limit};
 /// default, 5 has one Auto-select for every device, 6 one Windows Volume
 /// Sync, media keys and remember volume for every device, 7 has what
 /// forgetting a device left behind gone, 8 the folder's sub folders (3.0.0;
-/// see migrate.rs)
-pub const SCHEMA_VERSION: u32 = 8;
+/// see migrate.rs), 9 a Bluetooth mode written for everyone (LE Audio out
+/// of developer mode: Both where none was chosen)
+pub const SCHEMA_VERSION: u32 = 9;
 /// The first schema_version v2 wrote: a lower one is v1's folder
 pub const FIRST_V2_SCHEMA: u32 = 2;
 
@@ -353,16 +354,18 @@ pub struct Settings {
 
     pub last_profile: String,
 
-    /// LE Audio (experimental): BTstack starts with LE (SM, GATT, ISO) and
-    /// LE Audio profiles can stream. Adapters > "Use LE Audio when
-    /// available" (issue #86): off for new settings since 3.0.0-beta.4;
-    /// settings that have it on keep it (on since 2.0.1, schema 3).
+    /// LE Audio: BTstack starts with LE (SM, GATT, ISO) and LE Audio
+    /// profiles can stream. Kept in step with `le_mode` (on unless
+    /// "classic"); new settings have Both (schema 9).
+    // Absent: off and "", as before schema 9 (new settings: Both)
+    #[serde(default)]
     pub le_audio_experimental: bool,
     /// Adapters > the Bluetooth mode of audio devices (experimental, with
     /// LE Audio): "classic" | "le" (LE Audio when available, the device's
     /// LE side only) | "both" (one entry for both sides, a default mode and
     /// the other as a fallback). "": from `le_audio_experimental` (on: "le").
     /// Saved with `le_audio_experimental` kept in step (on unless "classic").
+    #[serde(default)]
     pub le_mode: String,
     /// Both modes (`le_mode` "both"): each device's choices, by its address
     /// in capitals; absent: LE Audio first, both modes and every codec used
@@ -574,8 +577,8 @@ impl Default for Settings {
             afh: default_afh(),
             remote_sink: String::new(),
             last_profile: String::new(),
-            le_audio_experimental: false,
-            le_mode: String::new(),
+            le_audio_experimental: true,
+            le_mode: LE_MODE_BOTH.to_owned(),
             device_modes: BTreeMap::new(),
             adapter_labels: BTreeMap::new(),
             hearing_aids: false,
@@ -679,10 +682,9 @@ impl Settings {
         }
     }
 
-    /// LE Audio in force: its setting counts only in developer mode (issue
-    /// #86: off for everyone else until a later version)
+    /// LE Audio in force: any mode but Classic
     pub fn le_audio(&self) -> bool {
-        self.le_mode_chosen() != LE_MODE_CLASSIC && self.debug_mode && self.dev_features.le_audio
+        self.le_mode_chosen() != LE_MODE_CLASSIC
     }
 
     /// The mode chosen: [`LE_MODE_CLASSIC`], [`LE_MODE_LE`] or
@@ -691,10 +693,10 @@ impl Settings {
         le_mode_of(&self.le_mode, self.le_audio_experimental)
     }
 
-    /// Both modes in force (developer mode): one entry per device, its
-    /// default mode first, the other one when that fails
+    /// Both modes in force: one entry per device, its default mode first,
+    /// the other one when that fails
     pub fn dual_mode(&self) -> bool {
-        self.le_mode_chosen() == LE_MODE_BOTH && self.debug_mode && self.dev_features.le_audio
+        self.le_mode_chosen() == LE_MODE_BOTH
     }
 
     /// Hearing aids in force: only in developer mode, as LE Audio
@@ -829,13 +831,14 @@ mod tests {
     }
 
     #[test]
-    fn le_audio_counts_only_in_developer_mode() {
-        let mut s = Settings { le_audio_experimental: true, ..Settings::default() };
-        assert!(!s.le_audio());
-        s.debug_mode = true;
-        assert!(s.le_audio());
-        s.le_audio_experimental = false;
-        assert!(!s.le_audio());
+    fn le_audio_is_on_in_any_mode_but_classic_without_developer_mode() {
+        // New settings: Both
+        let mut s = Settings::default();
+        assert!(!s.debug_mode && s.le_audio() && s.dual_mode());
+        s.le_mode = LE_MODE_LE.into();
+        assert!(s.le_audio() && !s.dual_mode());
+        s.le_mode = LE_MODE_CLASSIC.into();
+        assert!(!s.le_audio() && !s.dual_mode());
     }
 
     #[test]
@@ -847,24 +850,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(s.dev_features, ipc::DevFeatures::default());
-        assert!(s.le_audio() && s.dual_mode() && s.afh_blend() && s.crossfeed() && s.developer_codecs());
+        assert!(s.afh_blend() && s.crossfeed() && s.developer_codecs());
         assert!(s.shared_radio().is_some());
         s.dev_features = ipc::DevFeatures {
-            le_audio: false,
             shared_radio: false,
             afh_blend: false,
             crossfeed: false,
             developer_codecs: false,
             ..Default::default()
         };
-        assert!(!s.le_audio() && !s.dual_mode() && !s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
+        assert!(!s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
         assert_eq!(s.shared_radio(), None);
         // The features' own settings are kept
         assert_eq!((s.le_mode_chosen(), s.afh.as_str()), (LE_MODE_BOTH, "blend-mild"));
         // Developer mode off: none of them, whatever the switches say
         s.dev_features = ipc::DevFeatures::default();
         s.debug_mode = false;
-        assert!(!s.le_audio() && !s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
+        assert!(!s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
+        // LE Audio is not one of them any more
+        assert!(s.le_audio() && s.dual_mode());
     }
 
     #[test]

@@ -104,13 +104,6 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
             title: "ui.dev.group_bluetooth",
             items: vec![
                 switch(
-                    "dev-feature-le-audio",
-                    "ui.dev.feature_le_audio",
-                    None,
-                    |s| s.dev_features.le_audio,
-                    |s, v| s.dev_features.le_audio = v,
-                ),
-                switch(
                     "dev-hearing-aids",
                     "ui.adapter.hearing_aids",
                     None,
@@ -533,7 +526,7 @@ mod tests {
         // A file from before the switches: everything shows, as it did
         let mut s = settings();
         assert_eq!(s.dev_features, DevFeatures::default());
-        assert!(developer_codecs(&s) && feature(&s, |f| f.le_audio && f.crossfeed && f.pairing_keys));
+        assert!(developer_codecs(&s) && feature(&s, |f| f.crossfeed && f.pairing_keys));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Auracast, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::Measure]);
         s.dev_features.developer_codecs = false;
         s.dev_features.auracast = false;
@@ -542,7 +535,7 @@ mod tests {
         assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
         s.dev_features = DevFeatures::default();
         s.developer_mode = false;
-        assert!(!developer_codecs(&s) && !feature(&s, |f| f.le_audio));
+        assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed));
     }
 
     #[test]

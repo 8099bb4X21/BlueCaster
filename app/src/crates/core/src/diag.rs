@@ -2525,21 +2525,19 @@ mod tests {
         assert!(text.contains("DA:71:13"));
         assert!(text.contains("  (none selected - receiver measurement or not connected)\n"));
         assert!(text.contains("[Stream]\n  not streaming\n"));
-        // LE Audio (experimental): off and no LE stack, no section
+        // LE Audio: Classic and no LE stack, no section
         let mut off_settings = settings.clone();
+        off_settings.le_mode = crate::settings::LE_MODE_CLASSIC.into();
         off_settings.le_audio_experimental = false;
         input.settings = &off_settings;
         let text = diag_text(&input);
         assert!(!text.contains("[LE Audio"));
 
-        // The setting counts in developer mode only
+        // The setting counts without developer mode too
         let mut le_settings = settings.clone();
+        le_settings.le_mode = crate::settings::LE_MODE_LE.into();
         le_settings.le_audio_experimental = true;
         le_settings.debug_mode = false;
-        let outside = le_settings.clone();
-        input.settings = &outside;
-        assert!(!diag_text(&input).contains("[LE Audio"));
-        le_settings.debug_mode = true;
         input.settings = &le_settings;
         let text = diag_text(&input);
         assert!(text.contains(

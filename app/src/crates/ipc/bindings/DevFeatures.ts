@@ -13,10 +13,6 @@ export type DevFeatures = {
  */
 crossfeed: boolean, 
 /**
- * Adapters > Bluetooth mode (Classic, LE Audio, both)
- */
-le_audio: boolean, 
-/**
  * Adapters > Share with Windows
  */
 shared_radio: boolean, 
