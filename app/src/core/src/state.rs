@@ -577,13 +577,17 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 }
 
 /// Service mode (crate::rules): whether settings.set with `s` changes
-/// anything only an elevated client may change: developer mode and what
-/// it sets (the shared radio among it), the chip, its firmware and radio
-/// settings, the receiver host.
+/// anything only an elevated client may change: developer mode itself and
+/// what reaches past the stream (the adapter's transport and raw commands,
+/// keys handed to Windows, logging, vendor protocols, the tools that show
+/// keys or install drivers, the shared radio), the chip, its firmware and
+/// radio settings, the receiver host.
 /// Not the adapter to use (or the Auracast adapter): a choice among the
-/// adapters an administrator already gave to BlueCaster.
+/// adapters an administrator already gave to BlueCaster. Not developer
+/// mode's overrides of the codec and the stream ([`stream_only_dev`]):
+/// they change only what BlueCaster plays, as the user's own settings do.
 pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
-    let m = merge_settings(base, s);
+    let m = stream_only_dev(base, merge_settings(base, s));
     m.debug_mode != base.debug_mode
         || m.dev_overrides != base.dev_overrides
         || m.dev_vendors != base.dev_vendors
@@ -598,6 +602,35 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.shared_radio_enabled != base.shared_radio_enabled
         || m.shared_radio_adapter != base.shared_radio_adapter
         || m.shared_radio_peers != base.shared_radio_peers
+}
+
+/// `m` with the developer settings that change only the codec and the
+/// stream taken from `base`, so that admin_settings_change does not count
+/// them: the codec overrides, LE Audio's stream parameters and presets, and
+/// the features that only show a screen or shape the sound. A field not
+/// named here counts, so a new one needs an administrator until it is
+/// added.
+fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
+    m.dev_overrides = base.dev_overrides;
+    let (d, b) = (&mut m.dev_debug, &base.dev_debug);
+    d.le_latency_c_to_p_ms = b.le_latency_c_to_p_ms;
+    d.le_latency_p_to_c_ms = b.le_latency_p_to_c_ms;
+    d.le_rtn_c_to_p = b.le_rtn_c_to_p;
+    d.le_rtn_p_to_c = b.le_rtn_p_to_c;
+    d.le_interleaved = b.le_interleaved;
+    d.le_buffer_margin = b.le_buffer_margin;
+    d.le_realign_off = b.le_realign_off;
+    d.le_mic_preset.clone_from(&b.le_mic_preset);
+    d.le_media_preset.clone_from(&b.le_media_preset);
+    d.le_game_context = b.le_game_context;
+    d.le_mic_retry_same_link = b.le_mic_retry_same_link;
+    let (f, b) = (&mut m.dev_features, &base.dev_features);
+    f.crossfeed = b.crossfeed;
+    f.developer_codecs = b.developer_codecs;
+    f.tws = b.tws;
+    f.measure = b.measure;
+    f.services = b.services;
+    m
 }
 
 #[cfg(test)]
