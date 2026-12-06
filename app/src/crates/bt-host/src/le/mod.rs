@@ -286,6 +286,9 @@ pub struct LeDeviceInfo {
     pub last_error: u8,
     pub sink_locations: u32,
     pub sink_ases: usize,
+    /// GATT has the Audio Stream Control Service: an LE Audio device
+    /// (`ready`: the services were read)
+    pub has_ascs: bool,
     /// Short summary of the sink PAC records
     pub pacs: String,
     pub source_locations: u32,

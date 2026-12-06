@@ -100,7 +100,7 @@
   "error.connect_refused": "El dispositivo cerró la conexión. Puede que se esté apagando, cargando o esté conectado a otro dispositivo. Compruébelo y vuelva a intentarlo.",
   "error.connect_auth_failed": "Error de autenticación. Ponga el dispositivo en modo de emparejamiento o quite su emparejamiento con este PC, y vuelva a intentarlo.",
   "error.pairing_hint": "No se pudo conectar. Asegúrese de que el dispositivo esté en modo de emparejamiento.",
-  "error.le_audio_disabled": "Este dispositivo de audio solo está emparejado mediante LE Audio, pero el modo Bluetooth es Clásico. En Adaptador, cambie el modo Bluetooth a «LE Audio» o «Ambos». Para conectar el dispositivo sin LE Audio, quítelo y vuelva a agregarlo.",
+  "error.le_audio_disabled": "Este dispositivo de audio solo está emparejado mediante LE Audio, pero LE Audio está desactivado mientras el uso compartido con Windows está configurado. Desactive el uso compartido en Herramientas > Periféricos. Para conectar el dispositivo sin LE Audio, quítelo y vuelva a agregarlo.",
   "error.le_audio_unavailable": "No se pudo iniciar LE Audio. Es posible que este adaptador Bluetooth no lo admita.",
   "error.le_audio_connect": "LE Audio: no se pudo conectar con el dispositivo (%s).",
   "error.le_audio_pairing_lost": "LE Audio: el dispositivo no aceptó el emparejamiento guardado (%s). Es posible que esté emparejado con otro adaptador. Ponga el dispositivo en modo de emparejamiento y elija «Volver a emparejar».",

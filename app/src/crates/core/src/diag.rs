@@ -2568,6 +2568,7 @@ mod tests {
                 last_error: 0,
                 sink_locations: 3,
                 sink_ases: 2,
+                has_ascs: true,
                 pacs: String::new(),
                 source_locations: 1,
                 source_ases: 1,

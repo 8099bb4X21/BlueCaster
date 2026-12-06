@@ -572,6 +572,12 @@ impl LeAutoMic {
     }
 }
 
+/// The device at `addr`, its services read, has no Audio Stream Control
+/// Service: whatever it advertises, it is not an LE Audio device
+fn no_le_audio(devices: &[bt_host::LeDeviceInfo], addr: [u8; 6]) -> bool {
+    devices.iter().any(|d| d.addr.addr == addr && d.ready && !d.has_ascs)
+}
+
 /// Why a session refuses an LE request before BTstack is touched
 pub(crate) fn refusal(le_enabled: bool, source: &SourceRequest) -> Option<&'static str> {
     if !le_enabled {
@@ -812,6 +818,16 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut started = match connect_and_stream(SetUp::First, &[]) {
         Ok(s) => s,
         Err(m) => {
+            // Its services read, and no Audio Stream Control Service: not
+            // an LE Audio device (a classic headset's LE side for its app,
+            // saved as one): that side is removed; both modes go on with
+            // the classic side
+            if no_le_audio(&host.le_devices(), req.device) {
+                tracing::info!("LE Audio: {addr} has no LE Audio service; its LE Audio side is removed");
+                if let Err(e) = crate::devices::remove_le(inner.config_dir(), &addr) {
+                    tracing::warn!("LE Audio: removing the LE Audio side: {e}");
+                }
+            }
             host.le_disconnect_all();
             return if stopped() { ready() } else { inner.notify(StreamState::Error, m) };
         }
@@ -2428,6 +2444,34 @@ mod tests {
         apply_debug(&mut r, &LeDebug { media_preset: "32_2_2".into(), ..LeDebug::default() });
         assert_eq!(r.preset_order, ["32_2_2"]);
         assert!(!r.sinks_follow_microphone);
+    }
+
+    #[test]
+    fn a_device_read_without_ascs_is_not_le_audio() {
+        let addr = [0x58, 0x18, 0x62, 0x02, 0x7A, 0xD7];
+        let d = |ready, has_ascs| bt_host::LeDeviceInfo {
+            id: bt_host::LeDeviceId(1),
+            addr: bt_host::LeAddr { addr, addr_type: 0 },
+            name: "Headphones".into(),
+            connected: true,
+            ready,
+            last_error: 0,
+            sink_locations: 0,
+            sink_ases: 0,
+            has_ascs,
+            pacs: String::new(),
+            source_locations: 0,
+            source_ases: 0,
+            source_pacs: String::new(),
+            roles: String::new(),
+        };
+        assert!(no_le_audio(&[d(true, false)], addr));
+        // Not read yet, or an LE Audio device: kept
+        assert!(!no_le_audio(&[d(false, false)], addr));
+        assert!(!no_le_audio(&[d(true, true)], addr));
+        // Another device
+        assert!(!no_le_audio(&[d(true, false)], [0; 6]));
+        assert!(!no_le_audio(&[], addr));
     }
 
     #[test]

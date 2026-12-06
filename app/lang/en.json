@@ -100,7 +100,7 @@
   "error.connect_refused": "The device ended the connection. It may be turning off, charging or connected to another device. Check it and try again.",
   "error.connect_auth_failed": "Authentication failed. Put the device in pairing mode, or remove its pairing with this PC, then try again.",
   "error.pairing_hint": "Could not connect. Make sure the device is in pairing mode.",
-  "error.le_audio_disabled": "This audio device is paired only over LE Audio, but the Bluetooth mode is Classic. On Adapters, set Bluetooth mode to LE Audio or Both. To connect the device without LE Audio, remove it and add it again.",
+  "error.le_audio_disabled": "This audio device is paired only over LE Audio, but LE Audio is off while sharing with Windows is set up. Turn off sharing on Tools > Peripherals. To connect the device without LE Audio, remove it and add it again.",
   "error.le_audio_unavailable": "LE Audio could not start. This Bluetooth adapter may not support it.",
   "error.le_audio_connect": "LE Audio: could not connect to the device (%s).",
   "error.le_audio_pairing_lost": "LE Audio: the device did not accept the saved pairing (%s). The device may be paired with another adapter. Put the device in pairing mode, then choose \"Pair again\".",
