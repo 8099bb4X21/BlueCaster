@@ -13,8 +13,8 @@ use bt_host::media::{MEDIA_PAYLOAD_LIMIT_DEFAULT, clamp_media_payload_limit};
 /// default, 5 has one Auto-select for every device, 6 one Windows Volume
 /// Sync, media keys and remember volume for every device, 7 has what
 /// forgetting a device left behind gone, 8 the folder's sub folders (3.0.0;
-/// see migrate.rs), 9 a Bluetooth mode written for everyone (LE Audio out
-/// of developer mode: Both where none was chosen)
+/// see migrate.rs), 9 Both for everyone (LE Audio out of developer mode,
+/// the Bluetooth mode removed)
 pub const SCHEMA_VERSION: u32 = 9;
 /// The first schema_version v2 wrote: a lower one is v1's folder
 pub const FIRST_V2_SCHEMA: u32 = 2;
@@ -682,26 +682,29 @@ impl Settings {
         }
     }
 
-    /// LE Audio in force: any mode but Classic
+    /// LE Audio in force: always, but while Windows sharing is set up
+    /// (developer mode), which needs a classic-only stack
     pub fn le_audio(&self) -> bool {
-        self.le_mode_chosen() != LE_MODE_CLASSIC
+        self.shared_radio().is_none()
     }
 
-    /// The mode chosen: [`LE_MODE_CLASSIC`], [`LE_MODE_LE`] or
-    /// [`LE_MODE_BOTH`] (`le_mode`, else from `le_audio_experimental`)
+    /// The mode in force: always [`LE_MODE_BOTH`] since the Bluetooth mode
+    /// was removed (each device's card order says which side connects
+    /// first, its side switches which sides it uses); `le_mode` is kept in
+    /// the file only for older versions
     pub fn le_mode_chosen(&self) -> &'static str {
-        le_mode_of(&self.le_mode, self.le_audio_experimental)
+        LE_MODE_BOTH
     }
 
     /// Both modes in force: one entry per device, its default mode first,
     /// the other one when that fails
     pub fn dual_mode(&self) -> bool {
-        self.le_mode_chosen() == LE_MODE_BOTH
+        self.le_audio()
     }
 
     /// Hearing aids in force: only in developer mode, as LE Audio
     pub fn hearing_aids(&self) -> bool {
-        self.hearing_aids && self.debug_mode
+        self.debug_mode && self.shared_radio().is_none()
     }
 
     /// Keyboards and mice through BlueCaster in force: only in developer
@@ -832,14 +835,19 @@ mod tests {
     }
 
     #[test]
-    fn le_audio_is_on_in_any_mode_but_classic_without_developer_mode() {
-        // New settings: Both
-        let mut s = Settings::default();
-        assert!(!s.debug_mode && s.le_audio() && s.dual_mode());
-        s.le_mode = LE_MODE_LE.into();
-        assert!(s.le_audio() && !s.dual_mode());
-        s.le_mode = LE_MODE_CLASSIC.into();
-        assert!(!s.le_audio() && !s.dual_mode());
+    fn both_modes_always_but_while_windows_sharing_is_set_up() {
+        // Whatever mode an older file has, without developer mode too
+        let mut s = Settings { le_mode: LE_MODE_CLASSIC.into(), le_audio_experimental: false, ..Settings::default() };
+        assert!(!s.debug_mode && s.le_audio() && s.dual_mode() && !s.hearing_aids());
+        // Developer mode: hearing aids too, no switch of their own
+        s.debug_mode = true;
+        assert!(s.hearing_aids());
+        // Windows sharing needs a classic-only stack: LE Audio and hearing aids give way
+        s.dev_features = ipc::DevFeatures::ALL_ON;
+        s.shared_radio_enabled = true;
+        s.shared_radio_adapter = "8087:0033".into();
+        s.shared_radio_peers = vec![SharedPeer { address: "AC:8E:BD:28:83:A3".into(), name: String::new() }];
+        assert!(!s.le_audio() && !s.dual_mode() && !s.hearing_aids());
     }
 
     #[test]

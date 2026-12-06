@@ -33,8 +33,8 @@ use ui_model::t;
 use ui_model::view::adapter::{
     AfhMode, Tone, UseButton, adapter_use_button, afh_avoided, afh_channels_bad, afh_mode, afh_shown, afh_strictness,
     assign_enabled, assign_hint, chip_card, chip_hint, chip_setting, chosen_missing, custom_firmware, detected_chip,
-    driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, le_audio_toggle_shown, loader_line,
-    parse_afh_channels, set_adapter_label, show_choice, status_text, status_tone, vendor_box,
+    driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, loader_line, parse_afh_channels,
+    set_adapter_label, show_choice, status_text, status_tone, vendor_box,
 };
 use ui_model::view::developer::feature;
 use ui_model::view::shared_radio::{
@@ -238,6 +238,8 @@ pub struct Adapter {
     scroll: ScrollHandle,
     afh_anchor: ScrollAnchor,
     firmware_anchor: ScrollAnchor,
+    /// The tab shown: the adapters, or the settings for all of Bluetooth
+    tab: AdapterTab,
     /// The section to bring into view once the page is laid out
     scroll_to: Option<AdapterSection>,
     route_arg: Option<AdapterSection>,
@@ -245,33 +247,31 @@ pub struct Adapter {
     _poll: Task<()>,
 }
 
-/// Bluetooth mode of audio devices: classic, LE Audio, or both with a
-/// fallback (an adapter with LE Audio); on the Adapters page only
-fn le_mode_pick(snap: &Snapshot) -> Option<AnyElement> {
-    if !le_audio_toggle_shown(&snap.adapter) {
-        return None;
+/// The tabs of Adapters: the adapters (as many as are plugged in), and the
+/// settings for all of Bluetooth, which would otherwise sit below them
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdapterTab {
+    Adapters,
+    Bluetooth,
+}
+
+impl AdapterTab {
+    /// The tab a section of the route is on
+    fn of(section: AdapterSection) -> AdapterTab {
+        match section {
+            AdapterSection::Afh => AdapterTab::Bluetooth,
+            AdapterSection::Firmware => AdapterTab::Adapters,
+        }
     }
-    let modes = ["classic", "le", "both"]
-        .into_iter()
-        .map(|m| ui::Choice::new(m.to_owned(), t(&format!("ui.adapter.le_mode_{m}"))))
-        .collect();
-    let chosen = ui_model::profile::le_mode(&snap.settings).to_owned();
-    Some(
-        ui::segmented("le-mode", &chosen, modes, |m: &String, _, cx| {
-            let m = m.clone();
-            app::save_settings(
-                move |s| {
-                    s.le_audio_experimental = m != "classic";
-                    s.le_mode = m;
-                },
-                cx,
-            );
-        })
-        .into_any_element(),
-    )
 }
 
 impl Adapter {
+    /// Shows a tab
+    pub fn select_tab(&mut self, tab: AdapterTab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Adapter {
         let core = app::core(cx);
         let state = app::state(cx);
@@ -292,6 +292,9 @@ impl Adapter {
             if route.name == RouteName::Adapter && route.arg != this.route_arg {
                 this.route_arg = route.arg;
                 this.scroll_to = route.arg;
+                if let Some(section) = route.arg {
+                    this.tab = AdapterTab::of(section);
+                }
                 cx.notify();
             }
         })
@@ -364,6 +367,7 @@ impl Adapter {
             afh_anchor: ScrollAnchor::for_handle(scroll.clone()),
             firmware_anchor: ScrollAnchor::for_handle(scroll.clone()),
             scroll,
+            tab: route_arg.map_or(AdapterTab::Adapters, AdapterTab::of),
             scroll_to: route_arg,
             route_arg,
             drawn: false,
@@ -1109,22 +1113,6 @@ impl Adapter {
         )))
     }
 
-    /// LE Audio for the whole stack, as Windows has it (issue #86). Hearing
-    /// aids are a switch of Developer > Features.
-    fn le_audio_toggle(snap: &Snapshot, cx: &App) -> Option<Div> {
-        let mut rows = Vec::new();
-        if let Some(pick) = le_mode_pick(snap) {
-            rows.push(
-                ui::setting_row(cx)
-                    .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
-                    .child(div().flex_none().child(pick)),
-            );
-        }
-        let mut rows = rows.into_iter();
-        let first = rows.next()?;
-        Some(ui::card(cx).child(ui::first_row(first)).children(rows))
-    }
-
     fn afh_section(
         &mut self,
         snap: &Snapshot,
@@ -1484,7 +1472,19 @@ impl Render for Adapter {
                 |d, m| d.child(error_panel("adapter-error", None, m, None, cx)),
             );
 
-        if adapter.adapters.is_empty() {
+        let tabs = vec![
+            Choice::new(AdapterTab::Adapters, t("ui.nav.adapter")),
+            Choice::new(AdapterTab::Bluetooth, t("ui.adapter.tab_bluetooth")),
+        ];
+        page = page.child(ui::tab_bar(
+            "adapter-tabs",
+            &self.tab,
+            tabs,
+            cx.listener(|this, tab: &AdapterTab, _, cx| this.select_tab(*tab, cx)),
+        ));
+        if self.tab == AdapterTab::Bluetooth {
+            page = page.children(self.shared_radio_section(&snap, cx)).child(self.afh_section(&snap, window, cx));
+        } else if adapter.adapters.is_empty() {
             if !adapter.hung {
                 page = page.child(ui::banner(
                     BannerKind::Warn,
@@ -1500,17 +1500,15 @@ impl Render for Adapter {
                 page = page.child(self.adapter_card(&snap, a, i, chip_at, cx));
             }
         }
-        if snap.settings.developer_mode {
-            page = page.child(Adapter::filter_toggle(&snap, cx));
+        if self.tab == AdapterTab::Adapters {
+            if snap.settings.developer_mode {
+                page = page.child(Adapter::filter_toggle(&snap, cx));
+            }
+            // No adapter to put it with: on its own, to choose the chip beforehand
+            if chip_at.is_none() {
+                page = page.child(self.chip_section(&snap, None, None, cx));
+            }
         }
-        // No adapter to put it with: on its own, to choose the chip beforehand
-        if chip_at.is_none() {
-            page = page.child(self.chip_section(&snap, None, None, cx));
-        }
-        let page = page
-            .children(self.shared_radio_section(&snap, cx))
-            .children(Adapter::le_audio_toggle(&snap, cx))
-            .child(self.afh_section(&snap, window, cx));
         // The section of the route in view, once the page has been laid out
         if let Some(section) = self.scroll_to {
             if self.drawn {

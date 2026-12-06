@@ -368,10 +368,6 @@ fn both_modes_list_both_sides_codecs_on_home() {
     assert!(!d.classic_choices.is_empty());
     assert_eq!(d.le_choices, ["lc3", "lc3_ll"]);
     assert_eq!(d.value.as_deref(), Some("lc3"));
-    // Not in Both modes: no such list
-    let mut le = snap.clone();
-    le.settings.le_mode = "le".into();
-    assert!(dual_picker(&le, &entry).is_none());
 }
 
 #[test]

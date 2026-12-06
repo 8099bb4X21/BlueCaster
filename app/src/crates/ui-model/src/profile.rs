@@ -230,33 +230,29 @@ pub fn name_order(a: (&str, &str), b: (&str, &str)) -> std::cmp::Ordering {
     key(a).cmp(&key(b))
 }
 
-/// LE Audio in force: any mode but Classic, as the core has it
+/// LE Audio in force: always, but while Windows sharing is set up, as
+/// the core has it
 pub fn le_audio_on(s: &Settings) -> bool {
-    le_mode(s) != "classic"
+    !crate::view::shared_radio::sharing_on(s)
 }
 
-/// The Bluetooth mode of audio devices: "classic" | "le" | "both"
-/// (Settings.le_mode, else from le_audio_experimental), as the core has it
-pub fn le_mode(s: &Settings) -> &'static str {
-    match s.le_mode.as_str() {
-        "classic" => "classic",
-        "le" => "le",
-        "both" => "both",
-        _ if s.le_audio_experimental => "le",
-        _ => "classic",
-    }
+/// The Bluetooth mode of audio devices: always "both" since the mode was
+/// removed, as the core has it
+pub fn le_mode(_: &Settings) -> &'static str {
+    "both"
 }
 
 /// Both modes in force: one entry per device with a classic and an LE
 /// Audio side
 pub fn dual_mode_on(s: &Settings) -> bool {
-    le_mode(s) == "both"
+    le_audio_on(s)
 }
 
-/// Hearing aids in force: their own setting, only in developer mode, as
-/// the core has it (with or without LE Audio)
+/// Hearing aids in force: found by their advertising in developer mode
+/// (no switch of their own), but while Windows sharing is set up, as the
+/// core has it
 pub fn hearing_aids_on(s: &Settings) -> bool {
-    s.hearing_aids && s.developer_mode
+    s.developer_mode && le_audio_on(s)
 }
 
 /// The saved devices with their profiles, by name or as they were added

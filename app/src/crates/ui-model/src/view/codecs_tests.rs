@@ -916,11 +916,6 @@ fn a_device_on_both_sides_shows_the_side_streaming_else_the_one_it_starts_in_cho
     let modes = ipc::DeviceModes { default: "classic".into(), ..Default::default() };
     snap.settings.device_modes.insert(XM5.into(), modes);
     assert!(!le_side_chosen(&snap, XM5));
-    // Not both modes: the Bluetooth mode's side
-    snap.settings.le_mode = "le".into();
-    assert!(le_side_chosen(&snap, XM5));
-    snap.settings.le_mode = "classic".into();
-    assert!(!le_side_chosen(&snap, XM5));
 }
 
 #[test]

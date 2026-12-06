@@ -760,14 +760,10 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.adapter_filter = s.adapter_filter;
     c.afh = s.afh.clone();
     c.remote_sink = s.remote_sink.clone();
-    c.le_audio_experimental = s.le_audio_experimental;
-    // The mode decides; an older client sends only the flag (""), or the
-    // mode as it was with the flag changed: the flag decides then
-    let was = base.le_mode_chosen();
-    let flag_only = s.le_mode == was && s.le_audio_experimental != (was != bluecaster_core::settings::LE_MODE_CLASSIC);
-    let mode = if flag_only { "" } else { s.le_mode.as_str() };
-    c.le_mode = bluecaster_core::settings::le_mode_of(mode, s.le_audio_experimental).to_owned();
-    c.le_audio_experimental = c.le_mode != bluecaster_core::settings::LE_MODE_CLASSIC;
+    // Always Both: the Bluetooth mode is gone (what a client sends is not
+    // taken)
+    c.le_mode = bluecaster_core::settings::LE_MODE_BOTH.to_owned();
+    c.le_audio_experimental = true;
     c.device_modes = s
         .device_modes
         .iter()
@@ -2903,11 +2899,7 @@ impl CoreState {
             base
         };
         let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
-        let mut shown = tray_profiles(
-            &s.profiles,
-            bluecaster_core::settings::le_mode_of(&s.settings.le_mode, s.settings.le_audio_experimental)
-                != bluecaster_core::settings::LE_MODE_CLASSIC,
-        );
+        let mut shown = tray_profiles(&s.profiles, true);
         if s.settings.device_order != "added" {
             tray_by_name(&mut shown, &s.devices);
         }
@@ -8033,13 +8025,11 @@ mod tests {
         let on = Settings { le_audio_experimental: true, le_audio_low_latency: true, ..ui };
         let merged = merge_settings(&base, &on);
         assert!(merged.le_audio_experimental && merged.le_audio_low_latency);
-        // The flag alone changed (an older client): the mode follows it
-        assert_eq!(to_ipc_settings(&merged), Settings { le_mode: "le".into(), ..on.clone() });
-        // The mode chosen decides
-        let both = Settings { le_mode: "both".into(), ..on.clone() };
-        assert_eq!(merge_settings(&base, &both).le_mode, "both");
-        let off = Settings { le_mode: "le".into(), le_audio_experimental: false, ..on.clone() };
-        assert!(!merge_settings(&merged, &off).le_audio_experimental, "turned off from LE");
+        // Always Both: a mode or the flag from a client is not taken
+        assert_eq!(merged.le_mode, "both");
+        let off = Settings { le_mode: "classic".into(), le_audio_experimental: false, ..on.clone() };
+        let merged = merge_settings(&merged, &off);
+        assert!(merged.le_mode == "both" && merged.le_audio_experimental);
 
         // The output mute: off by default
         assert!(!to_ipc_settings(&base).mute_output);
@@ -8048,7 +8038,7 @@ mod tests {
 
         // Windows Volume Sync for every device: on by default
         assert!(to_ipc_settings(&base).volume_sync);
-        let no_sync = Settings { volume_sync: false, le_mode: "le".into(), ..on };
+        let no_sync = Settings { volume_sync: false, le_mode: "both".into(), ..on };
         let merged = merge_settings(&base, &no_sync);
         assert!(!merged.volume_sync);
         assert_eq!(to_ipc_settings(&merged), no_sync);

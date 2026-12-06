@@ -15,6 +15,8 @@ fn open(cx: &mut TestAppContext, afh: &str) -> (Harness, AnyWindowHandle, Entity
     s["settings"]["afh"] = json!(afh);
     let mut h = Harness::start(cx, s);
     let (w, a) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Adapter::new(window, cx)));
+    // AFH is on the Bluetooth settings tab
+    h.on(cx, w, |_, cx| a.update(cx, |a, cx| a.select_tab(AdapterTab::Bluetooth, cx)));
     (h, w, a)
 }
 
@@ -113,6 +115,7 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
     }]);
     let mut h = Harness::start(cx, s);
     let (w, a) = h.open_sized(cx, (1000., 2400.), |window, cx| cx.new(|cx| Adapter::new(window, cx)));
+    h.on(cx, w, |_, cx| a.update(cx, |a, cx| a.select_tab(AdapterTab::Bluetooth, cx)));
     let saved = |h: &Harness| h.calls("settings.set").last().map(|p| p["settings"].clone()).expect("saved");
     let peers = |h: &Harness| saved(h)["shared_radio_peers"].clone();
     let id = |s: &str| SharedString::from(s.to_owned());

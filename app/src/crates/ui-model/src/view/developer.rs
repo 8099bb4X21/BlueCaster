@@ -104,13 +104,6 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
             title: "ui.dev.group_bluetooth",
             items: vec![
                 switch(
-                    "dev-hearing-aids",
-                    "ui.adapter.hearing_aids",
-                    None,
-                    |s| s.hearing_aids,
-                    |s, v| s.hearing_aids = v,
-                ),
-                switch(
                     "dev-feature-shared-radio",
                     "ui.adapter.shared_radio",
                     None,
