@@ -1575,7 +1575,7 @@
   "ui.codecs.auto_dialog_text": "要自定义编解码器的设置和顺序，必须关闭自动选择。",
   "ui.codecs.auto_dialog_disable": "关闭自动选择",
   "ui.codecs.order_reset": "重置编解码器顺序",
-  "ui.codecs.order_hint": "拖动卡片即可更改顺序。",
+  "ui.codecs.order_hint": "自动选择会按此顺序尝试编解码器。拖动卡片即可更改顺序。",
   "ui.codecs.order_keys": "拖动卡片，或按 Alt 加方向键，即可调整顺序。BlueCaster 会使用设备支持的第一个编解码器。",
   "ui.codecs.moved": "%s：第 %d 位，共 %d 个",
   "ui.devices.none_saved": "还没有音频设备。请扫描你的设备，或在下方输入其地址。",

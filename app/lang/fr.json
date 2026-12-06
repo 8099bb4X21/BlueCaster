@@ -1575,7 +1575,7 @@
   "ui.codecs.auto_dialog_text": "Pour personnaliser la configuration et l'ordre des codecs, désactivez la sélection automatique.",
   "ui.codecs.auto_dialog_disable": "Désactiver la sélection automatique",
   "ui.codecs.order_reset": "Réinitialiser l'ordre des codecs",
-  "ui.codecs.order_hint": "Faites glisser les cartes pour changer l'ordre.",
+  "ui.codecs.order_hint": "La sélection automatique essaie les codecs dans cet ordre. Faites glisser les cartes pour le modifier.",
   "ui.codecs.order_keys": "Faites glisser les cartes, ou appuyez sur Alt et une flèche, pour définir l'ordre. BlueCaster utilise le premier codec pris en charge par l'appareil.",
   "ui.codecs.moved": "%s : position %d sur %d",
   "ui.devices.none_saved": "Aucun appareil audio pour l'instant. Recherchez le vôtre ou saisissez son adresse ci-dessous.",

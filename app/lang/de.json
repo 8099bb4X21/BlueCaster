@@ -1575,7 +1575,7 @@
   "ui.codecs.auto_dialog_text": "Um Einstellungen und Reihenfolge der Codecs anzupassen, muss die automatische Auswahl ausgeschaltet sein.",
   "ui.codecs.auto_dialog_disable": "Automatische Auswahl ausschalten",
   "ui.codecs.order_reset": "Codec-Reihenfolge zurücksetzen",
-  "ui.codecs.order_hint": "Ziehen Sie die Karten, um die Reihenfolge zu ändern.",
+  "ui.codecs.order_hint": "Die automatische Auswahl probiert die Codecs in dieser Reihenfolge. Ziehen Sie die Karten, um sie zu ändern.",
   "ui.codecs.order_keys": "Ziehen Sie die Karten oder drücken Sie Alt mit einer Pfeiltaste, um die Reihenfolge festzulegen. BlueCaster verwendet den ersten Codec, den das Gerät unterstützt.",
   "ui.codecs.moved": "%s: Platz %d von %d",
   "ui.devices.none_saved": "Noch keine Audiogeräte. Suchen Sie nach Ihrem Gerät oder geben Sie unten seine Adresse ein.",

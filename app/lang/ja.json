@@ -1576,7 +1576,7 @@
   "ui.codecs.auto_dialog_text": "コーデックの設定や順番を変えるには、自動選択をオフにする必要があります。",
   "ui.codecs.auto_dialog_disable": "自動選択をオフにする",
   "ui.codecs.order_reset": "コーデックの順番をリセット",
-  "ui.codecs.order_hint": "カードをドラッグすると順番を変えられます。",
+  "ui.codecs.order_hint": "自動選択はこの順番でコーデックを選びます。カードをドラッグして並べ替えられます。",
   "ui.codecs.order_keys": "カードをドラッグするか、Alt キーと矢印キーで順番を変えられます。BlueCaster は、デバイスが対応する最初のコーデックを使います。",
   "ui.codecs.moved": "%s: %d 番目 (全 %d 個)",
   "ui.devices.none_saved": "オーディオデバイスはまだありません。スキャンするか、下にアドレスを入力して追加してください。",

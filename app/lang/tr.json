@@ -1576,7 +1576,7 @@
   "ui.codecs.auto_dialog_text": "Codec yapılandırmasını ve sırasını özelleştirmek için otomatik seçimin devre dışı bırakılması gerekir.",
   "ui.codecs.auto_dialog_disable": "Otomatik seçimi devre dışı bırak",
   "ui.codecs.order_reset": "Codec sırasını sıfırla",
-  "ui.codecs.order_hint": "Sırayı değiştirmek için kartları sürükleyin.",
+  "ui.codecs.order_hint": "Otomatik seçim codec'leri bu sırayla dener. Sırayı değiştirmek için kartları sürükleyin.",
   "ui.codecs.order_keys": "Sırayı belirlemek için kartları sürükleyin veya Alt tuşuyla birlikte bir ok tuşuna basın. BlueCaster, cihazın desteklediği ilk codec'i kullanır.",
   "ui.codecs.moved": "%s: konum %d / %d",
   "ui.devices.none_saved": "Henüz ses cihazı yok. Cihazınızı tarayın veya adresini aşağıya girin.",
