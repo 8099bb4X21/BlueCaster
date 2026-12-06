@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "追加後は、ヘッドホンがサービス経由で接続されます。",
   "ui.service.remove_title": "BlueCaster サービスを削除しますか？",
   "ui.service.remove_text": "サインイン画面と管理者ウィンドウで、キーボードとマウスが使えなくなります。",
+  "ui.service.unneeded": "キーボードとマウスのサポートがオフのため、このサービスは不要です。",
   "ui.service.remove_data": "サービスの設定とペアリング情報も削除する",
   "ui.service.failed": "BlueCaster サービスを変更できませんでした (エラー %u)。",
   "ui.service.not_started": "BlueCaster はサービスのセットアップを開始できませんでした。",

@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "Your headphones then connect through the service.",
   "ui.service.remove_title": "Remove the BlueCaster service?",
   "ui.service.remove_text": "Keyboards and mice will stop working on the sign-in screen and in administrator windows.",
+  "ui.service.unneeded": "Keyboard and mouse support is off, so the service is no longer needed.",
   "ui.service.remove_data": "Also delete the service's settings and pairings",
   "ui.service.failed": "The BlueCaster service could not be changed (error %u).",
   "ui.service.not_started": "BlueCaster could not start the service setup.",

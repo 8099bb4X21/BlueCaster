@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "После этого наушники подключаются через службу.",
   "ui.service.remove_title": "Удалить службу BlueCaster?",
   "ui.service.remove_text": "Клавиатуры и мыши перестанут работать на экране входа и в окнах администратора.",
+  "ui.service.unneeded": "Поддержка клавиатуры и мыши выключена, поэтому служба больше не нужна.",
   "ui.service.remove_data": "Также удалить параметры и сопряжения службы",
   "ui.service.failed": "Не удалось изменить службу BlueCaster (ошибка %u).",
   "ui.service.not_started": "BlueCaster не удалось запустить настройку службы.",

@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "Seus fones passam a se conectar pelo serviço.",
   "ui.service.remove_title": "Remover o serviço do BlueCaster?",
   "ui.service.remove_text": "Teclados e mouses deixarão de funcionar na tela de entrada e em janelas de administrador.",
+  "ui.service.unneeded": "O suporte a teclados e mouses está desativado, então o serviço não é mais necessário.",
   "ui.service.remove_data": "Excluir também as configurações e os pareamentos do serviço",
   "ui.service.failed": "Não foi possível alterar o serviço do BlueCaster (erro %u).",
   "ui.service.not_started": "O BlueCaster não conseguiu iniciar a configuração do serviço.",
