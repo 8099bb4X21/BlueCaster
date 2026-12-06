@@ -13,13 +13,24 @@ BTstack session and WinUSB adapter as A2DP.
 
 - **Experimental**: used only for a device's LE Audio entry, or with
   `--le-audio` in CLI mode.
-- **Developer mode only** since issue #86. `Settings::le_audio` combines the
-  setting and `debug_mode`. The Adapters switch is shown only in developer
-  mode.
-- **Off switch**: `le_audio_experimental` in `settings.json` (on by default, no
-  switch in the window) turns LE Audio off altogether. With the setting off,
-  only SM and the bonds file are set up, to hold the LE keys of classic
-  devices (see [LE Audio off](#le-audio-off)).
+- **Mode per device.** Adapters has no Classic / LE Audio / Both setting
+  any more: the global mode is always Both (`Settings::le_mode_chosen`). A
+  device with a classic and an LE Audio side has one entry, and its Codecs
+  header has a **Classic** / **LE Audio** / **Both** selector
+  (`Settings::device_modes`, `classic_off` / `le_off`). With **Both**, the
+  default, the device's first codec card decides which side connects first,
+  and the other side is the fallback. **Classic** or **LE Audio** uses only
+  that side, and Codecs hides the other side's cards.
+- On an adapter known to have no LE Audio (`adapter.le_audio ==
+  Some(false)`), starting a device's LE Audio side starts its classic side at
+  once instead of waiting for the LE Audio attempt to fail
+  (`CoreState::other_mode_of`).
+- `Settings::le_audio` is on unless Windows sharing is set up
+  (`Settings::shared_radio`, see [Windows BLE sharing](shared-radio-dev)).
+- **Off**: only while Windows sharing is set up. `le_audio_experimental` in
+  `settings.json` is written on and no longer read. With LE Audio off, only SM
+  and the bonds file are set up, to hold the LE keys of classic devices (see
+  [LE Audio off](#le-audio-off)).
 - **Verified** only against the Bumble emulator (`tools/emu`), not yet with
   real headphones or a real 5.2 controller.
 
@@ -385,7 +396,7 @@ database is fixed once att_server runs.
   low-latency preset (Target_Latency low, such as `48_6_1`) asks its sinks
   for at most 10 ms, GMAP's value, where BAP's presets name 40 ms, and not
   less than the lowest delay its sink ASEs prefer. A preset chosen by hand
-  (LC3 manual, a developer override) keeps its own delay.
+  (the LC3 cards' developer override) keeps its own delay.
 - The max transport latency is capped by the servers' preference.
 - Framed ISO is used when an ASE cannot do unframed.
 
@@ -928,8 +939,9 @@ as an assistant.
 - **CLI**: `--cli --auracast <name> [--auracast-code <code>] [--auracast-mono
   | --auracast-split] [--le-preset 24_2_2]`. This goes through the same
   service path (`state::broadcast_request`, `le_stream::run_broadcast`).
-- **Requirements**: LE Audio on (`le_audio_experimental`, else
-  error.le_audio_disabled), and an adapter with ISO buffers and the
+- **Requirements**: LE Audio on (`Settings::le_audio`, off only while
+  Windows sharing is set up, else error.le_audio_disabled), and an adapter
+  with ISO buffers and the
   Isochronous Broadcaster feature.
 - Home does not show a running broadcast. Starting a device's stream replaces
   it.
@@ -1375,8 +1387,8 @@ broadcasts).
 
 ## LE Audio off
 
-Users with the setting off get no LE Audio. LE itself stays up, to hold the
-LE keys of classic devices (issue #86).
+While Windows sharing is set up there is no LE Audio. LE itself stays up, to
+hold the LE keys of classic devices (issue #86).
 
 - **LE keys.** The service always sets `HostConfig.le_keys`.
   - LE is not hidden, and BTstack runs its normal HCI init for a dual-mode
