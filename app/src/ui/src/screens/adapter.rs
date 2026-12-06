@@ -1063,18 +1063,18 @@ impl Adapter {
         }
     }
 
-    /// Whether the list leaves out USB devices that only look like an
-    /// adapter; off, in case it leaves out an adapter
+    /// Whether the list also shows USB devices that only look like an
+    /// adapter (`adapter_filter` off), in case the filter leaves one out
     fn filter_toggle(snap: &Snapshot, cx: &App) -> Div {
         ui::card(cx).child(ui::first_row(ui::toggle(
             "adapter-filter",
-            t("ui.adapter.filter"),
-            Some(t("ui.adapter.filter_hint").into()),
-            snap.settings.adapter_filter,
+            t("ui.adapter.show_others"),
+            Some(t("ui.adapter.show_others_hint").into()),
+            !snap.settings.adapter_filter,
             false,
             |v, _, cx| {
                 let v = *v;
-                app::save_settings(move |s| s.adapter_filter = v, cx);
+                app::save_settings(move |s| s.adapter_filter = !v, cx);
             },
             cx,
         )))

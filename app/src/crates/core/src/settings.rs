@@ -787,6 +787,7 @@ mod tests {
             shared_radio_enabled: true,
             shared_radio_adapter: "8087:0033".into(),
             shared_radio_peers: vec![SharedPeer { address: "AC:8E:BD:28:83:A3".into(), name: "Xbox".into() }],
+            dev_features: ipc::DevFeatures::ALL_ON,
             ..Settings::default()
         };
         assert_eq!(s.shared_radio(), None);
@@ -843,13 +844,15 @@ mod tests {
 
     #[test]
     fn a_feature_turned_off_in_developer_mode_is_not_in_force() {
-        // An older file has no switches: everything as before
+        // A file without the switches: every feature off
         let mut s: Settings = serde_json::from_str(
             r#"{"debug_mode":true,"le_mode":"both","afh":"blend-mild","shared_radio_enabled":true,
                 "shared_radio_adapter":"8087:0033","shared_radio_peers":[{"address":"AC:8E:BD:28:83:A3","name":""}]}"#,
         )
         .unwrap();
         assert_eq!(s.dev_features, ipc::DevFeatures::default());
+        assert!(!s.afh_blend() && !s.crossfeed() && !s.developer_codecs() && s.shared_radio().is_none());
+        s.dev_features = ipc::DevFeatures::ALL_ON;
         assert!(s.afh_blend() && s.crossfeed() && s.developer_codecs());
         assert!(s.shared_radio().is_some());
         s.dev_features = ipc::DevFeatures {
@@ -864,7 +867,7 @@ mod tests {
         // The features' own settings are kept
         assert_eq!((s.le_mode_chosen(), s.afh.as_str()), (LE_MODE_BOTH, "blend-mild"));
         // Developer mode off: none of them, whatever the switches say
-        s.dev_features = ipc::DevFeatures::default();
+        s.dev_features = ipc::DevFeatures::ALL_ON;
         s.debug_mode = false;
         assert!(!s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
         // LE Audio is not one of them any more

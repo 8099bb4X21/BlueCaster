@@ -439,6 +439,7 @@ mod tests {
             shared_radio_enabled: true,
             shared_radio_adapter: "8087:0033".into(),
             shared_radio_peers: vec![peer("AC:8E:BD:28:83:A3", "Xbox"), peer("F3:11:22:33:44:55", "")],
+            dev_features: ipc::DevFeatures::ALL_ON,
             ..settings()
         }
     }

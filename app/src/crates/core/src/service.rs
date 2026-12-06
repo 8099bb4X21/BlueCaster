@@ -3194,7 +3194,12 @@ mod tests {
 
     #[test]
     fn afh_blend_runs_only_in_developer_mode() {
-        let s = |afh: &str, debug_mode| Settings { afh: afh.into(), debug_mode, ..Default::default() };
+        let s = |afh: &str, debug_mode| Settings {
+            afh: afh.into(),
+            debug_mode,
+            dev_features: ipc::DevFeatures::ALL_ON,
+            ..Default::default()
+        };
         assert_eq!(afh_policy(&s("blend-medium", true)), "blend-medium");
         assert_eq!(afh_policy(&s("blend-medium", false)), "auto");
         assert_eq!(afh_policy(&s("6,11", false)), "6,11");

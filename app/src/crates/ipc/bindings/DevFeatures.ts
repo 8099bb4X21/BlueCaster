@@ -4,8 +4,7 @@
  * Developer > Features: which experimental features developer mode shows
  * (bluecaster_core::settings::DevFeatures). Each counts only while
  * developer_mode is on; a feature turned off is neither shown nor in force,
- * its own settings are kept. Absent (older files and clients): on, as
- * before the switches existed; Services, which is new, off.
+ * its own settings are kept. All off until turned on (absent: off).
  */
 export type DevFeatures = { 
 /**
@@ -49,6 +48,6 @@ tws: boolean,
  */
 measure: boolean, 
 /**
- * The Services button of a device on Audio Devices (off by default)
+ * The Services button of a device on Audio Devices
  */
 services: boolean, };

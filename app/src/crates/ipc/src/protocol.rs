@@ -1630,9 +1630,8 @@ impl Default for DevLog {
 /// Developer > Features: which experimental features developer mode shows
 /// (bluecaster_core::settings::DevFeatures). Each counts only while
 /// developer_mode is on; a feature turned off is neither shown nor in force,
-/// its own settings are kept. Absent (older files and clients): on, as
-/// before the switches existed; Services, which is new, off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// its own settings are kept. All off until turned on (absent: off).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct DevFeatures {
     /// Each device's crossfeed (Audio Devices, the flyout)
@@ -1655,26 +1654,25 @@ pub struct DevFeatures {
     pub tws: bool,
     /// Developer > Tools > Measure
     pub measure: bool,
-    /// The Services button of a device on Audio Devices (off by default)
+    /// The Services button of a device on Audio Devices
     pub services: bool,
 }
 
-impl Default for DevFeatures {
-    fn default() -> Self {
-        DevFeatures {
-            crossfeed: true,
-            shared_radio: true,
-            afh_blend: true,
-            developer_codecs: true,
-            pairing_keys: true,
-            chip_tools: true,
-            receiver_test: true,
-            auracast: true,
-            tws: true,
-            measure: true,
-            services: false,
-        }
-    }
+impl DevFeatures {
+    /// Every feature on
+    pub const ALL_ON: DevFeatures = DevFeatures {
+        crossfeed: true,
+        shared_radio: true,
+        afh_blend: true,
+        developer_codecs: true,
+        pairing_keys: true,
+        chip_tools: true,
+        receiver_test: true,
+        auracast: true,
+        tws: true,
+        measure: true,
+        services: true,
+    };
 }
 
 /// A crossfeed preset (issue #699): how much of each channel the other ear

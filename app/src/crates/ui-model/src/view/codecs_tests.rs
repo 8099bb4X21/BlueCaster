@@ -273,6 +273,7 @@ fn shows_pipewires_opus_only_in_developer_mode_one_chosen_falls_back_without_it(
     assert!(!ids(&off).contains(&"opus05"));
     assert_eq!(off.picked.as_deref(), Some("ldac"));
     snap.settings.developer_mode = true;
+    snap.settings.dev_features = ipc::DevFeatures::ALL_ON;
     let on = cards(&snap, XM5, false);
     assert!(ids(&on).contains(&"opus05"));
     assert_eq!(on.picked.as_deref(), Some("opus05"));

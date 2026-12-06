@@ -117,6 +117,9 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     |s| s.dev_features.shared_radio,
                     |s, v| s.dev_features.shared_radio = v,
                 ),
+                // Keyboards and mice: beside Share with Windows, which
+                // leaves them to Windows
+                Hid,
                 switch(
                     "dev-feature-afh-blend",
                     "ui.dev.feature_afh_blend",
@@ -126,10 +129,10 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                 ),
                 switch(
                     "dev-adapter-filter",
-                    "ui.adapter.filter",
-                    Some("ui.adapter.filter_hint"),
-                    |s| s.adapter_filter,
-                    |s, v| s.adapter_filter = v,
+                    "ui.adapter.show_others",
+                    Some("ui.adapter.show_others_hint"),
+                    |s| !s.adapter_filter,
+                    |s, v| s.adapter_filter = !v,
                 ),
             ],
         },
@@ -142,20 +145,6 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                 |s| s.dev_features.developer_codecs,
                 |s, v| s.dev_features.developer_codecs = v,
             )],
-        },
-        FeatureGroup {
-            title: "ui.dev.group_devices",
-            items: vec![
-                Hid,
-                switch(
-                    "dev-feature-auracast",
-                    "ui.dev.auracast",
-                    None,
-                    |s| s.dev_features.auracast,
-                    |s, v| s.dev_features.auracast = v,
-                ),
-                switch("dev-feature-tws", "ui.dev.tws", None, |s| s.dev_features.tws, |s, v| s.dev_features.tws = v),
-            ],
         },
         FeatureGroup {
             title: "ui.dev.tools",
@@ -174,6 +163,14 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     |s| s.dev_features.pairing_keys,
                     |s, v| s.dev_features.pairing_keys = v,
                 ),
+                switch(
+                    "dev-feature-auracast",
+                    "ui.dev.auracast",
+                    None,
+                    |s| s.dev_features.auracast,
+                    |s, v| s.dev_features.auracast = v,
+                ),
+                switch("dev-feature-tws", "ui.dev.tws", None, |s| s.dev_features.tws, |s, v| s.dev_features.tws = v),
                 switch(
                     "dev-feature-receiver-test",
                     "receiver.title",
@@ -522,10 +519,13 @@ mod tests {
     }
 
     #[test]
-    fn features_are_on_unless_turned_off_and_count_only_in_developer_mode() {
-        // A file from before the switches: everything shows, as it did
+    fn features_are_off_until_turned_on_and_count_only_in_developer_mode() {
+        // A file without the switches: every feature off, keyboards and mice' page only
         let mut s = settings();
         assert_eq!(s.dev_features, DevFeatures::default());
+        assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed || f.pairing_keys));
+        assert_eq!(tools(&s), [Tool::Hid]);
+        s.dev_features = DevFeatures::ALL_ON;
         assert!(developer_codecs(&s) && feature(&s, |f| f.crossfeed && f.pairing_keys));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Auracast, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::Measure]);
         s.dev_features.developer_codecs = false;
@@ -533,7 +533,7 @@ mod tests {
         s.dev_features.measure = false;
         assert!(!developer_codecs(&s));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
-        s.dev_features = DevFeatures::default();
+        s.dev_features = DevFeatures::ALL_ON;
         s.developer_mode = false;
         assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed));
     }
