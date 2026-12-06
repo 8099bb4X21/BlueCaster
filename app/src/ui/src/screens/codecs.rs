@@ -1683,7 +1683,6 @@ impl DeviceCodecs {
     /// LE Audio's, their "..." read only; `picked` shown chosen; each card
     /// with its tag and whether the user hid it
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn fixed_cells(
         &self,
         group: &str,

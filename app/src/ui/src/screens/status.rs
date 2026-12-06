@@ -355,7 +355,8 @@ pub fn app_notices(cx: &App) -> impl IntoElement + use<> {
             .w_full()
             .max_w(px(1152.))
             .mx_auto()
-            .px(theme::S6)
+            // As wide as the page's cards
+            .px(theme::S5)
             .pt(theme::S4)
             .children(notices)
     })

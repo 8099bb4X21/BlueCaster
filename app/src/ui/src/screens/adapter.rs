@@ -939,26 +939,35 @@ impl Adapter {
                             Some(t("firmware.rom_status")),
                             cx,
                         ))
+                    })
+                    // The vendor's driver's firmware file and the driver's
+                    // version (#86), on hover
+                    .when_some(driver_firmware_line(a), |d, line| {
+                        let line = SharedString::from(line);
+                        d.child(
+                            div()
+                                .id(key_id("driver-firmware-line", id))
+                                .aria_label(line.clone())
+                                .text_color(p.text_2)
+                                .child(icon(IconName::Info).small())
+                                .tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx)),
+                        )
                     }),
             )
-            // The vendor's driver's firmware and the driver's version (#86)
-            .when_some(driver_firmware_line(a), |d, line| {
-                d.child(
-                    div()
-                        .id(key_id("driver-firmware-line", id))
-                        .font_family(theme::FONT_MONO)
-                        .text_color(p.text_2)
-                        .min_w_0()
-                        .max_w_full()
-                        .child(line),
-                )
-            })
             // The chip setting is one for all adapters: with the one it applies to
             .when(!driver_fw, |d| {
                 if vendor_box(a, s) {
                     d.children(vendor_firmware_box(snap, a, cx))
                 } else if chip_at == Some(i) {
-                    d.child(self.chip_section(snap, Some(a), cx))
+                    // Back to the driver's firmware: on the row of the
+                    // firmware's buttons
+                    let back = custom_firmware(a, s).then(|| {
+                        ui::button(key_id("driver-firmware", id), t("ui.adapter.driver_firmware"), ButtonKind::Default)
+                            .icon(icon(IconName::ArrowReset))
+                            .on_click(|_, _, cx| app::save_settings(|s| s.realtek_custom_firmware = false, cx))
+                            .into_any_element()
+                    });
+                    d.child(self.chip_section(snap, Some(a), back, cx))
                 } else {
                     d
                 }
@@ -971,7 +980,7 @@ impl Adapter {
                         .on_click(|_, _, cx| app::save_settings(|s| s.realtek_custom_firmware = true, cx)),
                 )
             })
-            .when(custom_firmware(a, s), |d| {
+            .when(custom_firmware(a, s) && !(chip_at == Some(i) && !vendor_box(a, s)), |d| {
                 d.child(
                     ui::button(key_id("driver-firmware", id), t("ui.adapter.driver_firmware"), ButtonKind::Default)
                         .icon(icon(IconName::ArrowReset))
@@ -1005,7 +1014,20 @@ impl Adapter {
                             .on_click(move |_, _, cx| Adapter::report_chip(&target, &r, version.clone(), cx));
                     (summary, report)
                 });
-                d.child(probe).when_some(probed, |d, (summary, report)| d.child(ui::hint(summary, cx)).child(report))
+                // Apart from the firmware's own controls, under a line
+                let (summary, report) = probed.unzip();
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S2)
+                        .w_full()
+                        .pt(theme::S3)
+                        .border_t_1()
+                        .border_color(p.border)
+                        .child(ui::inline().child(probe).children(report))
+                        .children(summary.map(|s| ui::hint(s, cx))),
+                )
             });
         (driver_box, firmware_box)
     }
@@ -1013,7 +1035,13 @@ impl Adapter {
     /// v1 FirmwareDialog: the chip choice and the firmware state of that chip.
     /// In the adapter's firmware box (`adapter`), which has the heading; on
     /// its own section without
-    fn chip_section(&self, snap: &Snapshot, adapter: Option<&AdapterInfo>, cx: &mut Context<Self>) -> AnyElement {
+    fn chip_section(
+        &self,
+        snap: &Snapshot,
+        adapter: Option<&AdapterInfo>,
+        extra: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let s = &snap.settings;
         let adapters = &snap.adapter.adapters;
         let choice = build_chip_options(
@@ -1047,6 +1075,7 @@ impl Adapter {
                         ))
                     })
                     .children(firmware_folder_button("chip-firmware-folder", ButtonKind::Subtle, cx))
+                    .children(extra)
                     .child(
                         ui::button("setup-guide", t("ui.setup.guide"), ButtonKind::Subtle)
                             .icon(icon(IconName::Open))
@@ -1476,7 +1505,7 @@ impl Render for Adapter {
         }
         // No adapter to put it with: on its own, to choose the chip beforehand
         if chip_at.is_none() {
-            page = page.child(self.chip_section(&snap, None, cx));
+            page = page.child(self.chip_section(&snap, None, None, cx));
         }
         let page = page
             .children(self.shared_radio_section(&snap, cx))
