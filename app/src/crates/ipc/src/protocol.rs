@@ -1198,6 +1198,20 @@ pub struct Profile {
     /// by default: LC3); other headsets get the media configuration either way
     #[serde(default)]
     pub le_low_latency: bool,
+    /// LE Audio: these headphones' preset (the LC3 cards' Developer tab),
+    /// tried first; "": Auto
+    #[serde(default)]
+    pub le_preset: String,
+    /// LE Audio: the headphones' preset while the microphone
+    /// runs; "": they follow the microphone (Auto)
+    #[serde(default)]
+    pub le_call_preset: String,
+    /// The Game context for `le_call_preset` next to `le_mic_preset`
+    #[serde(default)]
+    pub le_call_game: bool,
+    /// LE Audio: these headphones' microphone preset; "": Auto
+    #[serde(default)]
+    pub le_mic_preset: String,
     /// LE Audio: left and right swapped; a change takes effect while it
     /// streams
     #[serde(default)]
@@ -1596,6 +1610,9 @@ pub struct DevDebug {
     pub le_mic_preset: String,
     /// The LE Audio media preset, taken as it is; empty: as planned
     pub le_media_preset: String,
+    /// Both presets with the Game context next to the microphone
+    #[serde(default)]
+    pub le_game_context: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,
