@@ -775,6 +775,10 @@ own prompt.
   - A failed step undoes what the run did.
 - **Remove**: the tool stops the service, deletes it and deletes the service folder.
 - `--remove-data` also deletes `%ProgramData%\BlueCaster`.
+- Adding the service again after a remove that kept `%ProgramData%\BlueCaster`
+  copies the user's files again when the first agent connects, because the
+  user worked in their own folder in the meantime (`service_data::move_again`).
+  Files the user has no copy of stay, including the keyboard and mouse list.
 - The tool refuses to install or update from the service folder itself.
 - Stage 4's `--install-service` and `--uninstall-service` now run install and
   remove the same way.
