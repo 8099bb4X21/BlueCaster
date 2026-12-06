@@ -15,7 +15,7 @@ use bt_host::media::{MEDIA_PAYLOAD_LIMIT_DEFAULT, clamp_media_payload_limit};
 /// forgetting a device left behind gone, 8 the folder's sub folders (3.0.0;
 /// see migrate.rs), 9 Both for everyone (LE Audio out of developer mode,
 /// the Bluetooth mode removed)
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 /// The first schema_version v2 wrote: a lower one is v1's folder
 pub const FIRST_V2_SCHEMA: u32 = 2;
 

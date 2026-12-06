@@ -442,6 +442,16 @@ fn set_le_mode(settings: &mut Settings) {
     settings.le_audio_experimental = true;
 }
 
+/// Schema 10: Share with Windows, turned on before Developer > Features >
+/// Peripherals existed, stays on: Peripherals is turned on with it, without
+/// the confirmation it asks for now
+fn keep_sharing(settings: &mut Settings) {
+    if settings.shared_radio_enabled && !settings.dev_features.peripherals {
+        settings.dev_features.peripherals = true;
+        tracing::info!("settings: Share with Windows is on, so Peripherals is turned on");
+    }
+}
+
 /// The schema steps after v2's first one, for a folder v2 already used
 fn upgrade_v2(dir: &Path, report: &mut Report) {
     let mut settings = Settings::load(dir);
@@ -474,6 +484,10 @@ fn upgrade_v2(dir: &Path, report: &mut Report) {
     // 9: LE Audio out of developer mode, the Bluetooth mode gone: Both
     if report.schema_before.is_some_and(|n| n < 9) {
         set_le_mode(&mut settings);
+    }
+    // 10: Share with Windows in use keeps working
+    if report.schema_before.is_some_and(|n| n < 10) {
+        keep_sharing(&mut settings);
     }
     match settings.save(dir) {
         Ok(()) => report.schema_written = true,
@@ -734,6 +748,22 @@ mod tests {
         ] {
             assert_eq!(mode(old), "both", "{old}");
         }
+    }
+
+    #[test]
+    fn sharing_in_use_keeps_working_through_peripherals() {
+        let t = TempDir::new("schema10");
+        let dir = &t.0;
+        std::fs::create_dir_all(dir).unwrap();
+        let peripherals = |json: &str| {
+            std::fs::write(Settings::path(dir), json).unwrap();
+            prepare(dir);
+            Settings::load(dir).dev_features.peripherals
+        };
+        assert!(peripherals(r#"{"schema_version":8,"debug_mode":true,"shared_radio_enabled":true}"#));
+        assert!(!peripherals(r#"{"schema_version":8,"debug_mode":true,"shared_radio_enabled":false}"#));
+        // Already at 10: the switch as it is (turned off by the user)
+        assert!(!peripherals(r#"{"schema_version":10,"debug_mode":true,"shared_radio_enabled":true}"#));
     }
 
     #[test]
@@ -1218,7 +1248,7 @@ mod tests {
     #[test]
     fn a_newer_schema_is_not_touched() {
         let t = TempDir::new("newer");
-        let text = r#"{"schema_version":9,"language":"fr"}"#;
+        let text = r#"{"schema_version":11,"language":"fr"}"#;
         std::fs::write(Settings::path(&t.0), text).unwrap();
         let r = prepare(&t.0);
         assert!(!r.from_v1);
