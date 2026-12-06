@@ -796,7 +796,7 @@ Die Kopplungsschlüssel und die Dienste eines Geräts finden Sie unter seiner Ma
 BlueCaster kann auch an LE-Audio-Kopfhörer und -Ohrhörer streamen (LC3), mit Headset-Lautstärke, Medientasten, beiden Ohrhörern eines Paars und einem Modus mit niedriger Latenz für Gaming-Headsets.
 
 {: .warning }
-LE Audio ist **experimentell** und nur im Entwicklermodus verfügbar. Getestet wurde es an einem Adapter (MediaTek MT7925), mit bekannten Problemen, und mit einem Bluetooth-Emulator. Verwenden Sie zum normalen Hören klassisches Bluetooth-Audio.
+LE Audio ist **experimentell**. Getestet wurde es an einem Adapter (MediaTek MT7925), mit bekannten Problemen, und mit einem Bluetooth-Emulator. Verwenden Sie zum normalen Hören klassisches Bluetooth-Audio.
 
 Voraussetzungen:
 
@@ -805,7 +805,7 @@ Voraussetzungen:
 
 So verwenden Sie es:
 
-1. Schalten Sie im Entwicklermodus **LE Audio verwenden, wenn verfügbar (experimentell)** unter **Adapter** ein. Bluetooth startet neu, und ein verbundenes Gerät verbindet sich neu.
+1. Stellen Sie unter **Adapter** den **Bluetooth-Modus** auf **Beide** (Standard) oder **LE Audio**. Beim Wechsel des Modus startet Bluetooth neu, und verbundene Geräte verbinden sich erneut. Mit **Beide** erscheint jedes Gerät nur einmal, und wenn die Verbindung im Standardmodus fehlschlägt, versucht BlueCaster den anderen Modus.
 2. Suchen Sie unter **Audiogeräte** nach Geräten. LE-Audio-Geräte tragen die Markierung **LE Audio**, ein Ohrhörerpaar die Markierung **LE-Audio-Set**: Wählen Sie einen der beiden Ohrhörer. Kopfhörer, die auch klassisches Audio unterstützen, erscheinen nur einmal.
 3. Wählen Sie unter **Codecs** **LC3** (Standard) oder **LC3 LL**: kürzere Frames, für Gaming-Headsets. Aufnehmen lassen sich nur Soundgeräte und virtuelle Geräte.
 4. **Eingangsquelle** schickt auch das Mikrofon der Ohrhörer an den PC.

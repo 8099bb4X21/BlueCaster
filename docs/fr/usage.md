@@ -796,7 +796,7 @@ Les clés d'association et les services d'un appareil se trouvent sous son étiq
 BlueCaster peut aussi diffuser vers des casques et écouteurs LE Audio (LC3), avec le volume du casque, les boutons multimédias, les deux écouteurs d'une paire et un mode faible latence pour les casques gaming.
 
 {: .warning }
-LE Audio est **expérimental** et n'est disponible qu'en mode développeur. LE Audio n'a été testé que sur un adaptateur (MediaTek MT7925), avec des problèmes connus, et avec un émulateur Bluetooth. Pour l'écoute au quotidien, utilisez l'audio Bluetooth classique.
+LE Audio est **expérimental**. Il n'a été testé que sur un adaptateur (MediaTek MT7925), avec des problèmes connus, et avec un émulateur Bluetooth. Pour l'écoute au quotidien, utilisez l'audio Bluetooth classique.
 
 Ce qu'il faut :
 
@@ -805,7 +805,7 @@ Ce qu'il faut :
 
 Utilisation :
 
-1. En mode développeur, activez **Utiliser LE Audio si disponible (expérimental)** dans **Adaptateur**. Le Bluetooth redémarre, et un appareil connecté se reconnecte.
+1. Dans **Adaptateur**, réglez **Mode Bluetooth** sur **Les deux** (par défaut) ou **LE Audio**. Un changement de mode redémarre le Bluetooth, et les appareils connectés se reconnectent. Avec **Les deux**, chaque appareil n'apparaît qu'une fois et, si la connexion échoue dans le mode par défaut, BlueCaster essaie l'autre mode.
 2. Lancez la recherche dans **Périphériques audio**. Les appareils LE Audio portent l'étiquette **LE Audio**, et une paire d'écouteurs l'étiquette **Ensemble LE Audio** : choisissez l'un des deux écouteurs. Un casque qui prend aussi en charge l'audio classique n'apparaît qu'une fois.
 3. Dans **Codecs**, choisissez **LC3** (par défaut) ou **LC3 LL** : des trames plus courtes, pour les casques gaming. Seuls les périphériques audio et les périphériques virtuels peuvent être capturés.
 4. **Source d'entrée** envoie aussi le micro des écouteurs au PC.

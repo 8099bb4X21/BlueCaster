@@ -796,7 +796,7 @@ Eşleştirme anahtarları ve cihazın sunduğu hizmetler, cihazın **Hizmetler**
 BlueCaster, LE Audio kulaklıklara ve kulak içi kulaklıklara da (LC3) akış yapabilir: kulaklık seti ses düzeyi, medya düğmeleri, bir çiftin iki kulaklığı ve oyun kulaklık setleri için düşük gecikme modu desteklenir.
 
 {: .warning }
-LE Audio **deneyseldir** ve yalnızca geliştirici modunda kullanılabilir. LE Audio bir bağdaştırıcıda (MediaTek MT7925) bilinen sorunlarla ve bir Bluetooth öykünücüsüne karşı test edilmiştir. Günlük dinleme için klasik Bluetooth sesini kullanın.
+LE Audio **deneyseldir**. Bir bağdaştırıcıda (MediaTek MT7925) bilinen sorunlarla ve bir Bluetooth öykünücüsünde test edilmiştir. Günlük dinleme için klasik Bluetooth sesini kullanın.
 
 Gerekenler:
 
@@ -805,7 +805,7 @@ Gerekenler:
 
 Kullanımı:
 
-1. Geliştirici modunda **Bağdaştırıcılar** ekranındaki **Mümkünse LE Audio kullan (deneysel)** ayarını açın. Bluetooth yeniden başlar ve bağlı bir cihaz yeniden bağlanır.
+1. **Bağdaştırıcılar** ekranında **Bluetooth modu** ayarını **İkisi de** (varsayılan) veya **LE Audio** olarak ayarlayın. Mod değiştiğinde Bluetooth yeniden başlar ve bağlı cihazlar yeniden bağlanır. **İkisi de** seçiliyken her cihaz bir kez listelenir ve varsayılan modda bağlanılamazsa diğer mod denenir.
 2. **Ses cihazları** ekranında cihazları tarayın. LE Audio cihazlarında **LE Audio** etiketi bulunur ve bir çift kulak içi kulaklık **LE Audio seti** olarak gösterilir: Kulaklıklardan birini seçin. Klasik sesi de destekleyen kulaklıklar bir kez listelenir.
 3. **Codec'ler** ekranında **LC3** (varsayılan) veya oyun kulaklık setleri için daha kısa çerçeveler kullanan **LC3 LL** seçeneğini belirleyin. Yalnızca ses cihazları ve sanal cihazlar yakalanabilir.
 4. **Giriş kaynağı**, kulaklıkların mikrofonunu da bilgisayara gönderir.

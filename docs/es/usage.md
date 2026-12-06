@@ -796,7 +796,7 @@ Las claves de emparejamiento y los servicios que ofrece un dispositivo están en
 BlueCaster también puede transmitir a auriculares LE Audio (LC3), con el volumen de los auriculares, los botones multimedia, los dos auriculares de un par y un modo de baja latencia para auriculares gaming.
 
 {: .warning }
-LE Audio es **experimental** y solo está disponible en el modo de desarrollador. Se ha probado en un adaptador (MediaTek MT7925), con problemas conocidos, y con un emulador de Bluetooth. Para el uso diario, use el audio Bluetooth clásico.
+LE Audio es **experimental**. Se ha probado en un adaptador (MediaTek MT7925), con problemas conocidos, y con un emulador de Bluetooth. Para el uso diario, use el audio Bluetooth clásico.
 
 Qué se necesita:
 
@@ -805,7 +805,7 @@ Qué se necesita:
 
 Cómo usarlo:
 
-1. En el modo de desarrollador, active **Usar LE Audio cuando esté disponible (experimental)** en **Adaptador**. Bluetooth se reinicia, y un dispositivo conectado se reconecta.
+1. En **Adaptador**, establezca **Modo Bluetooth** en **Ambos** (el valor predeterminado) o **LE Audio**. Al cambiar el modo, Bluetooth se reinicia y los dispositivos conectados se vuelven a conectar. Con **Ambos**, cada dispositivo aparece una sola vez y, si la conexión falla con el modo predeterminado, BlueCaster prueba con el otro modo.
 2. Busque dispositivos en **Dispositivos de audio**. Los dispositivos LE Audio llevan la etiqueta **LE Audio**, y un par de auriculares aparece como **Conjunto LE Audio**: elija cualquiera de los dos. Los auriculares que también admiten audio clásico aparecen una sola vez.
 3. En **Códecs**, elija **LC3** (la predeterminada) o **LC3 LL**: tramas más cortas, para auriculares gaming. Solo se pueden capturar dispositivos de sonido y dispositivos virtuales.
 4. **Origen de entrada** envía también el micrófono de los auriculares al PC.

@@ -796,7 +796,7 @@ As chaves de pareamento e os serviços que um dispositivo oferece ficam na etiqu
 O BlueCaster também pode transmitir para fones de ouvido LE Audio (LC3), com volume no headset, botões de mídia, os dois fones de um par e um modo de baixa latência para headsets de jogos.
 
 {: .warning }
-O LE Audio é **experimental** e só está disponível no modo de desenvolvedor. Ele foi testado em um adaptador (MediaTek MT7925), com problemas conhecidos, e em um emulador Bluetooth. Use o áudio Bluetooth clássico para ouvir no dia a dia.
+O LE Audio é **experimental**. Ele foi testado em um adaptador (MediaTek MT7925), com problemas conhecidos, e em um emulador Bluetooth. Use o áudio Bluetooth clássico para ouvir no dia a dia.
 
 O que é necessário:
 
@@ -805,7 +805,7 @@ O que é necessário:
 
 Como usar:
 
-1. No modo de desenvolvedor, ative **Usar LE Audio quando disponível (experimental)** na tela **Adaptadores**. O Bluetooth reinicia, e um dispositivo conectado se reconecta.
+1. Na tela **Adaptadores**, defina o **Modo Bluetooth** como **Ambos** (o padrão) ou **LE Audio**. Ao mudar o modo, o Bluetooth reinicia e os dispositivos conectados se reconectam. Com **Ambos**, cada dispositivo aparece uma única vez e, se não for possível conectar no modo padrão, o BlueCaster tenta o outro modo.
 2. Busque dispositivos em **Dispositivos de áudio**. Dispositivos LE Audio têm a etiqueta **LE Audio**, e um par de fones aparece como **Conjunto LE Audio**: escolha qualquer um dos dois fones. Fones que também suportam o áudio clássico aparecem uma única vez.
 3. Em **Codecs**, escolha **LC3** (o padrão) ou **LC3 LL**: quadros mais curtos, para headsets de jogos. Só é possível capturar dispositivos de som e dispositivos virtuais.
 4. A **Fonte de entrada** também envia o microfone dos fones ao PC.

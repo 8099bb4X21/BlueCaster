@@ -795,7 +795,7 @@ The pairing keys and the services a device offers are under its **Services** tag
 BlueCaster can also stream to LE Audio headphones and earbuds (LC3), with headset volume, media buttons, both earbuds of a pair and a low-latency mode for gaming headsets.
 
 {: .warning }
-LE Audio is **experimental** and available only in developer mode. It has been tested on one adapter (MediaTek MT7925), with known problems, and against a Bluetooth emulator. Use classic Bluetooth audio for everyday listening.
+LE Audio is **experimental**. It has been tested on one adapter (MediaTek MT7925), with known problems, and against a Bluetooth emulator. Use classic Bluetooth audio for everyday listening.
 
 What it needs:
 
@@ -804,7 +804,7 @@ What it needs:
 
 How to use it:
 
-1. In developer mode, set **Bluetooth mode** on **Adapters** to **LE Audio**. Bluetooth restarts and connected devices reconnect. **Both** lists each device once and tries the other mode if the default mode can't connect.
+1. On **Adapters**, set **Bluetooth mode** to **Both** (the default) or **LE Audio**. Changing the mode restarts Bluetooth, and connected devices reconnect. **Both** lists each device once and tries the other mode if the default mode can't connect.
 2. Scan for devices on **Audio Devices**. LE Audio devices have an **LE Audio** tag, and a pair of earbuds is an **LE Audio set**: pick either earbud. Headphones that also support classic audio are listed once.
 3. On **Codecs**, choose **LC3** (the default) or **LC3 LL**: shorter frames, for gaming headsets. Only sound devices and virtual devices can be captured.
 4. **Input Source** also sends the earbuds' microphone to the PC.
