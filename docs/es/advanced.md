@@ -27,10 +27,9 @@ Herramientas para probar dispositivos, ajustar el enlace y comprobar lo que env�
 
 - la pantalla [Desarrollador](#developer)
 - la **Estructura de las tramas** de SBC en los ajustes del códec (consulte [Opciones de códec](#developer-codec-options))
-- los códecs **Opus (PipeWire)** y **SSC**
+- el códec **Opus (PipeWire)**
 - las claves de emparejamiento en la etiqueta **Servicios** de **Dispositivos de audio** (consulte [Servicios y claves de emparejamiento](#shared-pairing))
 - **Leer datos del chip** en **Adaptador** (consulte [Chip](#developer-chip))
-- LE Audio (consulte [LE Audio](usage#le-audio))
 - más detalles en el registro
 
 ## Desarrollador {#developer}
@@ -165,8 +164,7 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 ### SSC {#ssc}
 
 - La tarjeta **SSC** es el códec de Samsung para los Galaxy Buds. SSC significa Samsung Scalable Codec; Samsung llama Samsung Seamless Codec a los modos de 24 bits.
-- La tarjeta solo aparece en el modo de desarrollador.
-- BlueCaster solo usa SSC si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, SSC no se usa aunque esté elegido.
+- BlueCaster solo usa SSC si lo elige, esté donde esté su tarjeta.
 - SSC funciona con los Galaxy Buds 2 (consulte [Hardware verificado](hardware#headphones)). Los demás modelos de Galaxy Buds aún no se han probado.
 
 | Frecuencia de muestreo | Profundidad de bits | Tasa de bits | Con ABR |
@@ -194,6 +192,7 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 En el modo de desarrollador, cada dispositivo de **Dispositivos de audio** tiene el ajuste **Crossfeed** debajo de **Ecualizador**. Con esto, los auriculares suenan más como altavoces: por debajo de la frecuencia del ajuste, cada oído oye también un poco del otro canal.
 
 - Los ajustes preestablecidos son los de bs2b: **Predeterminado** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) y **Jan Meier** (650 Hz, 9,5 dB).
+- **Muy fuerte** (1000 Hz, 2 dB) y **Fuerte** (700 Hz, 3 dB) mezclan más del otro canal que cualquier ajuste preestablecido de bs2b.
 - El panel desplegable tiene un interruptor **Crossfeed** para el dispositivo en uso. Al desactivarlo, se conserva el ajuste preestablecido.
 - Crossfeed solo funciona en transmisiones estéreo. Los cambios se aplican al instante, incluso durante la reproducción.
 

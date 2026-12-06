@@ -27,10 +27,9 @@ nav_order: 2.3
 
 - [開發者](#developer) 畫面
 - 編解碼器設定中 SBC 的 **訊框結構**（請參閱 [編解碼器選項](#developer-codec-options)）
-- **Opus (PipeWire)** 與 **SSC** 編解碼器
+- **Opus (PipeWire)** 編解碼器
 - **音訊裝置** 畫面 **服務** 標籤中的配對金鑰（請參閱 [服務與配對金鑰](#shared-pairing)）
 - **介面卡** 畫面的 **讀取晶片資訊**（請參閱 [晶片](#developer-chip)）
-- LE Audio（請參閱 [LE Audio](usage#le-audio)）
 - 記錄中更多的詳細資訊
 
 ## 開發者 {#developer}
@@ -165,8 +164,7 @@ Opus 05 是 PipeWire 自有的 A2DP Opus 廠商編解碼器（廠商 ID 0x000005
 ### SSC {#ssc}
 
 - **SSC** 卡片是 Samsung 用於 Galaxy Buds 的編解碼器。SSC 是 Samsung Scalable Codec 的縮寫；Samsung 將 24 位元模式稱為 Samsung Seamless Codec。
-- 此卡片僅在開發人員模式下顯示。
-- SSC 無論排在哪裡，都只在您選擇時使用。開發人員模式關閉時，即使已選擇 SSC 也不會使用。
+- SSC 無論排在哪裡，都只在您選擇時使用。
 - SSC 可在 Galaxy Buds 2 上播放（請參閱[已驗證的硬體](hardware#headphones)）。其他 Galaxy Buds 型號尚未測試。
 
 | 取樣率 | 位元深度 | 位元率 | 使用 ABR 時 |
@@ -194,6 +192,7 @@ LHDC V5 設定中的 **重新要求 Hi-Res** 會清除裝置列出的內容，�
 在開發人員模式下，**音訊裝置**中每個裝置的**等化器**下方都有**交叉饋送 (Crossfeed)** 設定。它讓耳機聽起來更像喇叭：在預設頻率以下，每隻耳朵也會聽到少量另一聲道的聲音。
 
 - 預設值來自 bs2b：**預設** (700 Hz, 4.5 dB)、**Chu Moy** (700 Hz, 6 dB)、**Jan Meier** (650 Hz, 9.5 dB)。
+- **非常強** (1000 Hz, 2 dB) 和 **強** (700 Hz, 3 dB) 混入的另一聲道聲音比 bs2b 的任何預設值都多。
 - 快顯視窗中有目前裝置的**交叉饋送 (Crossfeed)** 開關。關閉後預設會保留。
 - 交叉饋送僅適用於立體聲串流。變更會立即生效，播放時也是如此。
 

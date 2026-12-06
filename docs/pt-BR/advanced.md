@@ -27,10 +27,9 @@ Ferramentas para testar dispositivos, ajustar a conexão e verificar o que o Blu
 
 - a tela [Desenvolvedor](#developer)
 - a **Configuração de quadros** do SBC nas configurações do codec (consulte [Opções de codec](#developer-codec-options))
-- os codecs **Opus (PipeWire)** e **SSC**
+- o codec **Opus (PipeWire)**
 - as chaves de pareamento na etiqueta **Serviços** em **Dispositivos de áudio** (consulte [Serviços e chaves de pareamento](#shared-pairing))
 - **Ler informações do chip** em **Adaptadores** (consulte [Chip](#developer-chip))
-- LE Audio (consulte [LE Audio](usage#le-audio))
 - mais detalhes no registro
 
 ## Desenvolvedor {#developer}
@@ -165,8 +164,7 @@ Como receptor A2DP, o PipeWire decodifica o Opus 05 desde a versão 0.3.57 e o O
 ### SSC {#ssc}
 
 - O cartão **SSC** é o codec da Samsung para os Galaxy Buds. SSC significa Samsung Scalable Codec; a Samsung chama os modos de 24 bits de Samsung Seamless Codec.
-- O cartão aparece apenas no modo de desenvolvedor.
-- O BlueCaster usa o SSC apenas quando você o escolhe, seja qual for a posição do cartão. Sem o modo de desenvolvedor, o SSC não é usado, mesmo quando escolhido.
+- O BlueCaster usa o SSC apenas quando você o escolhe, seja qual for a posição do cartão.
 - O SSC funciona com os Galaxy Buds 2 (consulte [Hardware verificado](hardware#headphones)). Os outros modelos de Galaxy Buds ainda não foram testados.
 
 | Taxa de amostragem | Profundidade de bits | Taxa de bits | Com ABR |
@@ -194,6 +192,7 @@ Como receptor A2DP, o PipeWire decodifica o Opus 05 desde a versão 0.3.57 e o O
 No modo de desenvolvedor, cada dispositivo em **Dispositivos de áudio** tem a configuração **Crossfeed** abaixo de **Equalizador**. Com ela, os fones soam mais como alto-falantes: abaixo da frequência da predefinição, cada ouvido também recebe um pouco do outro canal.
 
 - As predefinições vêm do bs2b: **Padrão** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) e **Jan Meier** (650 Hz, 9,5 dB).
+- **Muito forte** (1000 Hz, 2 dB) e **Forte** (700 Hz, 3 dB) misturam mais do outro canal do que qualquer predefinição do bs2b.
 - O painel suspenso tem uma opção **Crossfeed** para o dispositivo em uso. Desativar essa opção mantém a predefinição.
 - O crossfeed só afeta transmissões estéreo. As alterações são aplicadas imediatamente, mesmo durante a reprodução.
 

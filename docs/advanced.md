@@ -26,10 +26,9 @@ Tools for testing devices, tuning the link and checking what BlueCaster sends. M
 
 - the [Developer](#developer) screen
 - the SBC **Frame setup** in the codec settings (see [Codec options](#developer-codec-options))
-- the **Opus (PipeWire)** and **SSC** codecs
+- the **Opus (PipeWire)** codec
 - the pairing keys under the **Services** tag on **Audio Devices** (see [Services and Pairing Keys](#shared-pairing))
 - **Read chip info** on **Adapters** (see [Chip](#developer-chip))
-- LE Audio (see [LE Audio](usage#le-audio))
 - more details in the log
 
 ## Developer {#developer}
@@ -164,8 +163,7 @@ As an A2DP sink, PipeWire has decoded Opus 05 since 0.3.57 and Android's Opus (`
 ### SSC {#ssc}
 
 - The **SSC** card is Samsung's codec for Galaxy Buds. SSC stands for Samsung Scalable Codec; Samsung calls the 24-bit modes Samsung Seamless Codec.
-- The card appears in developer mode only.
-- BlueCaster uses SSC only when you choose it, wherever its card is. Without developer mode, SSC is not used even when chosen.
+- BlueCaster uses SSC only when you choose it, wherever its card is.
 - SSC plays on Galaxy Buds 2 (see [Verified Hardware](hardware#headphones)). Other Galaxy Buds models have not been tested yet.
 
 | Sample rate | Bit depth | Bit rate | With ABR |
@@ -193,6 +191,7 @@ As an A2DP sink, PipeWire has decoded Opus 05 since 0.3.57 and Android's Opus (`
 In developer mode, each device on **Audio Devices** has a **Crossfeed** setting below **Equalizer**. This makes headphones sound more like speakers: below the preset's frequency, each ear also hears a little of the other channel.
 
 - The presets come from bs2b: **Default** (700 Hz, 4.5 dB), **Chu Moy** (700 Hz, 6 dB) and **Jan Meier** (650 Hz, 9.5 dB).
+- **Very strong** (1000 Hz, 2 dB) and **Strong** (700 Hz, 3 dB) mix in more of the other channel than any bs2b preset.
 - The flyout has a **Crossfeed** switch for the device in use. Turning it off keeps the preset.
 - Crossfeed only affects stereo streams. Changes apply immediately, even during playback.
 

@@ -329,6 +329,9 @@ pub(crate) struct LeShared {
     pub low_latency: AtomicBool,
     /// Set once when a device or CIS of the running stream was lost
     pub stream_lost: AtomicBool,
+    /// The last stream start failed with the sinks apart from the
+    /// microphone (LeStreamRequest::duplex_sinks)
+    pub duplex_failed: AtomicBool,
     /// Members of the stream's coordinated sets that were not found or
     /// went down: the stream plays on the others (CSIP prepare_group)
     pub set_members_missing: AtomicU32,
@@ -2407,6 +2410,7 @@ impl<'a> LeCtx<'a> {
                 last_error: d.last_error,
                 sink_locations: d.sink_locations,
                 sink_ases: d.sink_ase_count(),
+                has_ascs: d.has_ascs,
                 pacs: describe_pacs(&d.sink_pacs),
                 source_locations: d.source_locations,
                 source_ases: d.source_ase_count(),
@@ -2649,6 +2653,10 @@ impl UnicastEnv for LeCtx<'_> {
         let status = self.stack.cig_create(params);
         tracing::debug!("LE Audio: LE Set CIG Parameters {params:?} -> 0x{status:02X}");
         status
+    }
+
+    fn low_latency(&self) -> bool {
+        self.core.shared.low_latency.load(Ordering::Acquire)
     }
 
     fn cig_remove(&mut self, cig_id: u8) -> u8 {

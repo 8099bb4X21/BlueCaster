@@ -27,10 +27,9 @@ Cihazları test etmek, bağlantıda ince ayar yapmak ve BlueCaster'ın ne gönde
 
 - [Geliştirici](#developer) ekranı
 - Codec ayarlarında SBC **Çerçeve ayarları** (bkz. [Codec seçenekleri](#developer-codec-options))
-- **Opus (PipeWire)** ve **SSC** codec'leri
+- **Opus (PipeWire)** codec'i
 - **Ses cihazları** ekranındaki **Hizmetler** etiketinin altında eşleştirme anahtarları (bkz. [Hizmetler ve eşleştirme anahtarları](#shared-pairing))
 - **Bağdaştırıcılar** ekranında **Yonga bilgilerini oku** (bkz. [Yonga](#developer-chip))
-- LE Audio (bkz. [LE Audio](usage#le-audio))
 - Günlükte daha fazla ayrıntı
 
 ## Geliştirici {#developer}
@@ -165,8 +164,7 @@ PipeWire, A2DP alıcısı olarak Opus 05'i 0.3.57 sürümünden, Android'in Opus
 ### SSC {#ssc}
 
 - **SSC** kartı, Samsung'un Galaxy Buds için geliştirdiği codec'tir. SSC, Samsung Scalable Codec'in kısaltmasıdır; Samsung 24 bit modlara Samsung Seamless Codec adını verir.
-- Kart yalnızca geliştirici modunda görünür.
-- BlueCaster, kartı nerede olursa olsun SSC'yi yalnızca siz seçtiğinizde kullanır. Geliştirici modu kapalıyken SSC seçilmiş olsa bile kullanılmaz.
+- BlueCaster, kartı nerede olursa olsun SSC'yi yalnızca siz seçtiğinizde kullanır.
 - SSC, Galaxy Buds 2'de çalışır (bkz. [Doğrulanmış donanım](hardware#headphones)). Diğer Galaxy Buds modelleri henüz test edilmemiştir.
 
 | Örnekleme hızı | Bit derinliği | Bit hızı | ABR ile |
@@ -194,6 +192,7 @@ LHDC V5 ayarlarındaki **Hi-Res'i yeniden iste**, cihazın bildirdiklerini ve Bl
 Geliştirici modunda **Ses cihazları** ekranındaki her cihazın **Ekolayzer** altında bir **Crossfeed** ayarı bulunur. Bu ayar, kulaklığın sesini hoparlörlere daha çok benzetir: Ön ayarın frekansının altında her kulak diğer kanalı da biraz duyar.
 
 - Ön ayarlar bs2b'den alınmıştır: **Varsayılan** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) ve **Jan Meier** (650 Hz, 9,5 dB).
+- **Çok güçlü** (1000 Hz, 2 dB) ve **Güçlü** (700 Hz, 3 dB), diğer kanalı tüm bs2b ön ayarlarından daha fazla karıştırır.
 - Açılır panelde, kullanılan cihaz için bir **Crossfeed** anahtarı bulunur. Anahtar kapatıldığında ön ayar korunur.
 - Crossfeed yalnızca stereo akışları etkiler. Değişiklikler oynatma sırasında bile hemen uygulanır.
 
