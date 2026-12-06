@@ -317,6 +317,20 @@ pub fn moved_by(
     Some((placed(order, id, over), to + 1))
 }
 
+/// Both modes: the LE Audio cards are a block before or after the classic
+/// ones, and the side first is the one the device connects with first.
+/// Alt+arrow on `le_card`'s card at the end of its side (`by` -1 or 1):
+/// Some(LE Audio first) when it moves past the other side, else None.
+pub fn side_moved(le_first: bool, le_card: bool, by: i32) -> Option<bool> {
+    // Moving toward the other side, which is ahead (-1) or behind (1)
+    let other_ahead = le_first != le_card;
+    match (by < 0, other_ahead) {
+        (true, true) => Some(le_card),
+        (false, false) => Some(!le_card),
+        _ => None,
+    }
+}
+
 // ---- the microphone's codec (issue #86) ---------------------------------------
 
 /// What the device's microphone link is doing, for its cards

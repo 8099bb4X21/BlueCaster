@@ -291,3 +291,61 @@ fn call_codecs_show_only_while_the_microphone_is_used(cx: &mut TestAppContext) {
         assert_eq!(shown(&mut h, cx, w, &cvsd), calls, "headset mode {mode}");
     }
 }
+
+/// Both modes: the test buds saved on both sides, connecting with `first`
+/// first
+fn open_both(cx: &mut TestAppContext, first: &str) -> (Harness, AnyWindowHandle, Entity<Codecs>) {
+    let mut s = state(false, "sbc");
+    s["settings"]["developer_mode"] = json!(true);
+    s["settings"]["le_mode"] = json!("both");
+    s["settings"]["device_modes"] = json!({ ADDR: { "default": first } });
+    let classic = s["devices"][0].clone();
+    let mut le = classic.clone();
+    le["le_audio"] = json!(true);
+    le["codecs"] = json!([]);
+    le["codec_caps"] = json!([]);
+    s["devices"] = json!([classic, le]);
+    let mut le_profile = profile("Test Buds | LC3", ADDR, "Test Buds", json!({}));
+    le_profile["le_audio"] = json!(true);
+    s["profiles"].as_array_mut().unwrap().push(le_profile);
+    let mut h = Harness::start(cx, s);
+    h.answer("audio.devices", Answer::Ok(json!([])));
+    let (w, view) = h.open_sized(cx, (1400., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
+    (h, w, view)
+}
+
+#[gpui_kit::test]
+fn in_both_modes_the_first_cards_side_connects_first(cx: &mut TestAppContext) {
+    let (mut h, w, view) = open_both(cx, "classic");
+    let lc3 = format!("fixed-{ADDR}/le-main-lc3-more");
+    let sbc = format!("codec-{ADDR}-sbc-more");
+    let x = |h: &mut Harness, cx: &mut TestAppContext, id: &str| {
+        let id = SharedString::from(id.to_owned());
+        h.on(cx, w, |window, _| window.find(id).bounds().origin.x)
+    };
+    // Classic first: the LE Audio cards after the classic ones
+    assert!(x(&mut h, cx, &lc3) > x(&mut h, cx, &sbc));
+    // An LE Audio card moved back past the classic cards: LE Audio first
+    let s = section(&view, cx);
+    h.on(cx, w, |_, cx| s.update(cx, |s, cx| s.move_by("lc3", -1, cx)));
+    h.settle(cx);
+    let saved = h.calls("settings.set").last().map(|p| p["settings"].clone()).expect("settings were saved");
+    assert_eq!(saved["device_modes"][ADDR]["default"], "le");
+    assert!(x(&mut h, cx, &lc3) < x(&mut h, cx, &sbc));
+    // Moved on, within LE Audio's side: nothing changes
+    let calls = h.calls("settings.set").len();
+    h.on(cx, w, |_, cx| s.update(cx, |s, cx| s.move_by("lc3", -1, cx)));
+    h.settle(cx);
+    assert_eq!(h.calls("settings.set").len(), calls);
+    // A classic card dragged over an LE Audio card and let go: classic first
+    h.on(cx, w, |_, cx| {
+        s.update(cx, |s, cx| {
+            s.drag_over("sbc", "lc3_ll", cx);
+            s.end_drag(cx);
+        })
+    });
+    h.settle(cx);
+    let saved = h.calls("settings.set").last().map(|p| p["settings"].clone()).expect("settings were saved");
+    assert_eq!(saved["device_modes"][ADDR]["default"], "classic");
+    assert!(x(&mut h, cx, &lc3) > x(&mut h, cx, &sbc));
+}

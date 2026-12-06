@@ -921,3 +921,18 @@ fn a_device_on_both_sides_shows_the_side_streaming_else_the_one_it_starts_in_cho
     snap.settings.le_mode = "classic".into();
     assert!(!le_side_chosen(&snap, XM5));
 }
+
+#[test]
+fn a_card_moved_past_the_other_side_puts_its_side_first() {
+    // Classic first: an LE card moved back goes first, forward stays
+    assert_eq!(side_moved(false, true, -1), Some(true));
+    assert_eq!(side_moved(false, true, 1), None);
+    // A classic card moved forward goes after LE Audio
+    assert_eq!(side_moved(false, false, 1), Some(true));
+    assert_eq!(side_moved(false, false, -1), None);
+    // LE Audio first: the mirror
+    assert_eq!(side_moved(true, false, -1), Some(false));
+    assert_eq!(side_moved(true, true, 1), Some(false));
+    assert_eq!(side_moved(true, true, -1), None);
+    assert_eq!(side_moved(true, false, 1), None);
+}

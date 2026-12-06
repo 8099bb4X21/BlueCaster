@@ -100,7 +100,7 @@ use crate::app::{self, RouteName};
 use crate::core::Core;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::codec_cards::{
-    Act, CardActions, CardSpec, CardState, DraggedCodec, SettingsInput, card_min_w, codec_card, hide_toggle,
+    Act, CardActions, CardSpec, CardState, DraggedCodec, MoveAct, SettingsInput, card_min_w, codec_card, hide_toggle,
     open_codec_settings, value_box,
 };
 use crate::ui::codec_dev::{self, SettingsTab};
@@ -110,7 +110,8 @@ use crate::ui::mic_processing::{
     MicProcessingBypass, MicProcessingSave, MicProcessingSource, mic_processing_row_bypass,
 };
 use crate::ui::stream::{dot, state_colors};
-use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
+use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
+use ui_model::view::codecs::side_moved;
 use ui_model::view::developer::codec_overridden;
 
 // ---- saving a device's profile ----------------------------------------------------
@@ -512,7 +513,7 @@ impl Render for Codecs {
                         &a.name,
                         &device_macs(&[a, b]),
                         state,
-                        DeviceHeadEnds { fold, extra: dual_head(&snap, a, cx), folded },
+                        DeviceHeadEnds { fold, extra: dual_head(&snap, a), folded },
                         cx,
                     );
                     items.push(
@@ -562,46 +563,13 @@ impl Render for Codecs {
     }
 }
 
-/// Both modes: the mode a device saved on both sides connects in first
-/// (the other one when that fails); a mode turned off cannot be chosen
-fn start_in(snap: &ipc::Snapshot, e: &AudioEntry, cx: &App) -> Option<AnyElement> {
+/// Both modes, the header of a device saved on both sides: each mode's
+/// switch (the mode it connects in first is the first card's, on the
+/// grid)
+fn dual_head(snap: &ipc::Snapshot, e: &AudioEntry) -> Option<AnyElement> {
     if !ui_model::profile::dual_mode_on(&snap.settings) {
         return None;
     }
-    let modes = ui_model::profile::device_modes(&snap.settings, &e.address);
-    let value: &'static str = if ui_model::profile::first_le(&modes) { "le" } else { "classic" };
-    let choices = vec![
-        Choice::new("classic", t("ui.adapter.le_mode_classic")).disabled(modes.classic_off),
-        Choice::new("le", t("ui.adapter.le_mode_le")).disabled(modes.le_off),
-    ];
-    let address = e.address.clone();
-    Some(
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(theme::S2)
-            .child(div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(t("ui.codecs.start_in")))
-            .child(ui::segmented(
-                SharedString::from(format!("start-in-{address}")),
-                &value,
-                choices,
-                move |v: &&'static str, _, cx| {
-                    let (v, address) = (v.to_string(), address.clone());
-                    app::save_settings(
-                        move |s| s.device_modes.entry(address.clone()).or_default().default = v.clone(),
-                        cx,
-                    );
-                },
-            ))
-            .into_any_element(),
-    )
-}
-
-/// Both modes, the header of a device saved on both sides: the mode it
-/// connects in first, and each mode's switch
-fn dual_head(snap: &ipc::Snapshot, e: &AudioEntry, cx: &App) -> Option<AnyElement> {
-    let start = start_in(snap, e, cx)?;
     let modes = ui_model::profile::device_modes(&snap.settings, &e.address);
     let use_side = |le: bool| {
         let (on, other_on) = if le { (!modes.le_off, !modes.classic_off) } else { (!modes.classic_off, !modes.le_off) };
@@ -635,7 +603,6 @@ fn dual_head(snap: &ipc::Snapshot, e: &AudioEntry, cx: &App) -> Option<AnyElemen
             .gap(theme::S4)
             .child(use_side(false))
             .child(use_side(true))
-            .child(start)
             .into_any_element(),
     )
 }
@@ -872,6 +839,18 @@ type Job = Box<dyn FnOnce(&mut App) -> Task<Option<String>>>;
 /// A fixed card's choice or click, by its id
 type CardAct = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 
+/// Both modes: the LE Audio cards drawn among the classic ones can be
+/// dragged and moved with Alt+arrow keys, which the classic part (`owner`)
+/// takes as the side put first
+#[derive(Clone)]
+struct LeDrag {
+    owner: WeakEntity<DeviceCodecs>,
+    /// The classic part's key, which a dragged card carries
+    device: String,
+    width: Pixels,
+    dragging: Option<&'static str>,
+}
+
 /// The microphone's link opening again with a codec chosen: the call codec
 /// shown chosen meanwhile, the LE microphone's rate
 #[derive(Debug, Clone, PartialEq)]
@@ -908,6 +887,9 @@ pub struct DeviceCodecs {
     /// Not `busy`: the card moved with the keyboard keeps the focus
     ordering: bool,
     dragging: Option<&'static str>,
+    /// Both modes: LE Audio's cards put first (true) or last by a drag or
+    /// Alt+arrow, until the settings say so
+    side_first: Option<bool>,
     focus: HashMap<&'static str, FocusHandle>,
     /// The grid's width, for its columns (`.codec-grid`: auto-fill)
     grid_width: Rc<Cell<f32>>,
@@ -960,6 +942,7 @@ impl DeviceCodecs {
             last_order: Vec::new(),
             ordering: false,
             dragging: None,
+            side_first: None,
             focus: HashMap::new(),
             grid_width: Rc::new(Cell::new(0.)),
             card_min_w: 152.,
@@ -1360,15 +1343,50 @@ impl DeviceCodecs {
     }
 
     /// Alt+arrow keys: next to the card before or after it among those shown
+    /// Both modes, LE Audio's cards among these: the first ones (the side
+    /// the device connects with first). Not both modes: None.
+    fn le_first(&self, snap: &ipc::Snapshot) -> Option<bool> {
+        let e = self.current.as_ref()?;
+        let modes = ui_model::profile::device_modes(&snap.settings, &e.address);
+        let both = self.twin.is_some() && !modes.le_off && !modes.classic_off;
+        both.then(|| self.side_first.unwrap_or_else(|| ui_model::profile::first_le(&modes)))
+    }
+
+    /// Alt+arrow keys: next to the card before or after it among those
+    /// shown; past the end of its side (both modes), its side first or last
     fn move_by(&mut self, id: &'static str, by: i32, cx: &mut Context<Self>) {
         let core = self.core.clone();
         let Some(snap) = core.read(cx).snap() else { return };
         let Some(e) = self.current.clone() else { return };
         let view = device_cards(snap, &e, hide(), snap.settings.auto_codec, self.drag_order.as_deref());
         let ids: Vec<&'static str> = view.cards.iter().map(|c| c.id).collect();
-        if let Some((next, _)) = moved_by(&view.order, &ids, id, by) {
+        let le_card = ui_model::view::home::LE_CHOICES.contains(&id);
+        if !le_card && let Some((next, _)) = moved_by(&view.order, &ids, id, by) {
             self.save_order(next, cx);
+            return;
         }
+        // At the end of its side (LE Audio's two move as one)
+        if let Some(le_first) = self.le_first(snap)
+            && let Some(first) = side_moved(le_first, le_card, by)
+        {
+            self.save_side_first(first, cx);
+        }
+    }
+
+    /// Both modes: LE Audio's cards first or last, which the device then
+    /// connects with first or last (Settings.device_modes' default)
+    fn save_side_first(&mut self, le_first: bool, cx: &mut Context<Self>) {
+        let Some(e) = self.current.as_ref() else { return };
+        let address = e.address.trim().to_uppercase();
+        self.side_first = Some(le_first);
+        app::save_settings(
+            move |s| {
+                s.device_modes.entry(address.clone()).or_default().default =
+                    if le_first { "le" } else { "classic" }.to_owned();
+            },
+            cx,
+        );
+        cx.notify();
     }
 
     /// The card dragged is over `over`: it takes that place (hidden cards
@@ -1383,6 +1401,17 @@ impl DeviceCodecs {
         let core = self.core.clone();
         let Some(snap) = core.read(cx).snap() else { return };
         let Some(e) = self.current.clone() else { return };
+        // Both modes: over a card of the other side, the dragged card's
+        // side goes first (LE Audio's two move as one)
+        let (from_le, over_le) =
+            (ui_model::view::home::LE_CHOICES.contains(&id), ui_model::view::home::LE_CHOICES.contains(&over));
+        if from_le || over_le {
+            if from_le != over_le && self.le_first(snap).is_some() && self.side_first != Some(from_le) {
+                self.side_first = Some(from_le);
+                cx.notify();
+            }
+            return;
+        }
         let order = self.order(snap, &e);
         self.drag_order = Some(placed(&order, id, over));
         cx.notify();
@@ -1391,7 +1420,20 @@ impl DeviceCodecs {
     /// The card let go: the order is saved where it is
     fn end_drag(&mut self, cx: &mut Context<Self>) {
         self.dragging = None;
-        let Some(order) = self.drag_order.clone() else { return };
+        // Both modes: the side put first, saved when it changed
+        let first = self.core.read(cx).snap().and_then(|snap| {
+            let e = self.current.as_ref()?;
+            let saved = ui_model::profile::first_le(&ui_model::profile::device_modes(&snap.settings, &e.address));
+            self.side_first.filter(|f| *f != saved)
+        });
+        match first {
+            Some(f) => self.save_side_first(f, cx),
+            None => self.side_first = None,
+        }
+        let Some(order) = self.drag_order.clone() else {
+            cx.notify();
+            return;
+        };
         self.save_order(order, cx);
     }
 
@@ -1460,14 +1502,23 @@ impl DeviceCodecs {
         let width = self.cell_width();
         // With the LE Audio cards beside them: the side in use shows its
         // codec chosen
-        let le_first = self.twin.is_some() && le_side_chosen(snap, &e.address);
+        let le_chosen = self.twin.is_some() && le_side_chosen(snap, &e.address);
+        // A side put first that the settings now say: no longer held
+        if self.dragging.is_none()
+            && self.side_first.is_some()
+            && self.side_first
+                == Some(ui_model::profile::first_le(&ui_model::profile::device_modes(&snap.settings, &e.address)))
+        {
+            self.side_first = None;
+        }
+        let le_first = self.le_first(snap);
         let mut cells = Vec::new();
         for c in &view.cards {
             let id = c.id;
             let spec = CardSpec { id, name: t(c.label).into(), bars: c.bars };
             let focus = self.focus.entry(id).or_insert_with(|| cx.focus_handle()).clone();
             let state = CardState {
-                selected: c.selected && !le_first,
+                selected: c.selected && !le_chosen,
                 disabled: locked,
                 read_only: auto,
                 support: c.support,
@@ -1542,11 +1593,23 @@ impl DeviceCodecs {
             }
             cells.push(cell.into_any_element());
         }
-        // The LE Audio part's cards after the classic ones
+        // The LE Audio part's cards after the classic ones, or before them
+        // when the device connects with LE Audio first (both modes, both
+        // sides used: they can be dragged there)
         let mut le_banner = None;
         if let Some(twin) = self.twin.clone() {
-            let (le, banner) = twin.update(cx, |le, cx| le.le_part(snap, cx));
-            cells.extend(le);
+            let drag = le_first.map(|_| LeDrag {
+                owner: weak.clone(),
+                device: self.key.clone(),
+                width,
+                dragging: self.dragging,
+            });
+            let (le, banner) = twin.update(cx, |le, cx| le.le_part(snap, drag, cx));
+            if le_first == Some(true) {
+                cells.splice(0..0, le);
+            } else {
+                cells.extend(le);
+            }
             le_banner = banner;
         }
         let reset = view.reset;
@@ -1563,7 +1626,12 @@ impl DeviceCodecs {
             // Visible hint for dragging (the cards' description has the keys
             // too); Reset beside it while the order is changed
             .when(view.cards.len() > 1, |d| {
-                d.child(ui::inline().child(ui::hint(t("ui.codecs.order_hint"), cx)).when(reset, |d| {
+                let hint = if le_first.is_some() {
+                    format!("{} {}", t("ui.codecs.order_hint"), t("ui.codecs.order_hint_both"))
+                } else {
+                    t("ui.codecs.order_hint")
+                };
+                d.child(ui::inline().child(ui::hint(hint, cx)).when(reset, |d| {
                     d.child(
                         ui::button(
                             SharedString::from(format!("order-reset-{}", self.key)),
@@ -1619,6 +1687,7 @@ impl DeviceCodecs {
     /// LE Audio's, their "..." read only; `picked` shown chosen; each card
     /// with its tag and whether the user hid it
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     fn fixed_cells(
         &self,
         group: &str,
@@ -1627,6 +1696,7 @@ impl DeviceCodecs {
         read_only: bool,
         pick: Option<CardAct>,
         on_locked: Option<CardAct>,
+        drag: Option<LeDrag>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let locked = self.locked(cx);
@@ -1644,6 +1714,8 @@ impl DeviceCodecs {
                     support: *support,
                     hidden: *hidden,
                     overridden: settings.as_ref().is_some_and(|s| codec_overridden(c.id, s)),
+                    orderable: drag.is_some(),
+                    dragging: drag.as_ref().is_some_and(|d| d.dragging == Some(c.id)),
                     ..CardState::default()
                 };
                 let (pick, on_locked) = (pick.clone(), on_locked.clone());
@@ -1662,10 +1734,58 @@ impl DeviceCodecs {
                         }
                     }),
                     on_settings: Rc::new(move |window, cx| Self::open_fixed(w2.clone(), card, window, cx)),
-                    on_move: None,
+                    on_move: drag.as_ref().map(|d| {
+                        let owner = d.owner.clone();
+                        let id = card.id;
+                        Rc::new(move |by: i32, _: &mut Window, cx: &mut App| {
+                            let _ = owner.update(cx, |this, cx| this.move_by(id, by, cx));
+                        }) as MoveAct
+                    }),
                 };
-                codec_card(format!("fixed-{}-{group}-{}", self.key, c.id).into(), &spec, state, actions, None, None, cx)
-                    .into_any_element()
+                let cell = codec_card(
+                    format!("fixed-{}-{group}-{}", self.key, c.id).into(),
+                    &spec,
+                    state,
+                    actions,
+                    None,
+                    None,
+                    cx,
+                );
+                let Some(d) = drag.clone().filter(|_| !locked) else { return cell.into_any_element() };
+                // A classic card dragged over it puts the classic cards
+                // first; it dragged puts LE Audio's first
+                let over = d.owner.clone();
+                let device = d.device.clone();
+                let id = card.id;
+                let lifted = DraggedCodec {
+                    device: d.device.clone(),
+                    id,
+                    spec: spec.clone(),
+                    state: CardState { focused: false, ..state },
+                    width: d.width,
+                };
+                let start = d.owner.clone();
+                cell.on_drag_move(move |ev: &DragMoveEvent<DraggedCodec>, _, cx| {
+                    if !ev.bounds.contains(&ev.event.position) {
+                        return;
+                    }
+                    let dragged = ev.drag(cx);
+                    if dragged.device != device {
+                        return;
+                    }
+                    let from = dragged.id;
+                    let _ = over.update(cx, |this, cx| this.drag_over(from, id, cx));
+                })
+                .on_drag(lifted, move |d, _, _, cx| {
+                    let id = d.id;
+                    let _ = start.update(cx, |this, cx| {
+                        this.dragging = Some(id);
+                        cx.notify();
+                    });
+                    let d = d.clone();
+                    cx.new(|_| d)
+                })
+                .into_any_element()
             })
             .collect()
     }
@@ -1791,6 +1911,7 @@ impl DeviceCodecs {
         snap: &ipc::Snapshot,
         e: &AudioEntry,
         chosen: bool,
+        drag: Option<LeDrag>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let auto = snap.settings.auto_codec;
@@ -1846,7 +1967,7 @@ impl DeviceCodecs {
         // next connection, under Auto-select too; the call codec only with
         // Auto-select off (issue #86)
         let read_only = !e.le_audio && auto;
-        self.fixed_cells("main", &cards, &picked, read_only, Some(pick), Some(on_locked), cx)
+        self.fixed_cells("main", &cards, &picked, read_only, Some(pick), Some(on_locked), drag, cx)
     }
 
     /// LE Audio without an adapter known to have it: why
@@ -1868,16 +1989,21 @@ impl DeviceCodecs {
 
     /// The LE Audio part of a device saved on both sides, for its classic
     /// part to draw: its cards and the banner below them
-    fn le_part(&mut self, snap: &ipc::Snapshot, cx: &mut Context<Self>) -> (Vec<AnyElement>, Option<AnyElement>) {
+    fn le_part(
+        &mut self,
+        snap: &ipc::Snapshot,
+        drag: Option<LeDrag>,
+        cx: &mut Context<Self>,
+    ) -> (Vec<AnyElement>, Option<AnyElement>) {
         let Some(e) = self.current.clone() else { return (Vec::new(), None) };
         let chosen = le_side_chosen(snap, &e.address);
-        (self.mic_cells(snap, &e, chosen, cx), Self::le_banner(snap, &e, cx))
+        (self.mic_cells(snap, &e, chosen, drag, cx), Self::le_banner(snap, &e, cx))
     }
 
     /// An LE Audio device's (a hearing aid's) cards on their own, or a
     /// classic device's call codecs
     fn microphone(&mut self, snap: &ipc::Snapshot, e: &AudioEntry, cx: &mut Context<Self>) -> Div {
-        let cells = self.mic_cells(snap, e, true, cx);
+        let cells = self.mic_cells(snap, e, true, None, cx);
         div().flex().flex_col().gap(theme::S3).child(self.grid(cells, cx)).children(Self::le_banner(snap, e, cx))
     }
 }
