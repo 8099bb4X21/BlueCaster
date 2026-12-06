@@ -318,7 +318,7 @@ Un adaptador que BlueCaster no puede usar (algunos modelos de MediaTek y Qualcom
 
 #### Bluetooth y Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Evitar canales Wi-Fi**: Automático, Desactivado o Manual (consulte [Evitar canales Wi-Fi](#avoid-wifi)).
+- **Evitar canales Wi-Fi**, en la pestaña **Configuración de Bluetooth**: Automático, Desactivado o Manual (consulte [Evitar canales Wi-Fi](#avoid-wifi)).
 - **Pila Bluetooth**: el estado de Bluetooth, y **Reiniciar Bluetooth**.
 
 #### Dos adaptadores {#two-adapters}
@@ -735,7 +735,7 @@ Los archivos de registro de la carpeta de configuración no ocultan nada. Revís
 
 ### Evitar canales Wi-Fi {#avoid-wifi}
 
-Bluetooth evita automáticamente los canales ocupados (AFH), pero solo detecta el Wi-Fi a través de los errores. Por eso BlueCaster indica además al adaptador qué canales debe evitar. Configúrelo en **Evitar canales Wi-Fi**, en **Adaptador**, o con `--afh` en el modo CLI:
+Bluetooth evita automáticamente los canales ocupados (AFH), pero solo detecta el Wi-Fi a través de los errores. Por eso BlueCaster indica además al adaptador qué canales debe evitar. Configúrelo en **Adaptador > Configuración de Bluetooth > Evitar canales Wi-Fi** o con `--afh` en el modo CLI:
 
 | Ajuste | Canales evitados |
 |:-------|:-----------------|
@@ -805,11 +805,17 @@ Qué se necesita:
 
 Cómo usarlo:
 
-1. En **Adaptador**, establezca **Modo Bluetooth** en **Ambos** (el valor predeterminado) o **LE Audio**. Al cambiar el modo, Bluetooth se reinicia y los dispositivos conectados se vuelven a conectar. Con **Ambos**, cada dispositivo aparece una sola vez y, si la conexión falla con el modo predeterminado, BlueCaster prueba con el otro modo.
-2. Busque dispositivos en **Dispositivos de audio**. Los dispositivos LE Audio llevan la etiqueta **LE Audio**, y un par de auriculares aparece como **Conjunto LE Audio**: elija cualquiera de los dos. Los auriculares que también admiten audio clásico aparecen una sola vez.
-3. En **Códecs**, elija **LC3** (la predeterminada) o **LC3 LL**: tramas más cortas, para auriculares gaming. Solo se pueden capturar dispositivos de sonido y dispositivos virtuales.
-4. **Origen de entrada** envía también el micrófono de los auriculares al PC.
-5. En **Dispositivos de audio**, **Intercambiar izquierda y derecha** intercambia los canales. Con un par de auriculares, **Un solo auricular en uso** establece lo que reproduce un auricular mientras el otro está en su estuche: ambos canales mezclados (el valor predeterminado), el canal izquierdo o el derecho, o su propio lado.
+1. Busque dispositivos en **Dispositivos de audio**. Los dispositivos LE Audio llevan la etiqueta **LE Audio**, y un par de auriculares aparece como **Conjunto LE Audio**: elija cualquiera de los dos. Los auriculares que también admiten audio clásico aparecen una sola vez.
+2. En **Códecs**, elija **LC3** (la predeterminada) o **LC3 LL**: tramas más cortas, para auriculares gaming. Solo se pueden capturar dispositivos de sonido y dispositivos virtuales.
+3. **Origen de entrada** envía también el micrófono de los auriculares al PC.
+4. En **Dispositivos de audio**, **Intercambiar izquierda y derecha** intercambia los canales. Con un par de auriculares, **Un solo auricular en uso** establece lo que reproduce un auricular mientras el otro está en su estuche: ambos canales mezclados (el valor predeterminado), el canal izquierdo o el derecho, o su propio lado.
+
+En los auriculares que también admiten audio clásico, **Códecs** establece cómo se conectan:
+
+- La primera tarjeta decide si el dispositivo se conecta primero por Bluetooth clásico o por LE Audio. Si falla, BlueCaster prueba con la otra opción.
+- **Usar Bluetooth clásico** y **Usar LE Audio**, en el encabezado del dispositivo, activan o desactivan cada opción. Para que un dispositivo use solo Bluetooth clásico, desactive **Usar LE Audio**.
+
+Con un adaptador que no admite LE Audio, todos los dispositivos se conectan por Bluetooth clásico.
 
 Para la línea de comandos, consulte [Opciones de LE Audio](advanced#le-audio-cli).
 

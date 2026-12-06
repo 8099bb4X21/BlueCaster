@@ -318,7 +318,7 @@ Um adaptador que o BlueCaster não pode usar (alguns modelos MediaTek e Qualcomm
 
 #### Bluetooth e Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Evitar canais Wi-Fi**: Automático, Desativado ou Manual (consulte [Evitar canais Wi-Fi](#avoid-wifi)).
+- **Evitar canais Wi-Fi**, na guia **Configurações de Bluetooth**: Automático, Desativado ou Manual (consulte [Evitar canais Wi-Fi](#avoid-wifi)).
 - **Pilha Bluetooth**: o estado do Bluetooth e o botão **Reiniciar Bluetooth**.
 
 #### Dois adaptadores {#two-adapters}
@@ -735,7 +735,7 @@ Os arquivos de registro na pasta de configurações não ocultam nenhum dado. Re
 
 ### Evitar canais Wi-Fi {#avoid-wifi}
 
-O Bluetooth evita canais ocupados automaticamente (AFH), mas só descobre o Wi-Fi a partir de erros. O BlueCaster também informa ao adaptador quais canais evitar. Defina isso em **Evitar canais Wi-Fi** na tela **Adaptadores** ou com `--afh` no modo CLI:
+O Bluetooth evita canais ocupados automaticamente (AFH), mas só descobre o Wi-Fi a partir de erros. O BlueCaster também informa ao adaptador quais canais evitar. Defina isso em **Adaptadores > Configurações de Bluetooth > Evitar canais Wi-Fi** ou com `--afh` no modo CLI:
 
 | Configuração | Canais evitados |
 |:-------------|:----------------|
@@ -805,11 +805,17 @@ O que é necessário:
 
 Como usar:
 
-1. Na tela **Adaptadores**, defina o **Modo Bluetooth** como **Ambos** (o padrão) ou **LE Audio**. Ao mudar o modo, o Bluetooth reinicia e os dispositivos conectados se reconectam. Com **Ambos**, cada dispositivo aparece uma única vez e, se não for possível conectar no modo padrão, o BlueCaster tenta o outro modo.
-2. Busque dispositivos em **Dispositivos de áudio**. Dispositivos LE Audio têm a etiqueta **LE Audio**, e um par de fones aparece como **Conjunto LE Audio**: escolha qualquer um dos dois fones. Fones que também suportam o áudio clássico aparecem uma única vez.
-3. Em **Codecs**, escolha **LC3** (o padrão) ou **LC3 LL**: quadros mais curtos, para headsets de jogos. Só é possível capturar dispositivos de som e dispositivos virtuais.
-4. A **Fonte de entrada** também envia o microfone dos fones ao PC.
-5. Em **Dispositivos de áudio**, **Trocar esquerdo e direito** inverte os canais. Para fones intra-auriculares, **Um fone em uso** define o que um fone reproduz enquanto o outro está no estojo: os dois canais mixados (o padrão), o canal esquerdo ou direito, ou o próprio lado.
+1. Busque dispositivos em **Dispositivos de áudio**. Dispositivos LE Audio têm a etiqueta **LE Audio**, e um par de fones aparece como **Conjunto LE Audio**: escolha qualquer um dos dois fones. Fones que também suportam o áudio clássico aparecem uma única vez.
+2. Em **Codecs**, escolha **LC3** (o padrão) ou **LC3 LL**: quadros mais curtos, para headsets de jogos. Só é possível capturar dispositivos de som e dispositivos virtuais.
+3. A **Fonte de entrada** também envia o microfone dos fones ao PC.
+4. Em **Dispositivos de áudio**, **Trocar esquerdo e direito** inverte os canais. Para fones intra-auriculares, **Um fone em uso** define o que um fone reproduz enquanto o outro está no estojo: os dois canais mixados (o padrão), o canal esquerdo ou direito, ou o próprio lado.
+
+Para fones que também suportam o áudio clássico, a tela **Codecs** define como eles se conectam:
+
+- O primeiro cartão define se o dispositivo se conecta primeiro por Bluetooth clássico ou por LE Audio. Se não conseguir, o BlueCaster tenta a outra opção.
+- **Usar Bluetooth clássico** e **Usar LE Audio**, no cabeçalho do dispositivo, ativam ou desativam cada opção. Para manter um dispositivo só no Bluetooth clássico, desative **Usar LE Audio**.
+
+Com um adaptador sem suporte a LE Audio, todos os dispositivos se conectam por Bluetooth clássico.
 
 Para a linha de comando, consulte [Opções de LE Audio](advanced#le-audio-cli).
 

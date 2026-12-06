@@ -318,7 +318,7 @@ Un adaptateur que BlueCaster ne peut pas utiliser (certains modèles MediaTek et
 
 #### Bluetooth et Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Éviter les canaux Wi-Fi** : Auto, Désactivé ou Manuel (voir [Éviter les canaux Wi-Fi](#avoid-wifi)).
+- **Éviter les canaux Wi-Fi**, dans l'onglet **Paramètres Bluetooth** : Auto, Désactivé ou Manuel (voir [Éviter les canaux Wi-Fi](#avoid-wifi)).
 - **Pile Bluetooth** : l'état du Bluetooth, et **Redémarrer le Bluetooth**.
 
 #### Deux adaptateurs {#two-adapters}
@@ -735,7 +735,7 @@ Les fichiers journaux du dossier des paramètres ne sont pas masqués. Vérifiez
 
 ### Éviter les canaux Wi-Fi {#avoid-wifi}
 
-Le Bluetooth évite automatiquement les canaux encombrés (AFH), mais il ne détecte le Wi-Fi qu'à travers les erreurs. BlueCaster indique donc en plus à l'adaptateur quels canaux éviter. Réglez ce choix sous **Éviter les canaux Wi-Fi** dans **Adaptateur**, ou avec `--afh` en mode CLI :
+Le Bluetooth évite automatiquement les canaux encombrés (AFH), mais il ne détecte le Wi-Fi qu'à travers les erreurs. BlueCaster indique donc en plus à l'adaptateur quels canaux éviter. Réglez ce choix dans **Adaptateur > Paramètres Bluetooth > Éviter les canaux Wi-Fi**, ou avec `--afh` en mode CLI :
 
 | Réglage | Canaux évités |
 |:--------|:--------------|
@@ -805,11 +805,17 @@ Ce qu'il faut :
 
 Utilisation :
 
-1. Dans **Adaptateur**, réglez **Mode Bluetooth** sur **Les deux** (par défaut) ou **LE Audio**. Un changement de mode redémarre le Bluetooth, et les appareils connectés se reconnectent. Avec **Les deux**, chaque appareil n'apparaît qu'une fois et, si la connexion échoue dans le mode par défaut, BlueCaster essaie l'autre mode.
-2. Lancez la recherche dans **Périphériques audio**. Les appareils LE Audio portent l'étiquette **LE Audio**, et une paire d'écouteurs l'étiquette **Ensemble LE Audio** : choisissez l'un des deux écouteurs. Un casque qui prend aussi en charge l'audio classique n'apparaît qu'une fois.
-3. Dans **Codecs**, choisissez **LC3** (par défaut) ou **LC3 LL** : des trames plus courtes, pour les casques gaming. Seuls les périphériques audio et les périphériques virtuels peuvent être capturés.
-4. **Source d'entrée** envoie aussi le micro des écouteurs au PC.
-5. Dans **Périphériques audio**, **Inverser gauche et droite** échange les deux canaux. Pour une paire d'écouteurs, **Un seul écouteur utilisé** définit ce que joue un écouteur pendant que l'autre est dans son boîtier : les deux canaux mélangés (par défaut), le canal gauche ou droit, ou son propre côté.
+1. Lancez la recherche dans **Périphériques audio**. Les appareils LE Audio portent l'étiquette **LE Audio**, et une paire d'écouteurs l'étiquette **Ensemble LE Audio** : choisissez l'un des deux écouteurs. Un casque qui prend aussi en charge l'audio classique n'apparaît qu'une fois.
+2. Dans **Codecs**, choisissez **LC3** (par défaut) ou **LC3 LL** : des trames plus courtes, pour les casques gaming. Seuls les périphériques audio et les périphériques virtuels peuvent être capturés.
+3. **Source d'entrée** envoie aussi le micro des écouteurs au PC.
+4. Dans **Périphériques audio**, **Inverser gauche et droite** échange les deux canaux. Pour une paire d'écouteurs, **Un seul écouteur utilisé** définit ce que joue un écouteur pendant que l'autre est dans son boîtier : les deux canaux mélangés (par défaut), le canal gauche ou droit, ou son propre côté.
+
+Pour un casque qui prend aussi en charge l'audio classique, **Codecs** définit comment il se connecte :
+
+- La première carte détermine si l'appareil se connecte d'abord en Bluetooth classique ou en LE Audio. En cas d'échec, BlueCaster essaie l'autre.
+- **Utiliser le Bluetooth classique** et **Utiliser LE Audio**, dans l'en-tête de l'appareil, activent ou désactivent chacun des deux. Pour qu'un appareil reste en Bluetooth classique, désactivez **Utiliser LE Audio**.
+
+Avec un adaptateur qui ne prend pas en charge LE Audio, tous les appareils se connectent en Bluetooth classique.
 
 Pour la ligne de commande, voir [Options LE Audio](advanced#le-audio-cli).
 

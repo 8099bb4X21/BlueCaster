@@ -13,13 +13,17 @@ BTstack session and WinUSB adapter as A2DP.
 
 - **Experimental**: used only for a device's LE Audio entry, or with
   `--le-audio` in CLI mode.
-- **Developer mode only** since issue #86. `Settings::le_audio` combines the
-  setting and `debug_mode`. The Adapters switch is shown only in developer
-  mode.
-- **Off switch**: `le_audio_experimental` in `settings.json` (on by default, no
-  switch in the window) turns LE Audio off altogether. With the setting off,
-  only SM and the bonds file are set up, to hold the LE keys of classic
-  devices (see [LE Audio off](#le-audio-off)).
+- **No Bluetooth mode.** Adapters has no Classic / LE Audio / Both setting
+  any more: every device runs as Both (`Settings::le_mode_chosen`). A device
+  with a classic and an LE Audio side has one entry. The device's first codec
+  card on Codecs decides which side connects first. **Use classic Bluetooth**
+  and **Use LE Audio** in the device's Codecs header turn a side off.
+- `Settings::le_audio` is on unless Windows sharing is set up
+  (`Settings::shared_radio`, see [Windows BLE sharing](shared-radio-dev)).
+- **Off**: only while Windows sharing is set up. `le_audio_experimental` in
+  `settings.json` is written on and no longer read. With LE Audio off, only SM
+  and the bonds file are set up, to hold the LE keys of classic devices (see
+  [LE Audio off](#le-audio-off)).
 - **Verified** only against the Bumble emulator (`tools/emu`), not yet with
   real headphones or a real 5.2 controller.
 
@@ -922,8 +926,9 @@ as an assistant.
 - **CLI**: `--cli --auracast <name> [--auracast-code <code>] [--auracast-mono
   | --auracast-split] [--le-preset 24_2_2]`. This goes through the same
   service path (`state::broadcast_request`, `le_stream::run_broadcast`).
-- **Requirements**: LE Audio on (`le_audio_experimental`, else
-  error.le_audio_disabled), and an adapter with ISO buffers and the
+- **Requirements**: LE Audio on (`Settings::le_audio`, off only while
+  Windows sharing is set up, else error.le_audio_disabled), and an adapter
+  with ISO buffers and the
   Isochronous Broadcaster feature.
 - Home does not show a running broadcast. Starting a device's stream replaces
   it.
@@ -1369,8 +1374,8 @@ broadcasts).
 
 ## LE Audio off
 
-Users with the setting off get no LE Audio. LE itself stays up, to hold the
-LE keys of classic devices (issue #86).
+While Windows sharing is set up there is no LE Audio. LE itself stays up, to
+hold the LE keys of classic devices (issue #86).
 
 - **LE keys.** The service always sets `HostConfig.le_keys`.
   - LE is not hidden, and BTstack runs its normal HCI init for a dual-mode

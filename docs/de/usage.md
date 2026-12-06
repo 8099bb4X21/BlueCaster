@@ -318,7 +318,7 @@ Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek un
 
 #### Bluetooth und WLAN {#adapter-bluetooth-wifi}
 
-- **WLAN-Kanäle meiden**: Automatisch, Aus oder Manuell (siehe [WLAN-Kanäle meiden](#avoid-wifi)).
+- **WLAN-Kanäle meiden**, auf der Registerkarte **Bluetooth-Einstellungen**: Automatisch, Aus oder Manuell (siehe [WLAN-Kanäle meiden](#avoid-wifi)).
 - **Bluetooth-Stack**: der Zustand von Bluetooth und **Bluetooth neu starten**.
 
 #### Zwei Adapter {#two-adapters}
@@ -735,7 +735,7 @@ Die Protokolldateien im Einstellungsordner sind nicht maskiert. Prüfen Sie sie,
 
 ### WLAN-Kanäle meiden {#avoid-wifi}
 
-Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. BlueCaster teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **WLAN-Kanäle meiden** auf der Seite **Adapter** ein, oder im CLI-Modus mit `--afh`:
+Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. BlueCaster teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **Adapter > Bluetooth-Einstellungen > WLAN-Kanäle meiden** ein oder im CLI-Modus mit `--afh`:
 
 | Einstellung | Gemiedene Kanäle |
 |:------------|:-----------------|
@@ -805,11 +805,17 @@ Voraussetzungen:
 
 So verwenden Sie es:
 
-1. Stellen Sie unter **Adapter** den **Bluetooth-Modus** auf **Beide** (Standard) oder **LE Audio**. Beim Wechsel des Modus startet Bluetooth neu, und verbundene Geräte verbinden sich erneut. Mit **Beide** erscheint jedes Gerät nur einmal, und wenn die Verbindung im Standardmodus fehlschlägt, versucht BlueCaster den anderen Modus.
-2. Suchen Sie unter **Audiogeräte** nach Geräten. LE-Audio-Geräte tragen die Markierung **LE Audio**, ein Ohrhörerpaar die Markierung **LE-Audio-Set**: Wählen Sie einen der beiden Ohrhörer. Kopfhörer, die auch klassisches Audio unterstützen, erscheinen nur einmal.
-3. Wählen Sie unter **Codecs** **LC3** (Standard) oder **LC3 LL**: kürzere Frames, für Gaming-Headsets. Aufnehmen lassen sich nur Soundgeräte und virtuelle Geräte.
-4. **Eingangsquelle** schickt auch das Mikrofon der Ohrhörer an den PC.
-5. Unter **Audiogeräte** vertauscht **Links und rechts tauschen** die Kanäle. Bei Ohrhörern legt **Ein Ohrhörer in Gebrauch** fest, was ein einzelner Ohrhörer spielt, solange der andere im Etui ist: beide Kanäle gemischt (Standard), den linken oder rechten Kanal oder seine eigene Seite.
+1. Suchen Sie unter **Audiogeräte** nach Geräten. LE-Audio-Geräte tragen die Markierung **LE Audio**, ein Ohrhörerpaar die Markierung **LE-Audio-Set**: Wählen Sie einen der beiden Ohrhörer. Kopfhörer, die auch klassisches Audio unterstützen, erscheinen nur einmal.
+2. Wählen Sie unter **Codecs** **LC3** (Standard) oder **LC3 LL**: kürzere Frames, für Gaming-Headsets. Aufnehmen lassen sich nur Soundgeräte und virtuelle Geräte.
+3. **Eingangsquelle** schickt auch das Mikrofon der Ohrhörer an den PC.
+4. Unter **Audiogeräte** vertauscht **Links und rechts tauschen** die Kanäle. Bei Ohrhörern legt **Ein Ohrhörer in Gebrauch** fest, was ein einzelner Ohrhörer spielt, solange der andere im Etui ist: beide Kanäle gemischt (Standard), den linken oder rechten Kanal oder seine eigene Seite.
+
+Bei Kopfhörern, die auch klassisches Audio unterstützen, legt **Codecs** fest, wie sie sich verbinden:
+
+- Die erste Karte bestimmt, ob sich das Gerät zuerst über klassisches Bluetooth oder über LE Audio verbindet. Schlägt das fehl, versucht BlueCaster die andere Verbindungsart.
+- **Klassisches Bluetooth verwenden** und **LE Audio verwenden** in der Kopfzeile des Geräts schalten die jeweilige Verbindungsart ein oder aus. Damit ein Gerät nur klassisches Bluetooth nutzt, schalten Sie **LE Audio verwenden** aus.
+
+Mit einem Adapter ohne LE-Audio-Unterstützung verbinden sich alle Geräte über klassisches Bluetooth.
 
 Für die Befehlszeile siehe [LE-Audio-Optionen](advanced#le-audio-cli).
 
