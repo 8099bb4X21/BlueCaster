@@ -1948,6 +1948,7 @@ fn apply_dev_overrides(settings: &Settings) {
     crate::le_stream::set_debug(crate::le_stream::LeDebug {
         mic_preset: debug.le_mic_preset.clone(),
         media_preset: debug.le_media_preset.clone(),
+        game_context: debug.le_game_context,
         retry_same_link: debug.le_mic_retry_same_link,
     });
 }

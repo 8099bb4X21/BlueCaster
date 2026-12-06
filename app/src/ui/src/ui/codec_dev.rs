@@ -201,7 +201,21 @@ pub fn panel(
                 ))
                 .child(select("dev-le-mic-preset", "ui.dev.le_mic_preset", &d.le_mic_preset, &MIC_PRESETS, |s, v| {
                     s.dev_debug.le_mic_preset = v;
-                }));
+                }))
+                // Both presets: the media one with the Game context next to
+                // the microphone's (issue #743)
+                .child(super::toggle(
+                    "dev-le-game-context",
+                    t("ui.dev.le_game_context"),
+                    Some(t("ui.dev.le_game_context_hint").into()),
+                    d.le_game_context,
+                    d.le_media_preset.trim().is_empty() || d.le_mic_preset.trim().is_empty(),
+                    |v: &bool, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.dev_debug.le_game_context = v, cx);
+                    },
+                    cx,
+                ));
             let body = body.child(super::hint(t("ui.codecs.dev_le_hint"), cx));
             match entry.filter(|e| e.le_audio) {
                 // Theirs, then everyone's: each group under its own title
@@ -262,21 +276,22 @@ fn device_le_rows(entry: &ui_model::profile::AudioEntry, cx: &App) -> Div {
             cx,
         )
     };
-    let game = (!p.le_call_preset.is_empty() && !p.le_mic_preset.is_empty()).then(|| {
+    // Greyed until both presets are set, as the switch every device takes
+    let game = {
         let entry = entry.clone();
         super::toggle(
             "dev-le-device-call-game",
             t("ui.codecs.dev_le_device_call_game"),
             Some(t("ui.codecs.dev_le_device_call_game_hint").into()),
             p.le_call_game,
-            false,
+            p.le_call_preset.is_empty() || p.le_mic_preset.is_empty(),
             move |v, _, cx| {
                 let v = *v;
                 crate::screens::codecs::save_entry(&entry, move |p| p.le_call_game = v, cx).detach();
             },
             cx,
         )
-    });
+    };
     div()
         .flex()
         .flex_col()
@@ -292,5 +307,5 @@ fn device_le_rows(entry: &ui_model::profile::AudioEntry, cx: &App) -> Div {
         .child(select("dev-le-device-mic-preset", "ui.dev.le_mic_preset", &p.le_mic_preset, &mics, |p, v| {
             p.le_mic_preset = v
         }))
-        .children(game)
+        .child(game)
 }

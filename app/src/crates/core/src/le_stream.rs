@@ -466,12 +466,19 @@ pub(crate) struct LeDebug {
     pub mic_preset: String,
     /// The media preset, taken as it is (no low latency); empty: as planned
     pub media_preset: String,
+    /// Both presets: the media one with the Game context next to the
+    /// microphone's (issue #743)
+    pub game_context: bool,
     /// The retry without the microphone stays on the same link
     pub retry_same_link: bool,
 }
 
-static LE_DEBUG: std::sync::Mutex<LeDebug> =
-    std::sync::Mutex::new(LeDebug { mic_preset: String::new(), media_preset: String::new(), retry_same_link: false });
+static LE_DEBUG: std::sync::Mutex<LeDebug> = std::sync::Mutex::new(LeDebug {
+    mic_preset: String::new(),
+    media_preset: String::new(),
+    game_context: false,
+    retry_same_link: false,
+});
 
 pub(crate) fn set_debug(d: LeDebug) {
     *LE_DEBUG.lock().unwrap_or_else(|e| e.into_inner()) = d;
@@ -501,6 +508,10 @@ fn apply_debug(request: &mut LeStreamRequest, d: &LeDebug) {
     if !d.media_preset.is_empty() {
         request.preset_order = vec![d.media_preset.clone()];
         request.sinks_follow_microphone = false;
+        // Planned only with the microphone in the stream
+        if d.game_context && !d.mic_preset.is_empty() {
+            request.duplex_sinks = manual_game_duplex(&d.media_preset, &d.mic_preset);
+        }
     }
 }
 
@@ -2479,6 +2490,24 @@ mod tests {
         apply_debug(&mut r, &LeDebug { media_preset: "32_2_2".into(), ..LeDebug::default() });
         assert_eq!(r.preset_order, ["32_2_2"]);
         assert!(!r.sinks_follow_microphone);
+    }
+
+    #[test]
+    fn the_developer_game_context_needs_both_presets() {
+        let game = |media: &str, mic: &str, on: bool| {
+            let (mut r, _) = stream_request(&LeRequest::default());
+            let d =
+                LeDebug { media_preset: media.into(), mic_preset: mic.into(), game_context: on, ..LeDebug::default() };
+            apply_debug(&mut r, &d);
+            r.duplex_sinks
+        };
+        let d = game("48_5_1", "16_1_1", true).unwrap();
+        assert_eq!(d.presets, ["48_5_1"]);
+        assert_eq!(d.contexts, le_audio::defs::CONTEXT_GAME);
+        assert_eq!((d.source_rate, d.source_preset.as_deref()), (16_000, Some("16_1_1")));
+        assert_eq!(game("48_5_1", "16_1_1", false), None);
+        assert_eq!(game("48_5_1", "", true), None);
+        assert_eq!(game("", "16_1_1", true), None);
     }
 
     #[test]
