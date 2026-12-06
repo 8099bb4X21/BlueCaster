@@ -317,7 +317,8 @@ An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its d
 
 #### Bluetooth and Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Avoid Wi-Fi channels**, on the **Bluetooth settings** tab: Auto, Off or Manual (see [Avoiding Wi-Fi channels](#avoid-wifi)).
+- **Avoid Wi-Fi channels**, on the **Radio** tab: Auto, Off or Manual (see [Avoiding Wi-Fi channels](#avoid-wifi)).
+- Below that, the **Radio** tab shows the same channel map as **Diagnostics > Radio** (see [The Radio tab](advanced#radio-tab)).
 - **Bluetooth stack**: the state of Bluetooth, and **Restart Bluetooth**.
 
 #### Two adapters {#two-adapters}
@@ -734,7 +735,7 @@ The log files in the settings folder are not masked. Check them before attaching
 
 ### Avoiding Wi-Fi channels {#avoid-wifi}
 
-Bluetooth avoids busy channels automatically (AFH), but it learns about Wi-Fi only from errors. BlueCaster also tells the adapter which channels to avoid. Set this under **Avoid Wi-Fi channels** on **Adapters > Bluetooth settings**, or with `--afh` in CLI mode:
+Bluetooth avoids busy channels automatically (AFH), but it learns about Wi-Fi only from errors. BlueCaster also tells the adapter which channels to avoid. Set this under **Avoid Wi-Fi channels** on **Adapters > Radio**, or with `--afh` in CLI mode:
 
 | Setting | Channels avoided |
 |:--------|:-----------------|
@@ -809,12 +810,12 @@ How to use it:
 3. **Input Source** also sends the earbuds' microphone to the PC.
 4. On **Audio Devices**, **Swap left and right** swaps the channels. For earbuds, **One earbud in use** sets what one earbud plays while the other is in its case: both channels mixed (the default), the left or right channel, or its own side.
 
-For headphones that also support classic audio, **Codecs** sets how they connect:
+For headphones that also support classic audio, the device's header on **Codecs** sets how they connect:
 
-- The first card decides whether the device connects over classic Bluetooth or LE Audio first. If that fails, BlueCaster tries the other one.
-- In the device's header, **Use classic Bluetooth** and **Use LE Audio** turn each one on or off. To keep a device on classic Bluetooth, turn off **Use LE Audio**.
+- **Both** (the default): the first card decides whether the device connects over classic Bluetooth or LE Audio first. If that fails, BlueCaster tries the other one.
+- **Classic** or **LE Audio**: the device connects only that way. Codecs shows only the cards for that connection.
 
-With an adapter that does not support LE Audio, every device connects over classic Bluetooth.
+With an adapter that does not support LE Audio, every device connects over classic Bluetooth. Once BlueCaster has detected this, devices connect over classic Bluetooth right away, without trying LE Audio first.
 
 For the command line, see [LE Audio options](advanced#le-audio-cli).
 

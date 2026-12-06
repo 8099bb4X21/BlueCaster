@@ -318,7 +318,8 @@ Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek un
 
 #### Bluetooth und WLAN {#adapter-bluetooth-wifi}
 
-- **WLAN-Kanäle meiden**, auf der Registerkarte **Bluetooth-Einstellungen**: Automatisch, Aus oder Manuell (siehe [WLAN-Kanäle meiden](#avoid-wifi)).
+- **WLAN-Kanäle meiden**, auf der Registerkarte **Funk**: Automatisch, Aus oder Manuell (siehe [WLAN-Kanäle meiden](#avoid-wifi)).
+- Darunter zeigt die Registerkarte **Funk** dieselbe Kanalkarte wie **Diagnose > Funk** (siehe [Der Funk-Tab](advanced#radio-tab)).
 - **Bluetooth-Stack**: der Zustand von Bluetooth und **Bluetooth neu starten**.
 
 #### Zwei Adapter {#two-adapters}
@@ -735,7 +736,7 @@ Die Protokolldateien im Einstellungsordner sind nicht maskiert. Prüfen Sie sie,
 
 ### WLAN-Kanäle meiden {#avoid-wifi}
 
-Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. BlueCaster teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **Adapter > Bluetooth-Einstellungen > WLAN-Kanäle meiden** ein oder im CLI-Modus mit `--afh`:
+Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. BlueCaster teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **Adapter > Funk > WLAN-Kanäle meiden** ein oder im CLI-Modus mit `--afh`:
 
 | Einstellung | Gemiedene Kanäle |
 |:------------|:-----------------|
@@ -810,12 +811,12 @@ So verwenden Sie es:
 3. **Eingangsquelle** schickt auch das Mikrofon der Ohrhörer an den PC.
 4. Unter **Audiogeräte** vertauscht **Links und rechts tauschen** die Kanäle. Bei Ohrhörern legt **Ein Ohrhörer in Gebrauch** fest, was ein einzelner Ohrhörer spielt, solange der andere im Etui ist: beide Kanäle gemischt (Standard), den linken oder rechten Kanal oder seine eigene Seite.
 
-Bei Kopfhörern, die auch klassisches Audio unterstützen, legt **Codecs** fest, wie sie sich verbinden:
+Bei Kopfhörern, die auch klassisches Audio unterstützen, legt die Kopfzeile des Geräts unter **Codecs** fest, wie sie sich verbinden:
 
-- Die erste Karte bestimmt, ob sich das Gerät zuerst über klassisches Bluetooth oder über LE Audio verbindet. Schlägt das fehl, versucht BlueCaster die andere Verbindungsart.
-- **Klassisches Bluetooth verwenden** und **LE Audio verwenden** in der Kopfzeile des Geräts schalten die jeweilige Verbindungsart ein oder aus. Damit ein Gerät nur klassisches Bluetooth nutzt, schalten Sie **LE Audio verwenden** aus.
+- **Beide** (Standard): Die erste Karte bestimmt, ob sich das Gerät zuerst über klassisches Bluetooth oder über LE Audio verbindet. Schlägt das fehl, versucht BlueCaster die andere Verbindungsart.
+- **Klassisch** oder **LE Audio**: Das Gerät verbindet sich nur auf diese Weise. Codecs zeigt dann nur die Karten dieser Verbindungsart.
 
-Mit einem Adapter ohne LE-Audio-Unterstützung verbinden sich alle Geräte über klassisches Bluetooth.
+Mit einem Adapter ohne LE-Audio-Unterstützung verbinden sich alle Geräte über klassisches Bluetooth. Sobald BlueCaster das erkannt hat, verbinden sich die Geräte sofort über klassisches Bluetooth, ohne zuerst LE Audio zu versuchen.
 
 Für die Befehlszeile siehe [LE-Audio-Optionen](advanced#le-audio-cli).
 

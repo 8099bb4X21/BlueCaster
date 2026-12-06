@@ -318,7 +318,8 @@ Um adaptador que o BlueCaster não pode usar (alguns modelos MediaTek e Qualcomm
 
 #### Bluetooth e Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Evitar canais Wi-Fi**, na guia **Configurações de Bluetooth**: Automático, Desativado ou Manual (consulte [Evitar canais Wi-Fi](#avoid-wifi)).
+- **Evitar canais Wi-Fi**, na guia **Rádio**: Automático, Desativado ou Manual (consulte [Evitar canais Wi-Fi](#avoid-wifi)).
+- Abaixo disso, a guia **Rádio** mostra o mesmo mapa de canais de **Diagnóstico > Rádio** (consulte [A guia Rádio](advanced#radio-tab)).
 - **Pilha Bluetooth**: o estado do Bluetooth e o botão **Reiniciar Bluetooth**.
 
 #### Dois adaptadores {#two-adapters}
@@ -735,7 +736,7 @@ Os arquivos de registro na pasta de configurações não ocultam nenhum dado. Re
 
 ### Evitar canais Wi-Fi {#avoid-wifi}
 
-O Bluetooth evita canais ocupados automaticamente (AFH), mas só descobre o Wi-Fi a partir de erros. O BlueCaster também informa ao adaptador quais canais evitar. Defina isso em **Adaptadores > Configurações de Bluetooth > Evitar canais Wi-Fi** ou com `--afh` no modo CLI:
+O Bluetooth evita canais ocupados automaticamente (AFH), mas só descobre o Wi-Fi a partir de erros. O BlueCaster também informa ao adaptador quais canais evitar. Defina isso em **Adaptadores > Rádio > Evitar canais Wi-Fi** ou com `--afh` no modo CLI:
 
 | Configuração | Canais evitados |
 |:-------------|:----------------|
@@ -810,12 +811,12 @@ Como usar:
 3. A **Fonte de entrada** também envia o microfone dos fones ao PC.
 4. Em **Dispositivos de áudio**, **Trocar esquerdo e direito** inverte os canais. Para fones intra-auriculares, **Um fone em uso** define o que um fone reproduz enquanto o outro está no estojo: os dois canais mixados (o padrão), o canal esquerdo ou direito, ou o próprio lado.
 
-Para fones que também suportam o áudio clássico, a tela **Codecs** define como eles se conectam:
+Para fones que também suportam o áudio clássico, o cabeçalho do dispositivo na tela **Codecs** define como eles se conectam:
 
-- O primeiro cartão define se o dispositivo se conecta primeiro por Bluetooth clássico ou por LE Audio. Se não conseguir, o BlueCaster tenta a outra opção.
-- **Usar Bluetooth clássico** e **Usar LE Audio**, no cabeçalho do dispositivo, ativam ou desativam cada opção. Para manter um dispositivo só no Bluetooth clássico, desative **Usar LE Audio**.
+- **Ambos** (padrão): o primeiro cartão define se o dispositivo se conecta primeiro por Bluetooth clássico ou por LE Audio. Se não conseguir, o BlueCaster tenta a outra opção.
+- **Clássico** ou **LE Audio**: o dispositivo se conecta só dessa forma. A tela Codecs mostra só os cartões dessa conexão.
 
-Com um adaptador sem suporte a LE Audio, todos os dispositivos se conectam por Bluetooth clássico.
+Com um adaptador sem suporte a LE Audio, todos os dispositivos se conectam por Bluetooth clássico. Quando o BlueCaster já detectou isso, os dispositivos se conectam por Bluetooth clássico na hora, sem tentar o LE Audio antes.
 
 Para a linha de comando, consulte [Opções de LE Audio](advanced#le-audio-cli).
 

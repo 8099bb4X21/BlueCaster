@@ -318,7 +318,8 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcom
 
 #### Bluetooth ve Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Bluetooth ayarları** sekmesindeki **Wi-Fi kanallarından kaçın**: Otomatik, Kapalı veya El ile (bkz. [Wi-Fi kanallarından kaçınma](#avoid-wifi)).
+- **Radyo** sekmesindeki **Wi-Fi kanallarından kaçın**: Otomatik, Kapalı veya El ile (bkz. [Wi-Fi kanallarından kaçınma](#avoid-wifi)).
+- **Radyo** sekmesi bunun altında **Tanılama > Radyo** ile aynı kanal haritasını gösterir (bkz. [Radyo sekmesi](advanced#radio-tab)).
 - **Bluetooth yığını**: Bluetooth'un durumu ve **Bluetooth'u yeniden başlat**.
 
 #### İki bağdaştırıcı {#two-adapters}
@@ -735,7 +736,7 @@ Ayarlar klasöründeki günlük dosyaları maskelenmez. Bir günlük dosyasını
 
 ### Wi-Fi kanallarından kaçınma {#avoid-wifi}
 
-Bluetooth yoğun kanallardan otomatik olarak kaçınır (AFH), ancak Wi-Fi'yi yalnızca hatalardan öğrenir. BlueCaster ayrıca bağdaştırıcıya hangi kanallardan kaçınacağını bildirir. Kaçınılacak kanalları **Bağdaştırıcılar > Bluetooth ayarları** altındaki **Wi-Fi kanallarından kaçın** ayarıyla veya CLI modunda `--afh` ile ayarlayın:
+Bluetooth yoğun kanallardan otomatik olarak kaçınır (AFH), ancak Wi-Fi'yi yalnızca hatalardan öğrenir. BlueCaster ayrıca bağdaştırıcıya hangi kanallardan kaçınacağını bildirir. Kaçınılacak kanalları **Bağdaştırıcılar > Radyo** altındaki **Wi-Fi kanallarından kaçın** ayarıyla veya CLI modunda `--afh` ile ayarlayın:
 
 | Ayar | Kaçınılan kanallar |
 |:-----|:-------------------|
@@ -810,12 +811,12 @@ Kullanımı:
 3. **Giriş kaynağı**, kulaklıkların mikrofonunu da bilgisayara gönderir.
 4. **Ses cihazları** ekranında **Sol ve sağı değiştir** kanalların yerini değiştirir. Kulak içi kulaklıklarda **Tek kulaklık kullanımda**, diğer kulaklık kutusundayken tek kulaklığın ne çalacağını belirler: iki kanalın karışımı (varsayılan), sol veya sağ kanal ya da kendi tarafının kanalı.
 
-**Codec'ler** ekranı, klasik sesi de destekleyen kulaklıkların nasıl bağlanacağını belirler:
+**Codec'ler** ekranındaki cihaz başlığı, klasik sesi de destekleyen kulaklıkların nasıl bağlanacağını belirler:
 
-- İlk kart, cihazın önce klasik Bluetooth ile mi yoksa LE Audio ile mi bağlanacağını belirler. Bağlantı kurulamazsa BlueCaster diğerini dener.
-- Cihaz başlığındaki **Klasik Bluetooth kullan** ve **LE Audio kullan** anahtarları her birini açar veya kapatır. Bir cihazı yalnızca klasik Bluetooth ile kullanmak için **LE Audio kullan** anahtarını kapatın.
+- **İkisi de** (varsayılan): İlk kart, cihazın önce klasik Bluetooth ile mi yoksa LE Audio ile mi bağlanacağını belirler. Bağlantı kurulamazsa BlueCaster diğerini dener.
+- **Klasik** veya **LE Audio**: Cihaz yalnızca bu yolla bağlanır. Codec'ler ekranı yalnızca bu bağlantının kartlarını gösterir.
 
-LE Audio desteklemeyen bir bağdaştırıcıda tüm cihazlar klasik Bluetooth ile bağlanır.
+LE Audio desteklemeyen bir bağdaştırıcıda tüm cihazlar klasik Bluetooth ile bağlanır. BlueCaster bağdaştırıcının LE Audio desteklemediğini zaten biliyorsa, cihazlar önce LE Audio'yu denemeden hemen klasik Bluetooth ile bağlanır.
 
 Komut satırı için bkz. [LE Audio seçenekleri](advanced#le-audio-cli).
 

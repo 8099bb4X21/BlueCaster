@@ -318,7 +318,8 @@ BlueCaster가 사용할 수 없는 어댑터(일부 MediaTek, Qualcomm 모델)�
 
 #### Bluetooth와 Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Wi-Fi 채널 피하기**(**Bluetooth 설정** 탭): 자동, 끄기, 수동 중에서 고릅니다([Wi-Fi 채널 피하기](#avoid-wifi) 참조).
+- **Wi-Fi 채널 피하기**(**무선** 탭): 자동, 끄기, 수동 중에서 고릅니다([Wi-Fi 채널 피하기](#avoid-wifi) 참조).
+- **무선** 탭에는 그 아래에 **진단 > 무선**과 같은 채널 맵도 표시됩니다([무선 탭](advanced#radio-tab) 참조).
 - **Bluetooth 스택**: Bluetooth의 상태와 **Bluetooth 다시 시작**.
 
 #### 어댑터 두 개 {#two-adapters}
@@ -735,7 +736,7 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 ### Wi-Fi 채널 피하기 {#avoid-wifi}
 
-Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다는 것은 오류를 통해서만 알게 됩니다. 그래서 BlueCaster는 피해야 할 채널을 어댑터에 알려 줍니다. **어댑터 > Bluetooth 설정**의 **Wi-Fi 채널 피하기**에서, 또는 CLI 모드의 `--afh`로 설정합니다.
+Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다는 것은 오류를 통해서만 알게 됩니다. 그래서 BlueCaster는 피해야 할 채널을 어댑터에 알려 줍니다. **어댑터 > 무선**의 **Wi-Fi 채널 피하기**에서, 또는 CLI 모드의 `--afh`로 설정합니다.
 
 | 설정 | 피하는 채널 |
 |:-----|:------------|
@@ -810,12 +811,12 @@ LE Audio는 **실험적** 기능입니다. 어댑터 하나(MediaTek MT7925, 알
 3. **입력 소스**로 이어폰의 마이크도 PC로 보낼 수 있습니다.
 4. **오디오 장치**의 **왼쪽과 오른쪽 바꾸기**는 두 채널을 서로 바꿉니다. 이어폰에서는 **이어버드 하나만 사용 시**로, 다른 쪽이 케이스에 있을 때 한쪽 이어폰이 재생할 내용을 정합니다. 양쪽 채널을 섞은 소리(기본값), 왼쪽 또는 오른쪽 채널, 해당 이어폰 쪽 채널 중에서 고릅니다.
 
-클래식 오디오도 지원하는 헤드폰의 연결 방식은 **코덱** 화면에서 정합니다.
+클래식 오디오도 지원하는 헤드폰의 연결 방식은 **코덱** 화면의 장치 머리글에서 정합니다.
 
-- 첫 번째 카드에 따라 클래식 Bluetooth와 LE Audio 중 어느 쪽으로 먼저 연결할지 정해집니다. 연결할 수 없으면 다른 쪽으로 연결을 시도합니다.
-- 장치 머리글의 **클래식 Bluetooth 사용**과 **LE Audio 사용**으로 각각을 켜거나 끌 수 있습니다. 클래식 Bluetooth만 쓰려면 **LE Audio 사용**을 끕니다.
+- **둘 다**(기본값): 첫 번째 카드에 따라 클래식 Bluetooth와 LE Audio 중 어느 쪽으로 먼저 연결할지 정해집니다. 연결할 수 없으면 다른 쪽으로 연결을 시도합니다.
+- **클래식** 또는 **LE Audio**: 그 방식으로만 연결합니다. 코덱 화면에는 그 방식의 카드만 표시됩니다.
 
-LE Audio를 지원하지 않는 어댑터에서는 모든 장치가 클래식 Bluetooth로 연결됩니다.
+LE Audio를 지원하지 않는 어댑터에서는 모든 장치가 클래식 Bluetooth로 연결됩니다. 어댑터가 LE Audio를 지원하지 않는다는 것을 BlueCaster가 이미 알고 있으면, LE Audio를 먼저 시도하지 않고 바로 클래식 Bluetooth로 연결합니다.
 
 명령줄은 [LE Audio 옵션](advanced#le-audio-cli)을 참조하세요.
 

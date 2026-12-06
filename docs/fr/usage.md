@@ -318,7 +318,8 @@ Un adaptateur que BlueCaster ne peut pas utiliser (certains modèles MediaTek et
 
 #### Bluetooth et Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Éviter les canaux Wi-Fi**, dans l'onglet **Paramètres Bluetooth** : Auto, Désactivé ou Manuel (voir [Éviter les canaux Wi-Fi](#avoid-wifi)).
+- **Éviter les canaux Wi-Fi**, dans l'onglet **Radio** : Auto, Désactivé ou Manuel (voir [Éviter les canaux Wi-Fi](#avoid-wifi)).
+- En dessous, l'onglet **Radio** affiche la même carte des canaux que **Diagnostic > Radio** (voir [L'onglet Radio](advanced#radio-tab)).
 - **Pile Bluetooth** : l'état du Bluetooth, et **Redémarrer le Bluetooth**.
 
 #### Deux adaptateurs {#two-adapters}
@@ -735,7 +736,7 @@ Les fichiers journaux du dossier des paramètres ne sont pas masqués. Vérifiez
 
 ### Éviter les canaux Wi-Fi {#avoid-wifi}
 
-Le Bluetooth évite automatiquement les canaux encombrés (AFH), mais il ne détecte le Wi-Fi qu'à travers les erreurs. BlueCaster indique donc en plus à l'adaptateur quels canaux éviter. Réglez ce choix dans **Adaptateur > Paramètres Bluetooth > Éviter les canaux Wi-Fi**, ou avec `--afh` en mode CLI :
+Le Bluetooth évite automatiquement les canaux encombrés (AFH), mais il ne détecte le Wi-Fi qu'à travers les erreurs. BlueCaster indique donc en plus à l'adaptateur quels canaux éviter. Réglez ce choix dans **Adaptateur > Radio > Éviter les canaux Wi-Fi**, ou avec `--afh` en mode CLI :
 
 | Réglage | Canaux évités |
 |:--------|:--------------|
@@ -810,12 +811,12 @@ Utilisation :
 3. **Source d'entrée** envoie aussi le micro des écouteurs au PC.
 4. Dans **Périphériques audio**, **Inverser gauche et droite** échange les deux canaux. Pour une paire d'écouteurs, **Un seul écouteur utilisé** définit ce que joue un écouteur pendant que l'autre est dans son boîtier : les deux canaux mélangés (par défaut), le canal gauche ou droit, ou son propre côté.
 
-Pour un casque qui prend aussi en charge l'audio classique, **Codecs** définit comment il se connecte :
+Pour un casque qui prend aussi en charge l'audio classique, l'en-tête de l'appareil dans **Codecs** définit comment il se connecte :
 
-- La première carte détermine si l'appareil se connecte d'abord en Bluetooth classique ou en LE Audio. En cas d'échec, BlueCaster essaie l'autre.
-- **Utiliser le Bluetooth classique** et **Utiliser LE Audio**, dans l'en-tête de l'appareil, activent ou désactivent chacun des deux. Pour qu'un appareil reste en Bluetooth classique, désactivez **Utiliser LE Audio**.
+- **Les deux** (par défaut) : la première carte détermine si l'appareil se connecte d'abord en Bluetooth classique ou en LE Audio. En cas d'échec, BlueCaster essaie l'autre.
+- **Classique** ou **LE Audio** : l'appareil se connecte uniquement de cette façon. Codecs n'affiche alors que les cartes de cette connexion.
 
-Avec un adaptateur qui ne prend pas en charge LE Audio, tous les appareils se connectent en Bluetooth classique.
+Avec un adaptateur qui ne prend pas en charge LE Audio, tous les appareils se connectent en Bluetooth classique. Dès que BlueCaster l'a détecté, les appareils se connectent directement en Bluetooth classique, sans essayer d'abord LE Audio.
 
 Pour la ligne de commande, voir [Options LE Audio](advanced#le-audio-cli).
 

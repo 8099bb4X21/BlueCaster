@@ -13,11 +13,18 @@ BTstack session and WinUSB adapter as A2DP.
 
 - **Experimental**: used only for a device's LE Audio entry, or with
   `--le-audio` in CLI mode.
-- **No Bluetooth mode.** Adapters has no Classic / LE Audio / Both setting
-  any more: every device runs as Both (`Settings::le_mode_chosen`). A device
-  with a classic and an LE Audio side has one entry. The device's first codec
-  card on Codecs decides which side connects first. **Use classic Bluetooth**
-  and **Use LE Audio** in the device's Codecs header turn a side off.
+- **Mode per device.** Adapters has no Classic / LE Audio / Both setting
+  any more: the global mode is always Both (`Settings::le_mode_chosen`). A
+  device with a classic and an LE Audio side has one entry, and its Codecs
+  header has a **Classic** / **LE Audio** / **Both** selector
+  (`Settings::device_modes`, `classic_off` / `le_off`). With **Both**, the
+  default, the device's first codec card decides which side connects first,
+  and the other side is the fallback. **Classic** or **LE Audio** uses only
+  that side, and Codecs hides the other side's cards.
+- On an adapter known to have no LE Audio (`adapter.le_audio ==
+  Some(false)`), starting a device's LE Audio side starts its classic side at
+  once instead of waiting for the LE Audio attempt to fail
+  (`CoreState::other_mode_of`).
 - `Settings::le_audio` is on unless Windows sharing is set up
   (`Settings::shared_radio`, see [Windows BLE sharing](shared-radio-dev)).
 - **Off**: only while Windows sharing is set up. `le_audio_experimental` in
