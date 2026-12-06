@@ -204,8 +204,7 @@ impl FileLinkKeyStore {
             .iter()
             .map(|(a, m)| {
                 let a: Vec<String> = a.iter().map(|b| format!("{b:02X}")).collect();
-                format!("{} {m}
-", a.join("-"))
+                format!("{} {m}\n", a.join("-"))
             })
             .collect();
         let path = self.path.with_file_name(FROM_LE_FILE);

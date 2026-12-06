@@ -522,7 +522,9 @@ impl FromLe {
             FromLe::NotSecure => "not derived (LE legacy pairing)",
             FromLe::NotAgreed => "not derived (the device does not distribute one)",
             FromLe::NotPublic => "derived but not stored (the identity address is not public)",
-            FromLe::Refused => "derived but not stored (the device turned such a key down before; its classic key stays)",
+            FromLe::Refused => {
+                "derived but not stored (the device turned such a key down before; its classic key stays)"
+            }
             FromLe::NotDerived => "not derived",
         }
     }
@@ -586,16 +588,10 @@ extern "C" fn bluecaster_rs_ctkd_from_le(
             std::ptr::copy_nonoverlapping(addr, a.as_mut_ptr(), 6);
             std::ptr::copy_nonoverlapping(key, k.as_mut_ptr(), 16);
         }
-        let (older, refused) = crate::LINK_KEYS.with(|s| {
-            s.borrow_mut().as_mut().map_or((None, false), |s| (s.get(&a), s.refuses_from_le(&a)))
-        });
-        let outcome = from_le_decision(
-            why,
-            u8::try_from(addr_type).unwrap_or(u8::MAX),
-            key_type,
-            older.map(|(_, t)| t),
-            refused,
-        );
+        let (older, refused) = crate::LINK_KEYS
+            .with(|s| s.borrow_mut().as_mut().map_or((None, false), |s| (s.get(&a), s.refuses_from_le(&a))));
+        let outcome =
+            from_le_decision(why, u8::try_from(addr_type).unwrap_or(u8::MAX), key_type, older.map(|(_, t)| t), refused);
         crate::LINK_KEYS.with(|s| {
             let mut s = s.borrow_mut();
             let Some(s) = s.as_mut() else { return };
