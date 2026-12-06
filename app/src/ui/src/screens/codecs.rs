@@ -563,48 +563,42 @@ impl Render for Codecs {
     }
 }
 
-/// Both modes, the header of a device saved on both sides: each mode's
-/// switch (the mode it connects in first is the first card's, on the
-/// grid)
+/// The header of a device saved on both sides: how it connects, Classic,
+/// LE Audio or both (the side it connects in first is the first card's,
+/// on the grid; the other one is the fallback)
 fn dual_head(snap: &ipc::Snapshot, e: &AudioEntry) -> Option<AnyElement> {
     if !ui_model::profile::dual_mode_on(&snap.settings) {
         return None;
     }
     let modes = ui_model::profile::device_modes(&snap.settings, &e.address);
-    let use_side = |le: bool| {
-        let (on, other_on) = if le { (!modes.le_off, !modes.classic_off) } else { (!modes.classic_off, !modes.le_off) };
-        let address = e.address.clone();
-        ui::check(
-            SharedString::from(format!("use-{}-{}", if le { "le" } else { "classic" }, e.address)),
-            t(if le { "ui.codecs.use_le" } else { "ui.codecs.use_classic" }),
-            on,
-            on && !other_on,
-            move |v: &bool, _, cx| {
-                let (off, address) = (!*v, address.clone());
+    let current = match (modes.classic_off, modes.le_off) {
+        (false, true) => "classic",
+        (true, false) => "le",
+        _ => "both",
+    };
+    let choices = ["classic", "le", "both"]
+        .into_iter()
+        .map(|m| ui::Choice::new(m, t(&format!("ui.adapter.le_mode_{m}"))))
+        .collect();
+    let address = e.address.clone();
+    Some(
+        ui::segmented(
+            SharedString::from(format!("device-mode-{}", e.address)),
+            &current,
+            choices,
+            move |m: &&'static str, _, cx| {
+                let (m, address) = (*m, address.clone());
                 app::save_settings(
                     move |s| {
-                        let m = s.device_modes.entry(address.clone()).or_default();
-                        if le {
-                            m.le_off = off;
-                        } else {
-                            m.classic_off = off;
-                        }
+                        let d = s.device_modes.entry(address.clone()).or_default();
+                        d.classic_off = m == "le";
+                        d.le_off = m == "classic";
                     },
                     cx,
                 );
             },
         )
-    };
-    Some(
-        // One under the other, so the header keeps its width for the name
-        div()
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap(theme::S1)
-            .child(use_side(false))
-            .child(use_side(true))
-            .into_any_element(),
+        .into_any_element(),
     )
 }
 
@@ -1598,7 +1592,13 @@ impl DeviceCodecs {
         // when the device connects with LE Audio first (both modes, both
         // sides used: they can be dragged there)
         let mut le_banner = None;
-        if let Some(twin) = self.twin.clone() {
+        // A side the device does not use (its Classic / LE Audio / Both
+        // choice): its cards are not shown
+        let modes = ui_model::profile::device_modes(&snap.settings, &e.address);
+        if self.twin.is_some() && modes.classic_off {
+            cells.clear();
+        }
+        if let Some(twin) = self.twin.clone().filter(|_| !modes.le_off) {
             let drag = le_first.map(|_| LeDrag {
                 owner: weak.clone(),
                 device: self.key.clone(),

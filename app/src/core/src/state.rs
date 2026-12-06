@@ -2969,11 +2969,17 @@ impl CoreState {
     /// mode (made from the active one when it has none), when the device
     /// is saved that way and the other mode is used; None otherwise
     fn other_mode_profile(&self) -> Option<String> {
+        let name = self.snapshot().1.active_profile?;
+        self.other_mode_of(&name)
+    }
+
+    /// Both modes: the profile of `name`'s device in its other mode, as
+    /// [`Self::other_mode_profile`]
+    fn other_mode_of(&self, name: &str) -> Option<String> {
         let settings = self.service.settings();
         if !settings.dual_mode() {
             return None;
         }
-        let name = self.snapshot().1.active_profile?;
         let dir = self.config_dir();
         let mut list = profiles::load(&dir);
         let p = list.iter().find(|p| p.name == name)?.clone();
@@ -3766,6 +3772,20 @@ impl CoreState {
         let list = profiles::load(&dir);
         let p =
             list.iter().find(|p| p.name == name).ok_or_else(|| err("profile.not_found", "error.profile_not_found"))?;
+        // Both modes on an adapter known to have no LE Audio: the device's
+        // classic side at once, not after the LE Audio attempt times out
+        if p.le_audio
+            && !p.hearing_aid
+            && self.snapshot().1.adapter.le_audio == Some(false)
+            && let Some(classic) = self.other_mode_of(name)
+        {
+            tracing::info!(
+                "both modes: the adapter has no LE Audio; {} connects over classic ({})",
+                bluecaster_core::diag::quoted(name),
+                bluecaster_core::diag::quoted(&classic)
+            );
+            return self.start_profile_as(&classic, remember);
+        }
         // Auto-select for every device: Auto in the device's order, whatever
         // codec the profile chose
         let auto = (settings.auto_codec && !p.le_audio).then(|| p.as_auto());

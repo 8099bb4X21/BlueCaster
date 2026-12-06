@@ -238,8 +238,12 @@ pub struct Adapter {
     scroll: ScrollHandle,
     afh_anchor: ScrollAnchor,
     firmware_anchor: ScrollAnchor,
-    /// The tab shown: the adapters, or the settings for all of Bluetooth
+    /// The tab shown: the adapters, or the radio (settings for all of
+    /// Bluetooth and the channel map)
     tab: AdapterTab,
+    /// Diagnostics' channel map, while the radio tab shows (it asks the
+    /// core for the link's samples)
+    channel_map: Option<Entity<crate::screens::diagnostics::channel_map::ChannelMap>>,
     /// The section to bring into view once the page is laid out
     scroll_to: Option<AdapterSection>,
     route_arg: Option<AdapterSection>,
@@ -248,7 +252,8 @@ pub struct Adapter {
 }
 
 /// The tabs of Adapters: the adapters (as many as are plugged in), and the
-/// settings for all of Bluetooth, which would otherwise sit below them
+/// radio: the settings for all of Bluetooth, which would otherwise sit
+/// below them, and Diagnostics' channel map
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdapterTab {
     Adapters,
@@ -269,6 +274,10 @@ impl Adapter {
     /// Shows a tab
     pub fn select_tab(&mut self, tab: AdapterTab, cx: &mut Context<Self>) {
         self.tab = tab;
+        // The channel map asks for the link's samples only while it shows
+        if tab == AdapterTab::Adapters {
+            self.channel_map = None;
+        }
         cx.notify();
     }
 
@@ -368,6 +377,7 @@ impl Adapter {
             firmware_anchor: ScrollAnchor::for_handle(scroll.clone()),
             scroll,
             tab: route_arg.map_or(AdapterTab::Adapters, AdapterTab::of),
+            channel_map: None,
             scroll_to: route_arg,
             route_arg,
             drawn: false,
@@ -1452,7 +1462,7 @@ impl Render for Adapter {
 
         let tabs = vec![
             Choice::new(AdapterTab::Adapters, t("ui.nav.adapter")),
-            Choice::new(AdapterTab::Bluetooth, t("ui.adapter.tab_bluetooth")),
+            Choice::new(AdapterTab::Bluetooth, t("ui.diag.tab_radio")),
         ];
         page = page.child(ui::tab_bar(
             "adapter-tabs",
@@ -1461,7 +1471,16 @@ impl Render for Adapter {
             cx.listener(|this, tab: &AdapterTab, _, cx| this.select_tab(*tab, cx)),
         ));
         if self.tab == AdapterTab::Bluetooth {
-            page = page.children(self.shared_radio_section(&snap, cx)).child(self.afh_section(&snap, window, cx));
+            let map = self
+                .channel_map
+                .get_or_insert_with(|| {
+                    cx.new(|cx| crate::screens::diagnostics::channel_map::ChannelMap::new(window, cx))
+                })
+                .clone();
+            page = page
+                .children(self.shared_radio_section(&snap, cx))
+                .child(self.afh_section(&snap, window, cx))
+                .child(map);
         } else if adapter.adapters.is_empty() {
             if !adapter.hung {
                 page = page.child(ui::banner(
