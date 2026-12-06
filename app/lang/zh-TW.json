@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "新增後，耳機會透過此服務連線。",
   "ui.service.remove_title": "要移除 BlueCaster 服務嗎？",
   "ui.service.remove_text": "鍵盤和滑鼠將無法在登入畫面和系統管理員視窗中使用。",
+  "ui.service.unneeded": "鍵盤和滑鼠支援已關閉，因此不再需要此服務。",
   "ui.service.remove_data": "同時刪除此服務的設定和配對資訊",
   "ui.service.failed": "無法變更 BlueCaster 服務 (錯誤 %u)。",
   "ui.service.not_started": "BlueCaster 無法啟動服務設定。",

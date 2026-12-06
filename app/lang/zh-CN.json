@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "添加后，耳机将通过该服务连接。",
   "ui.service.remove_title": "要移除 BlueCaster 服务吗？",
   "ui.service.remove_text": "键盘和鼠标将无法在登录屏幕和管理员窗口中使用。",
+  "ui.service.unneeded": "键盘和鼠标支持已关闭，因此不再需要此服务。",
   "ui.service.remove_data": "同时删除该服务的设置和配对信息",
   "ui.service.failed": "无法更改 BlueCaster 服务（错误 %u）。",
   "ui.service.not_started": "BlueCaster 无法启动服务设置。",

@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "Después, los auriculares se conectan a través del servicio.",
   "ui.service.remove_title": "¿Quitar el servicio de BlueCaster?",
   "ui.service.remove_text": "Los teclados y ratones dejarán de funcionar en la pantalla de inicio de sesión y en las ventanas de administrador.",
+  "ui.service.unneeded": "La compatibilidad con teclado y ratón está desactivada, por lo que el servicio ya no es necesario.",
   "ui.service.remove_data": "Eliminar también la configuración y los emparejamientos del servicio",
   "ui.service.failed": "No se pudo cambiar el servicio de BlueCaster (error %u).",
   "ui.service.not_started": "BlueCaster no pudo iniciar la configuración del servicio.",

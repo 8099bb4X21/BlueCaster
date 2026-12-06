@@ -580,6 +580,7 @@
   "ui.service.add_headphones": "Bundan sonra kulaklıklarınız hizmet üzerinden bağlanır.",
   "ui.service.remove_title": "BlueCaster hizmeti kaldırılsın mı?",
   "ui.service.remove_text": "Klavye ve fareler oturum açma ekranında ve yönetici pencerelerinde çalışmaz hale gelir.",
+  "ui.service.unneeded": "Klavye ve fare desteği kapalı olduğundan hizmete artık gerek yok.",
   "ui.service.remove_data": "Hizmetin ayarlarını ve eşleştirmelerini de sil",
   "ui.service.failed": "BlueCaster hizmeti değiştirilemedi (hata %u).",
   "ui.service.not_started": "BlueCaster, hizmet kurulumunu başlatamadı.",
