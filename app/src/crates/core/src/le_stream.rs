@@ -589,6 +589,20 @@ fn classic_instead(config_dir: &std::path::Path, req: &StreamRequest) -> Option<
         return None;
     }
     crate::devices::save_classic_sides(config_dir, keys.entries());
+/// The LE Audio side of `address` goes: its services were read without the
+/// Audio Stream Control Service, and it never streamed (no PAC records kept
+/// from a stream). A device that streamed is kept: some show their LE Audio
+/// services only on one of their advertising addresses (Sony's WF-1000XM6:
+/// a nameless second address has the app's services only)
+fn drop_le_side(
+    devices: &[bt_host::LeDeviceInfo],
+    addr: [u8; 6],
+    address: &str,
+    streamed: &std::collections::BTreeMap<String, crate::devices::LePresets>,
+) -> bool {
+    no_le_audio(devices, addr) && streamed.get(&address.to_uppercase()).is_none_or(|p| p.sinks.is_empty())
+}
+
     Some(StreamRequest { le: None, codec: None, codec_forced: false, ..req.clone() })
 }
 
@@ -803,8 +817,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             // Its services read, and no Audio Stream Control Service: not
             // an LE Audio device (a classic headset's LE side for its app,
             // saved as one): that side is removed; both modes go on with
-            // the classic side
-            if no_le_audio(&host.le_devices(), req.device) {
+            // the classic side. One that streamed before is kept.
+            let le_devices = host.le_devices();
+            if drop_le_side(&le_devices, req.device, &addr, &crate::devices::load_le_presets(inner.config_dir())) {
                 tracing::info!("LE Audio: {addr} has no LE Audio service; its LE Audio side is removed");
                 if let Err(e) = crate::devices::remove_le(inner.config_dir(), &addr) {
                     tracing::warn!("LE Audio: removing the LE Audio side: {e}");
@@ -843,6 +858,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         Some(crate::le_channels::handle()),
     ) {
         Ok(a) => Some(a),
+            } else if no_le_audio(&le_devices, req.device) {
+                tracing::info!(
+                    "LE Audio: {addr} showed no LE Audio service this time, but it streamed before: its LE Audio side is kept"
+                );
         Err(e) => {
             tracing::error!("LE Audio: audio capture: {e}");
             host.le_stop_stream();
@@ -2488,6 +2507,16 @@ mod tests {
         assert_eq!(set_status_key(&[r], true, 0), "status.le_set_right");
         // No side reported, or both on one device
         assert_eq!(set_status_key(&[0], true, 0), "status.le_set_partial");
+        // Read without ASCS: dropped unless it streamed before (PAC
+        // records kept), as a WF-1000XM6 met on its nameless address
+        let address = "58:18:62:02:7A:D7";
+        let mut streamed = std::collections::BTreeMap::new();
+        assert!(drop_le_side(&[d(true, false)], addr, address, &streamed));
+        streamed.insert(address.into(), crate::devices::LePresets { sinks: vec![], mics: vec![] });
+        assert!(drop_le_side(&[d(true, false)], addr, address, &streamed));
+        streamed.insert(address.into(), crate::devices::LePresets { sinks: vec!["48_4_2".into()], mics: vec![] });
+        assert!(!drop_le_side(&[d(true, false)], addr, &address.to_lowercase(), &streamed));
+        assert!(!drop_le_side(&[d(true, true)], addr, address, &std::collections::BTreeMap::new()));
         assert_eq!(set_status_key(&[l | r], true, 0), "status.le_set_partial");
         // A CIS without audio: not known whose
         assert_eq!(set_status_key(&[l, r], false, 1), "status.le_no_audio");
