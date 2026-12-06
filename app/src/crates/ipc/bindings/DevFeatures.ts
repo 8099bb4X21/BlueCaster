@@ -21,7 +21,7 @@ shared_radio: boolean,
  */
 afh_blend: boolean, 
 /**
- * The codecs of developer mode (Opus 05, Samsung SSC)
+ * The codecs of developer mode (Opus 05)
  */
 developer_codecs: boolean, 
 /**

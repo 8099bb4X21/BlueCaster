@@ -488,7 +488,7 @@
   "ui.dev.group_devices": "Geräte",
   "ui.dev.group_updates": "Updates",
   "ui.dev.feature_afh_blend": "Modus „Kombiniert“ beim Meiden von WLAN-Kanälen",
-  "ui.dev.feature_developer_codecs": "Codecs Opus (PipeWire) und SSC",
+  "ui.dev.feature_developer_codecs": "Codec Opus (PipeWire)",
   "ui.dev.feature_pairing_keys": "Kopplungsschlüssel anzeigen",
   "ui.dev.feature_services": "Dienste anzeigen",
   "ui.dev.feature_chip_tools": "Chip-Tools",

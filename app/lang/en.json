@@ -488,7 +488,7 @@
   "ui.dev.group_devices": "Devices",
   "ui.dev.group_updates": "Updates",
   "ui.dev.feature_afh_blend": "Blend mode for avoiding Wi-Fi channels",
-  "ui.dev.feature_developer_codecs": "Opus (PipeWire) and SSC codecs",
+  "ui.dev.feature_developer_codecs": "Opus (PipeWire) codec",
   "ui.dev.feature_pairing_keys": "Show pairing keys",
   "ui.dev.feature_services": "Show services",
   "ui.dev.feature_chip_tools": "Chip tools",

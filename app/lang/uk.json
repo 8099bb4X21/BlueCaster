@@ -488,7 +488,7 @@
   "ui.dev.group_devices": "Пристрої",
   "ui.dev.group_updates": "Оновлення",
   "ui.dev.feature_afh_blend": "Режим «Поєднати» для уникнення каналів Wi-Fi",
-  "ui.dev.feature_developer_codecs": "Кодеки Opus (PipeWire) і SSC",
+  "ui.dev.feature_developer_codecs": "Кодек Opus (PipeWire)",
   "ui.dev.feature_pairing_keys": "Показувати ключі сполучення",
   "ui.dev.feature_services": "Показувати служби",
   "ui.dev.feature_chip_tools": "Інструменти для мікросхеми",

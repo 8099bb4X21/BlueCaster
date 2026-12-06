@@ -488,7 +488,7 @@
   "ui.dev.group_devices": "Cihazlar",
   "ui.dev.group_updates": "Güncelleştirmeler",
   "ui.dev.feature_afh_blend": "Wi-Fi kanallarından kaçınma için birleşik mod",
-  "ui.dev.feature_developer_codecs": "Opus (PipeWire) ve SSC codec'leri",
+  "ui.dev.feature_developer_codecs": "Opus (PipeWire) codec'i",
   "ui.dev.feature_pairing_keys": "Eşleştirme anahtarlarını göster",
   "ui.dev.feature_services": "Hizmetleri göster",
   "ui.dev.feature_chip_tools": "Yonga araçları",

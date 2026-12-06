@@ -488,7 +488,7 @@
   "ui.dev.group_devices": "デバイス",
   "ui.dev.group_updates": "アップデート",
   "ui.dev.feature_afh_blend": "Wi-Fi チャネル回避のブレンドモード",
-  "ui.dev.feature_developer_codecs": "Opus (PipeWire) と SSC コーデック",
+  "ui.dev.feature_developer_codecs": "Opus (PipeWire) コーデック",
   "ui.dev.feature_pairing_keys": "ペアリングキーを表示",
   "ui.dev.feature_services": "サービスを表示",
   "ui.dev.feature_chip_tools": "チップツール",

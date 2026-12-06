@@ -488,7 +488,7 @@
   "ui.dev.group_devices": "Устройства",
   "ui.dev.group_updates": "Обновления",
   "ui.dev.feature_afh_blend": "Смешанный режим обхода каналов Wi-Fi",
-  "ui.dev.feature_developer_codecs": "Кодеки Opus (PipeWire) и SSC",
+  "ui.dev.feature_developer_codecs": "Кодек Opus (PipeWire)",
   "ui.dev.feature_pairing_keys": "Показывать ключи сопряжения",
   "ui.dev.feature_services": "Показывать службы",
   "ui.dev.feature_chip_tools": "Инструменты для чипа",

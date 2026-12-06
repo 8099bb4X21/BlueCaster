@@ -488,7 +488,7 @@
   "ui.dev.group_devices": "设备",
   "ui.dev.group_updates": "更新",
   "ui.dev.feature_afh_blend": "避开 Wi-Fi 信道的综合模式",
-  "ui.dev.feature_developer_codecs": "Opus (PipeWire) 和 SSC 编解码器",
+  "ui.dev.feature_developer_codecs": "Opus (PipeWire) 编解码器",
   "ui.dev.feature_pairing_keys": "显示配对密钥",
   "ui.dev.feature_services": "显示服务",
   "ui.dev.feature_chip_tools": "芯片工具",

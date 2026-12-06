@@ -1641,7 +1641,7 @@ pub struct DevFeatures {
     pub shared_radio: bool,
     /// The AFH blend modes (Adapters > AFH)
     pub afh_blend: bool,
-    /// The codecs of developer mode (Opus 05, Samsung SSC)
+    /// The codecs of developer mode (Opus 05)
     pub developer_codecs: bool,
     /// The pairing keys in a device's pairing dialog
     pub pairing_keys: bool,

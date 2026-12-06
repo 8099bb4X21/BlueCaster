@@ -25,7 +25,7 @@
 | SBC XQ | up to 552 kbps | 44.1/48 kHz | 16 bit |
 | SBC | up to ~345 kbps | 44.1/48 kHz | 16 bit |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit |
-| SSC (Samsung, developer mode) | 192 kbps (96 kHz: 584) | 44.1/48/96 kHz | 16/24 bit |
+| SSC (Samsung) | 192 kbps (96 kHz: 584) | 44.1/48/96 kHz | 16/24 bit |
 
 ## Requirements
 
