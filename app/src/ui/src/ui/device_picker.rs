@@ -855,7 +855,13 @@ impl DevicePicker {
         // Audio Devices' own list: every device there is a paired audio
         // device, so only LE Audio and hearing aids are worth a tag
         let listed = self.props.manage && d.saved && !found_saved;
-        let kind = kind_tag(d).filter(|_| !listed || d.le_audio);
+        // A device saved on both sides is one card here, not an LE Audio
+        // device: Codecs says which sides it uses
+        let two_sided = listed && {
+            let core = self.core.read(cx);
+            core.snap().is_some_and(|s| ui_model::profile::has_both_sides(&s.devices, &d.address))
+        };
+        let kind = kind_tag(d).filter(|_| (!listed || d.le_audio) && !two_sided);
         // Both kinds for a device with both sides, whatever the Classic / LE
         // Audio / Both choice (it picks what a scan looks for)
         let both_sides = !listed && !d.hearing_aid && {

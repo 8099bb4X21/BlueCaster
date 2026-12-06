@@ -5,7 +5,7 @@
 use gpui_kit::{AnyElement, App, IntoElement as _, Task, Window};
 use ipc::{Crossfeed, CrossfeedSetting, Device};
 use ui_model::i18n::t;
-use ui_model::profile::{AudioEntry, audio_entries, device_key};
+use ui_model::profile::{AudioEntry, audio_entries, codecs_entries, device_key};
 
 use crate::app;
 use crate::screens::codecs::save_entry;
@@ -47,10 +47,41 @@ fn switched(cur: CrossfeedSetting, on: bool) -> CrossfeedSetting {
     CrossfeedSetting { enabled: on, ..cur }
 }
 
-/// Audio Devices' channels dialog: the device's crossfeed with its hint
-/// (developer mode only)
+/// Audio Devices' More settings: the device's crossfeed with its hint
+/// (developer mode only). A device with a classic and an LE Audio side has
+/// one card: the value of the side shown (else the other's), saved for both
+/// (the side that streams takes it), as Swap L/R is.
 pub fn device_field(device: &Device, cx: &App) -> Option<AnyElement> {
-    developer(cx).then(|| field_of(device_key(&device.address, device.le_audio), cx))?
+    if !developer(cx) {
+        return None;
+    }
+    let own = device_key(&device.address, device.le_audio);
+    let mut sides: Vec<AudioEntry> = codecs_entries(app::core(cx).read(cx).snap()?)
+        .into_iter()
+        .filter(|e| e.address.eq_ignore_ascii_case(&device.address) && !e.device.hearing_aid)
+        .collect();
+    // The side shown first
+    sides.sort_by_key(|e| e.key != own);
+    let cur = sides.iter().find_map(|e| e.profile.as_ref()).map(|p| p.crossfeed).unwrap_or_default();
+    let value = cur.in_force().unwrap_or(Crossfeed::Off);
+    if sides.is_empty() {
+        return None;
+    }
+    let id = ("crossfeed", own.bytes().fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(usize::from(b))));
+    Some(
+        ui::field(
+            t("ui.dev.crossfeed"),
+            Some(t("ui.dev.crossfeed_hint").into()),
+            None,
+            ui::select(id, &value, choices(), false, move |v: &Crossfeed, _, cx| {
+                for e in &sides {
+                    save(e, chosen(cur, *v), cx).detach();
+                }
+            }),
+            cx,
+        )
+        .into_any_element(),
+    )
 }
 
 /// What plays for the device of `key` (Off without a profile)

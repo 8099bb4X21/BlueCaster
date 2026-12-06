@@ -226,8 +226,10 @@ mod tests {
         let key = device_key(ADDR, true);
         cx.update(|cx| {
             assert!(!le_channels(&le_device(true), cx).is_empty());
-            // A classic device swaps its channels too; no earbud left alone
-            assert_eq!(le_channels(&le_device(false), cx).len(), 1);
+            // A classic device swaps its channels too; no earbud left alone.
+            // The crossfeed (developer mode) is the device's whichever side
+            // is shown: here the LE Audio side's profile
+            assert_eq!(le_channels(&le_device(false), cx).len(), 2);
             save(&key, |p| p.le_swap_channels = true, cx);
         });
         h.settle(cx);
