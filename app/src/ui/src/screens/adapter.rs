@@ -1,6 +1,7 @@
 //! Adapter: the USB Bluetooth adapters with their driver and firmware,
-//! WinUSB assign / restore, the chip for the firmware, sharing BLE
-//! peripherals with Windows (developer mode), and AFH.
+//! WinUSB assign / restore, the chip for the firmware, and AFH with the
+//! channel map. (Sharing BLE peripherals with Windows is on Tools >
+//! Peripherals: screens::shared_radio.)
 //!
 //! The rules (order, names, which controls a card shows) are in
 //! ui_model::view::adapter, tested there; this file draws them.
@@ -19,10 +20,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollAnchor, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, WindowVisibility, div, px,
 };
-use ipc::{
-    AdapterInfo, DiagInfo, DiagInfoParams, DriverKind, FirmwareFile, Method, NearbyLeDevice, ProbeResult, Settings,
-    Snapshot,
-};
+use ipc::{AdapterInfo, DiagInfo, DiagInfoParams, DriverKind, FirmwareFile, Method, ProbeResult, Snapshot};
 use ui_model::chips::{
     AdapterFirmware, ChipLabels, ChipStatus, LoaderOutcome, TagStatus, VendorFirmware, adapter_firmware_tag,
     build_chip_options, chip_status, loader_outcome, vendor_firmware,
@@ -37,11 +35,6 @@ use ui_model::view::adapter::{
     set_adapter_label, show_choice, status_text, status_tone, vendor_box,
 };
 use ui_model::view::developer::feature;
-use ui_model::view::shared_radio::{
-    SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, can_add_found, can_add_typed, found_line,
-    found_title, is_listed, link_for, listed_nearby, peer_line, peer_title, peers_full, peers_heading,
-    selected_adapter, shared_radio_banner, shared_radio_shown, unique_choices, with_peer, without_peer,
-};
 use ui_model::view::stream::hidden_by_hung;
 // Other screens use these (Setup, Auracast, the chip tools)
 pub use ui_model::view::adapter::{
@@ -52,7 +45,6 @@ pub use ui_model::view::adapter::{
 use crate::app::{self, AdapterSection, AppState, NoticeKind, RouteName};
 use crate::core::{Core, CoreEvent, WantKind};
 use crate::host;
-use crate::screens::diagnostics::sharing_panel::sharing_banner;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     WinusbMode, adapter_hung, error_panel, firmware_download, firmware_folder_button, winusb_dialog,
@@ -108,7 +100,7 @@ fn open_rename(a: AdapterInfo, window: &mut Window, cx: &mut App) {
 }
 
 /// An element id from a stable key (an adapter's instance ID)
-fn key_id(prefix: &str, key: &str) -> ElementId {
+pub(crate) fn key_id(prefix: &str, key: &str) -> ElementId {
     ElementId::Name(SharedString::from(format!("{prefix}-{key}")))
 }
 
@@ -145,29 +137,6 @@ pub fn tag(
     match title.filter(|t| !t.is_empty()) {
         Some(title) => d.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx)).into_any_element(),
         None => d.into_any_element(),
-    }
-}
-
-/// Share with Windows: a change of its settings, with the adapter it opens
-/// (the first on WinUSB until one is chosen: the core needs one)
-fn save_shared(patch: impl FnOnce(&mut Settings), cx: &App) {
-    let Some(snap) = app::core(cx).read(cx).snap() else { return };
-    let adapter = selected_adapter(&snap.settings, &adapter_choices(&snap.adapter.adapters));
-    app::save_settings(
-        move |s| {
-            s.shared_radio_adapter = adapter;
-            patch(s);
-        },
-        cx,
-    );
-}
-
-/// Share with Windows: a peripheral added to the end of the list (nothing
-/// when it is listed already or the list is full)
-fn add_shared_peer(address: String, name: String, cx: &App) {
-    let Some(peers) = app::core(cx).read(cx).snap().map(|s| s.settings.shared_radio_peers.clone()) else { return };
-    if let Some(next) = with_peer(&peers, &address, &name) {
-        save_shared(move |s| s.shared_radio_peers = next, cx);
     }
 }
 
@@ -232,9 +201,6 @@ pub struct Adapter {
     /// The placeholder last given to the channels box (its mode)
     afh_placeholder: Option<bool>,
     /// Share with Windows: the address box, the scan running, what it found
-    shared_input: Entity<InputState>,
-    shared_scanning: bool,
-    shared_found: Option<Vec<NearbyLeDevice>>,
     scroll: ScrollHandle,
     afh_anchor: ScrollAnchor,
     firmware_anchor: ScrollAnchor,
@@ -326,14 +292,6 @@ impl Adapter {
         })
         .detach();
 
-        let shared_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:11:22:33:44:55"));
-        cx.subscribe_in(&shared_input, window, |this: &mut Adapter, _, ev: &InputEvent, window, cx| match ev {
-            InputEvent::Change => cx.notify(),
-            InputEvent::PressEnter { .. } => this.add_typed_peer(window, cx),
-            _ => {}
-        })
-        .detach();
-
         // v1 checked the firmware again when its dialog got the focus back: the
         // files may have been placed through Open Config Folder meanwhile. On
         // opening the screen and every few seconds while it is in view as well,
@@ -370,9 +328,6 @@ impl Adapter {
             afh_channels: if manual { afh } else { String::new() },
             afh_manual: manual,
             afh_placeholder: None,
-            shared_input,
-            shared_scanning: false,
-            shared_found: None,
             afh_anchor: ScrollAnchor::for_handle(scroll.clone()),
             firmware_anchor: ScrollAnchor::for_handle(scroll.clone()),
             scroll,
@@ -512,174 +467,6 @@ impl Adapter {
             app::save_settings(move |s| s.afh = v.setting().to_owned(), cx);
         }
         cx.notify();
-    }
-
-    /// Share with Windows: a scan for BLE advertisers beside the classic stack
-    fn scan_shared(&mut self, cx: &mut Context<Self>) {
-        if self.shared_scanning {
-            return;
-        }
-        self.shared_scanning = true;
-        cx.notify();
-        let method = Method::SharedRadioScan { seconds: SHARED_SCAN_SECONDS };
-        let task = app::run(app::request::<Vec<NearbyLeDevice>>(method, cx), cx);
-        cx.spawn(async move |this: WeakEntity<Adapter>, cx: &mut AsyncApp| {
-            let found = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.shared_scanning = false;
-                if let Some(found) = found {
-                    this.shared_found = Some(listed_nearby(found));
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// The typed address added to the list, and the box emptied; nothing
-    /// while it is no address, listed already or the list is full
-    fn add_typed_peer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.shared_input.read(cx).value().to_string();
-        let addable = self.core.read(cx).snap().is_some_and(|s| can_add_typed(&s.settings.shared_radio_peers, &typed));
-        if addable {
-            add_shared_peer(typed, String::new(), cx);
-            self.shared_input.update(cx, |s, cx| s.set_value("", window, cx));
-        }
-    }
-
-    /// Share with Windows (experimental), in developer mode on a WinUSB
-    /// adapter: on or off, the adapter, the BLE peripherals Windows may use
-    /// on it (found by a scan, or typed), and where the shared radio is
-    fn shared_radio_section(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Option<Div> {
-        let s = &snap.settings;
-        let peers = &s.shared_radio_peers;
-        let choices = adapter_choices(&snap.adapter.adapters);
-        if !shared_radio_shown(feature(s, |f| f.shared_radio), !choices.is_empty(), peers.len()) {
-            return None;
-        }
-        let p = *cx.palette();
-        let selected = selected_adapter(s, &choices);
-        let full = peers_full(peers);
-        let status = snap.adapter.shared_radio.as_ref();
-
-        let toggle = ui::toggle(
-            "shared-radio",
-            t("ui.adapter.shared_on"),
-            Some(t("ui.adapter.shared_hint").into()),
-            s.shared_radio_enabled,
-            !s.shared_radio_enabled && !adapter_ok(&choices, &selected),
-            |v, _, cx| {
-                let v = *v;
-                save_shared(move |s| s.shared_radio_enabled = v, cx);
-            },
-            cx,
-        );
-        // The saved adapter, also while it is not on WinUSB (unplugged)
-        let mut options: Vec<Choice<String>> =
-            unique_choices(&choices).into_iter().map(|c| Choice::new(c.value, c.label)).collect();
-        if !selected.is_empty() && !options.iter().any(|c| c.value.eq_ignore_ascii_case(&selected)) {
-            options.push(Choice::new(selected.clone(), selected.clone()));
-        }
-        let adapter_select = ui::select("shared-adapter", &selected, options, false, |v: &String, _, cx| {
-            let v = v.clone();
-            save_shared(move |s| s.shared_radio_adapter = v, cx);
-        });
-        let scan = ui::button(
-            "shared-scan",
-            if self.shared_scanning { t("ui.adapter.shared_scanning") } else { t("ui.adapter.shared_scan") },
-            ButtonKind::Default,
-        )
-        .icon(icon(IconName::Search))
-        .loading(self.shared_scanning)
-        .disabled(self.shared_scanning || full)
-        .on_click(cx.listener(|this, _, _, cx| this.scan_shared(cx)));
-        let line = |text: String| {
-            div().text_size(theme::FS_SMALL).text_color(p.text_2).font_family(theme::FONT_MONO).child(text)
-        };
-        let entry = |title: String, under: String| {
-            div().flex().flex_col().flex_1().min_w_0().child(div().child(ui::text(title))).child(line(under))
-        };
-        let listed = peers.iter().map(|peer| {
-            let address = peer.address.clone();
-            ui::row().child(entry(peer_title(peer), peer_line(peer, link_for(status, &peer.address)))).child(
-                ui::icon_button(
-                    key_id("shared-remove", &peer.address),
-                    IconName::Delete,
-                    t!("ui.adapter.shared_remove", peer_title(peer)),
-                )
-                .on_click(move |_, _, cx| {
-                    let address = address.clone();
-                    save_shared(move |s| s.shared_radio_peers = without_peer(&s.shared_radio_peers, &address), cx);
-                }),
-            )
-        });
-        let found = self.shared_found.as_ref().map(|found| {
-            if found.is_empty() {
-                return ui::hint(t("ui.adapter.shared_found_none"), cx);
-            }
-            div().flex().flex_col().child(ui::hint(t("ui.adapter.shared_found"), cx)).children(found.iter().map(|d| {
-                let added = is_listed(peers, &d.address);
-                let (address, name) = (d.address.clone(), d.name.clone());
-                ui::row().child(entry(found_title(d), found_line(d))).child(
-                    ui::button(
-                        key_id("shared-add", &d.address),
-                        if added { t("ui.adapter.shared_added") } else { t("ui.adapter.shared_add") },
-                        ButtonKind::Default,
-                    )
-                    .icon(icon(if added { IconName::Checkmark } else { IconName::Add }))
-                    .disabled(!can_add_found(peers, d))
-                    .on_click(move |_, _, cx| add_shared_peer(address.clone(), name.clone(), cx)),
-                )
-            }))
-        });
-        let typed = self.shared_input.read(cx).value().to_string();
-        let typed_error = (!typed.trim().is_empty() && ui_model::format::parse_address(&typed).is_none())
-            .then(|| t("error.invalid_address_format").into());
-        let typed_field = ui::field_stacked(
-            t("ui.adapter.shared_peer"),
-            None,
-            typed_error,
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::S2)
-                .child(
-                    div().w(px(240.)).child(
-                        Input::new(&self.shared_input)
-                            .font_family(theme::FONT_MONO)
-                            .aria_label(t("ui.adapter.shared_peer")),
-                    ),
-                )
-                .child(
-                    ui::button("shared-add-typed", t("ui.adapter.shared_add"), ButtonKind::Default)
-                        .icon(icon(IconName::Add))
-                        .disabled(!can_add_typed(peers, &typed))
-                        .on_click(cx.listener(|this, _, window, cx| this.add_typed_peer(window, cx))),
-                ),
-            cx,
-        );
-
-        Some(
-            ui::section(t("ui.adapter.shared_radio"), None, cx)
-                .child(toggle)
-                .children(shared_radio_banner(s, status).map(|b| sharing_banner(b, cx)))
-                .child(ui::field(t("ui.adapter.shared_adapter"), None, None, adapter_select, cx))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(theme::S3)
-                        .pt(theme::S2)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(peers_heading(peers)))
-                        .child(scan),
-                )
-                .when(peers.is_empty(), |d| d.child(ui::hint(t("ui.adapter.shared_none"), cx)))
-                .child(div().flex().flex_col().children(listed))
-                .when(full, |d| d.child(ui::hint(t!("ui.adapter.shared_full", SHARED_RADIO_MAX_PEERS), cx)))
-                .children(found)
-                .child(typed_field),
-        )
     }
 
     fn head() -> Div {
@@ -1477,10 +1264,7 @@ impl Render for Adapter {
                     cx.new(|cx| crate::screens::diagnostics::channel_map::ChannelMap::new(window, cx))
                 })
                 .clone();
-            page = page
-                .children(self.shared_radio_section(&snap, cx))
-                .child(self.afh_section(&snap, window, cx))
-                .child(map);
+            page = page.child(self.afh_section(&snap, window, cx)).child(map);
         } else if adapter.adapters.is_empty() {
             if !adapter.hung {
                 page = page.child(ui::banner(

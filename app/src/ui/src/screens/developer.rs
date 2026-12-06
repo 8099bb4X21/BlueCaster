@@ -189,6 +189,8 @@ pub struct Developer {
     note: Entity<InputState>,
     marked: Option<u64>,
     hid: Entity<HidSection>,
+    /// Share with Windows, under the keyboards and mice
+    shared_radio: Entity<crate::screens::shared_radio::SharedRadio>,
     receiver: Option<Entity<ReceiverTest>>,
     auracast: Option<Entity<Auracast>>,
     tws: Option<Entity<Tws>>,
@@ -242,6 +244,7 @@ impl Developer {
             }
         }));
         let hid = cx.new(|cx| HidSection::new(window, cx));
+        let shared_radio = cx.new(|cx| crate::screens::shared_radio::SharedRadio::new(window, cx));
         let mut this = Developer {
             core,
             tab: Tab::Features,
@@ -255,6 +258,7 @@ impl Developer {
             note,
             marked: None,
             hid,
+            shared_radio,
             receiver: None,
             auracast: None,
             tws: None,
@@ -451,7 +455,7 @@ impl Developer {
     fn tools_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
         let shown = self.shown_tool(cx);
         let label = |tool: Tool| match tool {
-            Tool::Hid => t("ui.dev.hid_tab"),
+            Tool::Hid => t("ui.dev.peripherals_tab"),
             Tool::Auracast => t("ui.dev.auracast"),
             Tool::Tws => t("ui.dev.tws"),
             Tool::Receiver => t("receiver.title"),
@@ -466,7 +470,15 @@ impl Developer {
             cx.listener(|this, tool: &Tool, window, cx| this.select_tool(*tool, window, cx)),
         );
         let part: AnyElement = match shown {
-            Tool::Hid => self.hid.clone().into_any_element(),
+            // Peripherals: BlueCaster's own keyboards and mice, then Windows'
+            // (sharing)
+            Tool::Hid => div()
+                .flex()
+                .flex_col()
+                .gap(theme::S4)
+                .child(self.hid.clone())
+                .child(self.shared_radio.clone())
+                .into_any_element(),
             Tool::Receiver => self.receiver.clone().map_or_else(|| div().into_any_element(), |r| r.into_any_element()),
             Tool::Auracast => self.auracast.clone().map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
             Tool::Tws => self.tws.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
