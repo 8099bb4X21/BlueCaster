@@ -1,5 +1,6 @@
-//! An LE Audio device's channels on Audio Devices: left and right swapped,
-//! and, for a member of a set, what an earbud plays while the other one is
+//! A device's channels on Audio Devices: left and right swapped (classic
+//! and LE Audio), and, for a member of an LE Audio set, what an earbud
+//! plays while the other one is
 //! gone (Auto: its own side, as planned; Left; Right; Mono, the default). Kept in its
 //! profile (`le_swap_channels`, `le_alone_channel`); a stream of it takes a
 //! change in place, from the next frame.
@@ -10,7 +11,7 @@ use gpui_kit::{
 };
 use ipc::{Device, Profile};
 use ui_model::i18n::t;
-use ui_model::profile::{AudioEntry, audio_entries, device_key};
+use ui_model::profile::{AudioEntry, audio_entries, device_key, dual_mode_on, twin_of};
 
 use super::Choice;
 use crate::app;
@@ -79,23 +80,40 @@ fn in_set(device: &Device) -> bool {
     device.le_audio_set || !device.set_addresses.is_empty()
 }
 
-/// The settings of an LE Audio device (what an earbud alone plays only for
-/// a member of a set), each for one line with others; none for a classic one
-pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
-    if !device.le_audio {
-        return Vec::new();
+/// In Both modes, the other side of `device` (its classic or LE Audio
+/// entry of the same address)
+fn other_side(device: &Device, cx: &App) -> Option<Device> {
+    let snap = app::core(cx).read(cx).snap()?;
+    if !dual_mode_on(&snap.settings) {
+        return None;
     }
+    twin_of(&snap.devices, &device.address, device.le_audio).cloned()
+}
+
+/// A device's channel settings, each for one line with others: left and
+/// right swapped (classic and LE Audio; in Both modes saved for both sides,
+/// the one that streams takes it), and what an earbud alone plays (an LE
+/// Audio set only)
+pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
     let key = device_key(&device.address, device.le_audio);
+    let other = other_side(device, cx);
+    let le = if device.le_audio { Some(device.clone()) } else { other.clone() };
+    let le_key = le.as_ref().map(|d| device_key(&d.address, true));
     let profile = entry_of(&key, cx).and_then(|e| e.profile);
+    let le_profile = le_key.as_ref().and_then(|k| entry_of(k, cx)).and_then(|e| e.profile);
     let swapped = profile.as_ref().is_some_and(|p| p.le_swap_channels);
-    let alone = AloneChannel::of(profile.as_ref());
+    let alone = AloneChannel::of(le_profile.as_ref());
     let swap = {
-        let key = key.clone();
+        let keys: Vec<String> =
+            std::iter::once(key.clone()).chain(other.as_ref().map(|d| device_key(&d.address, d.le_audio))).collect();
         super::check("le-swap-channels", t("ui.profile.le_swap_channels"), swapped, false, move |v: &bool, _, cx| {
             let v = *v;
-            save(&key, move |p| p.le_swap_channels = v, cx);
+            for k in &keys {
+                save(k, move |p| p.le_swap_channels = v, cx);
+            }
         })
     };
+    let key = le_key.unwrap_or(key);
     let choices = AloneChannel::ALL.iter().map(|&c| Choice::new(c, c.label())).collect();
     let alone_select = super::select_labelled(
         "le-alone-channel",
@@ -110,7 +128,7 @@ pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
     );
     // Only a set has an earbud that can be left alone; its hint as the
     // label's tooltip, so that the EQ's whole line fits one row
-    let alone_field = in_set(device).then(|| {
+    let alone_field = le.as_ref().is_some_and(in_set).then(|| {
         div()
             .id("le-alone-field")
             .flex()
@@ -178,7 +196,8 @@ mod tests {
         let key = device_key(ADDR, true);
         cx.update(|cx| {
             assert!(!le_channels(&le_device(true), cx).is_empty());
-            assert!(le_channels(&le_device(false), cx).is_empty());
+            // A classic device swaps its channels too; no earbud left alone
+            assert_eq!(le_channels(&le_device(false), cx).len(), 1);
             save(&key, |p| p.le_swap_channels = true, cx);
         });
         h.settle(cx);
