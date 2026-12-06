@@ -34,6 +34,12 @@ use btstack_sys::LinkKeyStore;
 const MAX_LINK_KEYS: usize = 32;
 /// The classic keys LE pairings replaced (issue #671), beside the link keys
 const REPLACED_FILE: &str = "link_keys_replaced.txt";
+/// Which devices' keys came from an LE pairing, and which devices turned
+/// such a key down ([`LinkKeyStore::refuse_from_le`]), beside the link
+/// keys: one `XX-XX-XX-XX-XX-XX derived|refused` per line, no keys in it
+const FROM_LE_FILE: &str = "link_keys_from_le.txt";
+const DERIVED: &str = "derived";
+const REFUSED: &str = "refused";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkKeyEntry {
@@ -168,6 +174,49 @@ impl FileLinkKeyStore {
         Some(entry)
     }
 
+    /// The marks of [`FROM_LE_FILE`]: (address, mark)
+    fn le_key_marks(&self) -> Vec<([u8; 6], String)> {
+        let text = std::fs::read_to_string(self.path.with_file_name(FROM_LE_FILE)).unwrap_or_default();
+        text.lines()
+            .filter_map(|l| {
+                let mut w = l.split_whitespace();
+                Some((crate::events::parse_addr(w.next()?)?, w.next()?.to_string()))
+            })
+            .collect()
+    }
+
+    fn has_mark(&self, addr: &[u8; 6], mark: &str) -> bool {
+        self.le_key_marks().iter().any(|(a, m)| a == addr && m == mark)
+    }
+
+    /// Sets or clears `mark` of `addr`; the file is written only on a change
+    fn set_mark(&self, addr: &[u8; 6], mark: &str, on: bool) {
+        let mut marks = self.le_key_marks();
+        let had = marks.iter().any(|(a, m)| a == addr && m == mark);
+        if had == on {
+            return;
+        }
+        marks.retain(|(a, m)| !(a == addr && m == mark));
+        if on {
+            marks.push((*addr, mark.to_string()));
+        }
+        let text: String = marks
+            .iter()
+            .map(|(a, m)| {
+                let a: Vec<String> = a.iter().map(|b| format!("{b:02X}")).collect();
+                format!("{} {m}
+", a.join("-"))
+            })
+            .collect();
+        let path = self.path.with_file_name(FROM_LE_FILE);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&path, text) {
+            tracing::error!("link keys: cannot write {FROM_LE_FILE}: {e}");
+        }
+    }
+
     pub fn entries(&self) -> &[LinkKeyEntry] {
         &self.entries
     }
@@ -252,6 +301,8 @@ impl LinkKeyStore for FileLinkKeyStore {
             }
         }
         self.save();
+        // A key from a classic pairing (ctkd marks a derived one after this)
+        self.set_mark(addr, DERIVED, false);
         tracing::info!("link keys: stored the key of {}", crate::events::addr_str(addr));
         tracing::debug!("link keys: key type {key_type}, {} stored in all", self.entries.len());
         // The shared file keeps the latest key of each device
@@ -278,6 +329,7 @@ impl LinkKeyStore for FileLinkKeyStore {
                 }
             }
         }
+        self.set_mark(addr, DERIVED, false);
         // A forgotten or newly paired device has no use for an older key
         if self.remove_replaced(addr).is_some() {
             tracing::debug!("link keys: dropped the replaced key of {}", crate::events::addr_str(addr));
@@ -299,6 +351,26 @@ impl LinkKeyStore for FileLinkKeyStore {
         self.remove_replaced(addr).map(|e| (e.key, e.key_type))
     }
 
+    fn mark_from_le(&mut self, addr: &[u8; 6]) {
+        self.set_mark(addr, DERIVED, true);
+    }
+
+    fn is_from_le(&mut self, addr: &[u8; 6]) -> bool {
+        self.entries.iter().any(|e| &e.addr == addr) && self.has_mark(addr, DERIVED)
+    }
+
+    fn refuse_from_le(&mut self, addr: &[u8; 6]) {
+        self.set_mark(addr, REFUSED, true);
+        tracing::info!(
+            "link keys: {} turned down the key its LE pairing gave: later LE pairings leave its classic key alone",
+            crate::events::addr_str(addr)
+        );
+    }
+
+    fn refuses_from_le(&mut self, addr: &[u8; 6]) -> bool {
+        self.has_mark(addr, REFUSED)
+    }
+
     fn at(&self, index: usize) -> Option<([u8; 6], [u8; 16], i32)> {
         self.entries.get(index).map(|e| (e.addr, e.key, e.key_type))
     }
@@ -307,6 +379,31 @@ impl LinkKeyStore for FileLinkKeyStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_from_le_is_marked_until_a_classic_pairing_and_a_refusal_stays() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-lk-from-le-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut store = FileLinkKeyStore::open(&dir.join("link_keys.txt"));
+        let addr = [1, 2, 3, 4, 5, 6];
+        assert!(!store.is_from_le(&addr));
+        store.put(&addr, &[1; 16], 7);
+        store.mark_from_le(&addr);
+        assert!(store.is_from_le(&addr));
+        // A file opened again reads the mark
+        assert!(FileLinkKeyStore::open(&dir.join("link_keys.txt")).is_from_le(&addr));
+        store.refuse_from_le(&addr);
+        assert!(store.refuses_from_le(&addr));
+        // A classic pairing's key is not from LE; the refusal stays
+        store.put(&addr, &[2; 16], 7);
+        assert!(!store.is_from_le(&addr));
+        assert!(store.refuses_from_le(&addr));
+        store.mark_from_le(&addr);
+        store.delete(&addr);
+        assert!(!store.is_from_le(&addr));
+        assert!(store.refuses_from_le(&addr));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_replaced_key_is_kept_once_and_goes_with_the_device() {

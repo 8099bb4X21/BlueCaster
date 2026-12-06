@@ -1875,6 +1875,8 @@ impl BtHost {
         let mut crossed = false;
         let mut paged_again = false;
         let mut older_key_tried = false;
+        // The key that just failed is one an LE pairing derived
+        let mut failed_key_from_le = false;
         let mut attempt = 1;
         loop {
             // A link already up: the one a codec switch kept, which the
@@ -1936,10 +1938,22 @@ impl BtHost {
                 // before pairing again, which needs pairing mode.
                 if !older_key_tried {
                     older_key_tried = true;
+                    // JBL Tour Pro 3 agree to a derived key over LE and turn
+                    // it down here: remembered, so their next LE pairing
+                    // leaves the classic key alone
+                    failed_key_from_le = self
+                        .call(Duration::from_secs(2), move |_, s| s.refuse_link_key_from_le(&addr))
+                        .unwrap_or(false);
+                    if failed_key_from_le {
+                        tracing::warn!(
+                            "authentication failed with the link key an LE pairing gave: LE pairings of this device no longer replace its classic key"
+                        );
+                    }
                     let restored = self
                         .call(Duration::from_secs(2), move |_, s| s.restore_replaced_link_key(&addr))
                         .unwrap_or(false);
                     if restored {
+                        failed_key_from_le = false;
                         tracing::warn!(
                             "authentication failed with the link key an LE pairing gave: trying the older one again"
                         );
@@ -1964,6 +1978,12 @@ impl BtHost {
                         key
                     })
                     .flatten();
+                if failed_key_from_le {
+                    // Not stored again when the pairing fails: the device
+                    // does not take it, and with no key it pairs once in
+                    // pairing mode
+                    *dropped = None;
+                }
                 on_retry(attempt + 1, CONNECT_ATTEMPTS);
                 self.drop_acl_link(Duration::from_secs(5));
                 continue;
