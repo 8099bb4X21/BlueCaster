@@ -213,7 +213,9 @@ pub enum Tool {
 pub fn tools(s: &Settings) -> Vec<Tool> {
     let f = &s.dev_features;
     [
-        (Tool::Hid, f.peripherals),
+        // Also while keyboards and mice are on from before Peripherals
+        // existed: their devices stay reachable
+        (Tool::Hid, f.peripherals || s.hid_host),
         (Tool::Auracast, f.auracast),
         (Tool::Tws, f.tws),
         (Tool::Receiver, f.receiver_test),
@@ -514,6 +516,10 @@ mod tests {
         assert_eq!(s.dev_features, DevFeatures::default());
         assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed || f.pairing_keys));
         assert!(tools(&s).is_empty());
+        // Keyboards and mice on from before: their page stays
+        s.hid_host = true;
+        assert_eq!(tools(&s), [Tool::Hid]);
+        s.hid_host = false;
         s.dev_features = DevFeatures::ALL_ON;
         assert!(developer_codecs(&s) && feature(&s, |f| f.crossfeed && f.pairing_keys));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Auracast, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::Measure]);
