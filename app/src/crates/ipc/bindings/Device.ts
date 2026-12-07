@@ -46,7 +46,8 @@ le_presets: Array<string>, le_mic_presets: Array<string>,
 codecs_on_request: Array<string>, 
 /**
  * Codec keys among `codecs` the device does not list but streams with:
- * one asked for anyway that started, or one the user marked (issue #86)
+ * one asked for anyway that played for a while, or one the user marked;
+ * never one it lists now (issue #86)
  */
 codecs_assumed: Array<string>, 
 /**

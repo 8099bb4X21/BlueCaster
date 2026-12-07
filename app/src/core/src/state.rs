@@ -1260,13 +1260,14 @@ fn saved_devices(
                     lhdcv5_low_latency: k.lhdcv5_low_latency,
                 })
                 .collect();
-            // Not listed but streamed with (or marked by the user): offered
-            for k in &c.assumed {
+            // Not listed but streamed with (or marked by the user): offered.
+            // A mark on a codec it lists now stays stored, not shown.
+            d.codecs_assumed = c.assumed_unlisted();
+            for k in &d.codecs_assumed {
                 if !d.codecs.contains(k) {
                     d.codecs.push(k.clone());
                 }
             }
-            d.codecs_assumed = c.assumed.clone();
             // By the vendor of its Device ID, never by its name
             if c.ldac_on_request() {
                 d.codecs_on_request = vec!["ldac".to_string()];
@@ -4994,10 +4995,13 @@ impl CoreState {
                         format!("codec \"{codec}\""),
                     ));
                 };
-                if self.service.set_assumed(&address, kind, on) {
+                // False: nothing changed, also for a device with no record or
+                // whose codecs are not known yet, SBC, and a codec it lists
+                let changed = self.service.set_assumed(&address, kind, on);
+                if changed {
                     self.refresh_devices();
                 }
-                Ok(Value::Null)
+                Ok(Value::Bool(changed))
             }
             Method::DeviceRename { address, name, le_audio } => {
                 let name = name.trim();
@@ -7993,6 +7997,13 @@ mod tests {
         let list = saved_devices(&dir, &scanned, &codecs);
         assert_eq!(list[0].codecs, ["sbc", "aac", "ldac"]);
         assert_eq!(list[0].codecs_assumed, ["ldac"]);
+        // Listed again (another connection mode): no switch, mark kept
+        let c = codecs.get_mut("AA:BB:CC:DD:EE:FF").unwrap();
+        c.keys = vec!["sbc".into(), "aac".into(), "ldac".into()];
+        let list = saved_devices(&dir, &scanned, &codecs);
+        assert_eq!(list[0].codecs, ["sbc", "aac", "ldac"]);
+        assert!(list[0].codecs_assumed.is_empty());
+        assert_eq!(codecs["AA:BB:CC:DD:EE:FF"].assumed, ["ldac"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -492,9 +492,10 @@ pub struct KnownCodecs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor: Option<String>,
     /// Codec keys it does not list but streams with: one asked for anyway
-    /// that started, or one the user marked on its card. Each connection
-    /// takes them as listed ([`with_assumed`]), so Auto and Home's list have
-    /// them too. Sony WF-1000XM6 in their LE Audio mode list SBC and AAC
+    /// that played for a while ([`ASSUMED_AFTER`]), or one the user marked
+    /// on its card. Each connection takes those it does not list then as
+    /// listed ([`with_assumed`]), so Auto and Home's list have them too; one
+    /// it refuses loses the mark ([`run`]). Sony WF-1000XM6 in their LE Audio mode list SBC and AAC
     /// only, yet take LDAC on the SBC endpoint; after a reset they list LDAC
     /// again only once each of their connection modes (Quality, Stability,
     /// LE Audio) was chosen in Sony's app. Kept until the record is cleared.
@@ -515,6 +516,31 @@ pub fn with_assumed(remote: RemoteCaps, assumed: &[CodecKind]) -> RemoteCaps {
 }
 
 impl KnownCodecs {
+    /// `kind` taken as listed (`on`), or no longer; whether it changed. Not
+    /// before the device's codecs are known, never SBC (every device's), and
+    /// never a codec it lists: a mark kept from before stays for when it
+    /// stops listing it again (a change of its connection mode)
+    pub fn set_assumed(&mut self, kind: CodecKind, on: bool) -> bool {
+        let key = kind.key();
+        if self.keys.is_empty() || kind == CodecKind::Sbc || self.keys.iter().any(|k| k == key) {
+            return false;
+        }
+        if self.assumed.iter().any(|c| c == key) == on {
+            return false;
+        }
+        self.assumed.retain(|c| c != key);
+        if on {
+            self.assumed.push(key.to_string());
+        }
+        true
+    }
+
+    /// The codecs it does not list but streams with: a mark on one it lists
+    /// now is left out
+    pub fn assumed_unlisted(&self) -> Vec<String> {
+        self.assumed.iter().filter(|a| !self.keys.contains(a)).cloned().collect()
+    }
+
     /// What a device offered, from its capabilities
     pub fn of(remote: &caps::RemoteCaps) -> KnownCodecs {
         KnownCodecs {
@@ -1844,7 +1870,59 @@ impl Drop for StreamedMark<'_> {
 }
 
 /// The session thread. Returns when stopped or on an error (state reported).
+/// A device that refused a codec it does not list but was taken as listed
+/// ([`KnownCodecs::assumed`]) loses the mark and is connected again with
+/// the codecs it lists: each round clears one mark, so this ends.
 pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
+    let again = std::cell::Cell::new(false);
+    loop {
+        session(inner, req.clone(), &again);
+        if !again.take() {
+            break;
+        }
+        if inner.stop_requested() {
+            inner.notify(StreamState::Idle, Msg::new("status.ready"));
+            break;
+        }
+    }
+}
+
+/// How long a codec taken though not listed streams before it counts as one
+/// the device plays ([`KnownCodecs::assumed`]). A sink may accept the
+/// configuration and START yet play nothing: the user stops such a stream
+/// soon, so a stop without an error does not count by itself.
+const ASSUMED_AFTER: Duration = Duration::from_secs(30);
+
+/// A codec asked for though not listed ([`KnownCodecs::assumed`]) that
+/// waits to be recorded: once it has streamed [`ASSUMED_AFTER`] without a
+/// break (a lost connection starts the count again)
+#[derive(Debug)]
+struct AssumedOnce {
+    kind: Option<CodecKind>,
+    since: Option<Instant>,
+}
+
+impl AssumedOnce {
+    fn new(kind: Option<CodecKind>, now: Instant) -> Self {
+        AssumedOnce { kind, since: Some(now) }
+    }
+
+    /// The codec to record, once
+    fn tick(&mut self, streaming: bool, now: Instant) -> Option<CodecKind> {
+        if !streaming {
+            self.since = None;
+            return None;
+        }
+        let since = *self.since.get_or_insert(now);
+        if now.duration_since(since) < ASSUMED_AFTER {
+            return None;
+        }
+        self.kind.take()
+    }
+}
+
+/// One connection of [`run`]; `again` set: connect anew
+fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>) {
     let addr = bt_host::addr_str(&req.device);
     tracing::info!(
         "stream: device {addr} codec {} quality {:?} bit depth {} rate {} source {}",
@@ -2030,9 +2108,6 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
     }
     inner.record_codecs(&addr, KnownCodecs::of(&remote));
-    // What it streamed with before though it does not list it
-    let assumed = inner.assumed_codecs(&addr);
-    remote = with_assumed(remote, &assumed);
     records = Records::Asking(inner.learn_services(host.clone(), req.device, records.take_known()));
     tracing::info!("device connected, choosing the codec");
     tracing::debug!(
@@ -2044,6 +2119,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         remote.aptx_adaptive
     );
     tracing::trace!("codec: device capabilities {remote:?}");
+    // What it streamed with before though it does not list it: logged
+    // apart from what it lists (with_assumed)
+    let assumed: Vec<CodecKind> = inner.assumed_codecs(&addr).into_iter().filter(|&k| !remote.has(k)).collect();
+    remote = with_assumed(remote, &assumed);
     if stopped() {
         host.disconnect();
         return inner.notify(StreamState::Idle, Msg::new("status.ready"));
@@ -2326,9 +2405,20 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 tracing::error!("{e}");
             }
             host.disconnect();
+            // A codec it does not list, taken as listed: it is no longer,
+            // and the next connection goes by what the device lists
+            let taken = assumed.contains(&kind);
+            if taken && !stopped() && inner.set_assumed(&addr, kind, false) {
+                tracing::warn!(
+                    "codec: the device refused {}, which it does not list; connecting again with the codecs it lists",
+                    kind.name()
+                );
+                again.set(true);
+                return inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
+            }
             // What the user chose beyond what the device lists: say so, and
             // how to get sound back (issue #86)
-            let msg = if forced.is_some() {
+            let msg = if forced.is_some() || taken {
                 Msg::codec_stop("error.codec_unsupported_refused", kind, CodecStopKind::Unsupported)
             } else if unlisted.is_some() {
                 Msg::codec_stop("error.codec_unlisted_refused", kind, CodecStopKind::SettingsUnsupported)
@@ -2411,11 +2501,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
 
     tracing::debug!("stream: started {} ms after the request", session_start.elapsed().as_millis());
-    // Asked for though not listed, and it streams: taken as listed from now
-    // on (Home's list, Auto), until the record is cleared
-    if forced == Some(kind) {
-        inner.set_assumed(&addr, kind, true);
-    }
+    // Asked for though not listed: taken as listed from now on (Home's list,
+    // Auto) once it has played for a while, not on START
+    let mut assumed_once = AssumedOnce::new(forced.filter(|&k| k == kind), Instant::now());
     inner.notify(StreamState::Streaming, fallback_text.clone().unwrap_or_else(|| Msg::new("status.connected")));
     let mut info = StreamInfo {
         codec: kind.name().into(),
@@ -2559,6 +2647,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
         if let Some(v) = volume.as_mut() {
             v.tick(true, &*host);
+        }
+        if let Some(k) = assumed_once.tick(inner.state() == StreamState::Streaming, Instant::now()) {
+            inner.set_assumed(&addr, k, true);
         }
         output_mute.tick(req.mutes_output(&current_source));
         inner.remember_volume(&addr, host.remote_volume());
@@ -3284,6 +3375,47 @@ mod tests {
         // One it lists stays as listed
         assert_eq!(with_assumed(remote.clone(), &[CodecKind::Aac]), remote);
         assert_eq!(with_assumed(remote.clone(), &[]), remote);
+    }
+
+    #[test]
+    fn only_an_unlisted_codec_of_a_known_device_is_marked() {
+        // Never connected: nothing known, nothing marked
+        let mut c = KnownCodecs::default();
+        assert!(!c.set_assumed(CodecKind::Ldac, true));
+        assert!(c.assumed.is_empty());
+        c.keys = vec!["sbc".into(), "aac".into()];
+        // SBC is every device's, AAC it lists
+        assert!(!c.set_assumed(CodecKind::Sbc, true));
+        assert!(!c.set_assumed(CodecKind::Aac, true));
+        assert!(c.set_assumed(CodecKind::Ldac, true));
+        assert!(!c.set_assumed(CodecKind::Ldac, true));
+        assert_eq!(c.assumed, ["ldac"]);
+        assert_eq!(c.assumed_unlisted(), ["ldac"]);
+        // Listed again: the mark stays stored, not offered as one to switch
+        c.keys.push("ldac".into());
+        assert!(c.assumed_unlisted().is_empty());
+        assert!(!c.set_assumed(CodecKind::Ldac, false));
+        assert_eq!(c.assumed, ["ldac"]);
+        c.keys.pop();
+        assert!(c.set_assumed(CodecKind::Ldac, false));
+        assert!(c.assumed.is_empty());
+    }
+
+    #[test]
+    fn a_codec_is_taken_as_listed_once_it_has_played_for_a_while() {
+        let t0 = Instant::now();
+        let mut once = AssumedOnce::new(Some(CodecKind::Ldac), t0);
+        assert_eq!(once.tick(true, t0 + Duration::from_secs(5)), None);
+        // A lost connection starts the count again
+        assert_eq!(once.tick(false, t0 + Duration::from_secs(20)), None);
+        assert_eq!(once.tick(true, t0 + Duration::from_secs(25)), None);
+        assert_eq!(once.tick(true, t0 + Duration::from_secs(40)), None);
+        assert_eq!(once.tick(true, t0 + Duration::from_secs(55)), Some(CodecKind::Ldac));
+        // Once
+        assert_eq!(once.tick(true, t0 + Duration::from_secs(90)), None);
+        // Nothing asked for beyond the list: nothing to record
+        let mut none = AssumedOnce::new(None, t0);
+        assert_eq!(none.tick(true, t0 + Duration::from_secs(90)), None);
     }
 
     #[test]

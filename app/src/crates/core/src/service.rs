@@ -1814,19 +1814,17 @@ impl Inner {
     }
 
     /// A codec the device does not list taken as listed from now on (`on`),
-    /// or no longer. Whether it changed.
+    /// or no longer ([`stream::KnownCodecs::set_assumed`]). Whether it
+    /// changed: never for a device with no record.
     pub fn set_assumed(&self, addr: &str, kind: codec::CodecKind, on: bool) -> bool {
         let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = known.entry(addr.to_uppercase()).or_default();
-        let key = kind.key();
-        if entry.assumed.iter().any(|c| c == key) == on {
+        let Some(entry) = known.get_mut(&addr.to_uppercase()) else {
+            return false;
+        };
+        if !entry.set_assumed(kind, on) {
             return false;
         }
-        entry.assumed.retain(|c| c != key);
-        if on {
-            entry.assumed.push(key.to_string());
-        }
-        tracing::info!("codecs of {addr}: {} {} as listed", kind.name(), if on { "taken" } else { "no longer taken" });
+        tracing::info!("codecs: {} {} as listed", kind.name(), if on { "taken" } else { "no longer taken" });
         self.save_codecs(&known);
         true
     }
@@ -2706,14 +2704,14 @@ impl Service {
         self.inner.known_le_sets(self.host().as_deref())
     }
 
-    /// Forgets what a device offered, and that it was asked for Hi-Res: its
-    /// next connection reads and asks again (issue #237). False: nothing kept.
     /// A codec the device does not list taken as listed, or no longer
     /// ([`Inner::set_assumed`]); whether it changed
     pub fn set_assumed(&self, address: &str, kind: codec::CodecKind, on: bool) -> bool {
         self.inner.set_assumed(address, kind, on)
     }
 
+    /// Forgets what a device offered, and that it was asked for Hi-Res: its
+    /// next connection reads and asks again (issue #237). False: nothing kept.
     pub fn forget_device_codecs(&self, address: &str) -> bool {
         let mut known = self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner());
         if known.remove(&address.to_uppercase()).is_none() {

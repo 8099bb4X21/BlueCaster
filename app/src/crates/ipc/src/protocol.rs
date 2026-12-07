@@ -428,7 +428,8 @@ pub struct Device {
     #[serde(default)]
     pub codecs_on_request: Vec<String>,
     /// Codec keys among `codecs` the device does not list but streams with:
-    /// one asked for anyway that started, or one the user marked (issue #86)
+    /// one asked for anyway that played for a while, or one the user marked;
+    /// never one it lists now (issue #86)
     #[serde(default)]
     pub codecs_assumed: Vec<String>,
     /// An LE Audio entry (experimental; le_audio_devices.txt and the LE
@@ -2857,7 +2858,9 @@ pub enum Method {
     #[serde(rename = "device.forget_codecs")]
     DeviceForgetCodecs { address: String },
     /// Takes a codec the classic device does not list as listed (`on`), or
-    /// no longer: its next connection may stream with it, Auto included
+    /// no longer: its next connection may stream with it, Auto included.
+    /// Returns whether it changed: false for a device whose codecs are not
+    /// known yet, SBC, and a codec the device lists
     #[serde(rename = "device.codec_assumed")]
     DeviceCodecAssumed { address: String, codec: String, on: bool },
     /// Adds or replaces a profile (`original_name`: the one renamed)

@@ -794,7 +794,8 @@ pub fn hide_toggle(address: &str, card: &'static str, hidden: bool, cx: &App) ->
 /// A codec's "Works with this device" (Device.codecs_assumed): the device
 /// does not list it, but its next connection takes it as listed (Home's
 /// list and Auto have it). The core sets it by itself once the codec, asked
-/// for anyway, streamed.
+/// for anyway, has played for a while, and clears it when the device
+/// refuses it.
 pub fn assumed_toggle(address: &str, card: &'static str, on: bool, cx: &App) -> Div {
     let address = address.trim().to_uppercase();
     let codec = ui_model::codecs::codec_key(card).to_owned();

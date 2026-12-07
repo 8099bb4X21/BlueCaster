@@ -541,7 +541,10 @@ fn a_codec_streamed_with_but_not_listed_has_its_switch() {
     assert_eq!(assumed_switch("aac", &listed, &assumed), None);
     assert_eq!(assumed_switch("sbc", &listed, &none), None);
     // Not listed: can be marked
-    assert_eq!(assumed_switch("aptxad_ll", &listed, &none), Some(false));
+    assert_eq!(assumed_switch("aptxadll", &listed, &none), Some(false));
+    // aptX Adaptive LL is aptX Adaptive's: listed with it
+    let adaptive: Vec<String> = ["sbc", "aptxad"].map(String::from).to_vec();
+    assert_eq!(assumed_switch("aptxadll", &adaptive, &none), None);
     // Never connected: not known yet
     assert_eq!(assumed_switch("ldac", &none, &none), None);
 }
