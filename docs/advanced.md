@@ -93,6 +93,10 @@ Turning developer mode off restores the defaults.
 
 Streams to the measuring receiver on another PC, and compares what was sent with what arrived (see [Peer Receiver Test](#receiver)).
 
+### A2DP sink {#developer-sink}
+
+Plays a phone or another PC through this PC, as a Bluetooth speaker does (see [A2DP Sink](#a2dp-sink)).
+
 ### Chip {#developer-chip}
 
 - Runs a chip script on an adapter with WinUSB: requests to the chip, typed in or loaded from a file.
@@ -396,6 +400,24 @@ Notes:
 - While the tool runs, the receiver's adapter is not available to that PC's own Bluetooth stack.
 - Discovery uses a UDP broadcast on port 51201, so both PCs must be on the same network segment. Otherwise, enter the address.
 - See `tools/linux_sink/README.md` for all options and the statistics protocol.
+
+## A2DP Sink {#a2dp-sink}
+
+A phone or another PC streams to BlueCaster, and the audio plays on a Windows output.
+
+- Turn on **Developer > Features > A2DP sink**, then turn on **Receive audio** in **Tools > A2DP sink**.
+- For 3 minutes, other devices find the PC as an audio receiver. Pair and connect from the phone. A device that paired before can connect later while the tool is on.
+- Choose the output in the tool. The default output is used otherwise.
+- The phone's volume sets the playback volume (AVRCP absolute volume).
+- The codecs: SBC (with SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 and SSC. BlueCaster has no decoder for LDAC, LHDC V5 or aptX Adaptive, so it doesn't offer them.
+- A stream to headphones keeps running while the tool receives. Both share one adapter's airtime: with a high bit rate codec on both, either stream may stutter. A lower quality for the headphones helps.
+- Turning the tool off disconnects the device and makes the PC undiscoverable again. Restarting BlueCaster or Bluetooth turns it off too.
+- The tool shows the codec, bit rate, volume, buffer, and counts of lost packets, underruns (audio that came too late) and decoder errors.
+
+From the command line: `bluecaster-core.exe --cli --a2dp-sink`, optionally with `--sink-output <file>.wav` or beside a stream (`-d <address>`).
+
+{: .warning }
+While the tool is on, any nearby device can pair with the PC without a confirmation. Turn it off when you're done.
 
 ## Services and Pairing Keys {#shared-pairing}
 
