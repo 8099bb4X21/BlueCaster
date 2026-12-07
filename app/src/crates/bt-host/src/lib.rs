@@ -41,6 +41,7 @@ pub mod rfcomm;
 pub mod script;
 pub mod sdp_services;
 mod shared;
+pub mod sink;
 pub mod stall_watch;
 pub mod stats;
 pub mod voice;
@@ -550,6 +551,8 @@ pub enum HostEvent {
     VoiceCodecs(Vec<&'static str>),
     /// A keyboard or mouse of the HID host (experimental)
     Hid(HidEvent),
+    /// The A2DP sink tool's state changed ([`BtHost::sink_state`])
+    Sink,
 }
 
 /// Settings and readings shared with the BTstack thread without locks
@@ -2271,6 +2274,29 @@ impl BtHost {
             let (enabled, acl) = (app.setup.voice, app.hfp_acl);
             app.voice.set_max_codec(s, enabled, acl, max)
         });
+    }
+
+    /// Turns the A2DP sink tool on ([`sink`]): other devices can find the
+    /// PC for `setup.visible`, connect and stream to it; the media packets
+    /// go to `setup.media`. The source's state lives in the returned
+    /// [`sink::SinkShared`]. None when the stack did not answer.
+    pub fn sink_enable(&self, setup: sink::SinkSetup) -> Option<Arc<sink::SinkShared>> {
+        self.call(JOB_TIMEOUT, move |app, s| {
+            let events = app.events.clone();
+            app.sink.enable(s, setup, &events);
+            app.sink.shared.clone()
+        })
+    }
+
+    /// Turns the A2DP sink tool off: a source's connection closes, the
+    /// stack offers what it did before
+    pub fn sink_disable(&self) {
+        self.call(JOB_TIMEOUT, |app, s| app.sink.disable(s, app::CLASS_OF_DEVICE, app::TARGET_FEATURES));
+    }
+
+    /// The A2DP sink tool's state
+    pub fn sink_state(&self) -> Option<sink::SinkState> {
+        self.call(JOB_TIMEOUT, |app, _| app.sink.shared.state())
     }
 
     /// The stack offers HFP audio ([`HostConfig::voice`])

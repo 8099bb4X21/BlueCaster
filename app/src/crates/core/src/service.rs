@@ -1451,6 +1451,10 @@ impl Inner {
                     HostEvent::ConnectionLost | HostEvent::TransportFailed => {
                         tracing::debug!("host event: {e:?}");
                     }
+                    // The A2DP sink tool (developer mode)
+                    HostEvent::Sink => {
+                        tracing::trace!("host event: sink");
+                    }
                     // The headset microphone: the session acts on it
                     HostEvent::Voice(v) => {
                         tracing::debug!("host event: voice {v:?}");

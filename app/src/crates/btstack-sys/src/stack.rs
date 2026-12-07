@@ -595,6 +595,74 @@ impl Stack {
         (seid != 0).then_some(seid)
     }
 
+    // ---- A2DP sink tool (developer mode) ----
+
+    /// The sink's media handler and configuration check: once per stack,
+    /// before the first [`Stack::sink_endpoint`]
+    pub fn sink_init(&self) {
+        // SAFETY: on the BTstack thread after a2dp_source_init (AVDTP is up).
+        unsafe { ffi::bluecaster_sink_init() };
+    }
+
+    /// The sink stream endpoint in `slot` (after the source's), created the
+    /// first time in this stack. Returns the local SEID.
+    pub fn sink_endpoint(&self, slot: usize, codec_type: u8, caps: &[u8]) -> Option<u8> {
+        if caps.len() > CODEC_INFO_MAX {
+            return None;
+        }
+        // SAFETY: on the BTstack thread after sink_init; the shim copies caps
+        // into a static buffer of CODEC_INFO_MAX bytes.
+        let seid =
+            unsafe { ffi::bluecaster_sink_endpoint(slot as c_int, codec_type, caps.as_ptr(), caps.len() as u16) };
+        tracing::debug!(target: "btstack", "sink endpoint slot {slot}: codec type 0x{codec_type:02X}, caps {caps:02X?}, SEID {seid}");
+        (seid != 0).then_some(seid)
+    }
+
+    /// The sink endpoints in BTstack's list (a remote's DISCOVER sees them)
+    /// or out of it (only while no AVDTP connection uses them)
+    pub fn sink_endpoints_listed(&self, listed: bool) {
+        // SAFETY: on the BTstack thread.
+        unsafe { ffi::bluecaster_sink_endpoints_listed(listed as c_int) };
+    }
+
+    /// The A2DP sink SDP record on or off
+    pub fn sdp_a2dp_sink_record(&self, on: bool) {
+        // SAFETY: on the BTstack thread after sdp_init; the record is static in C.
+        unsafe { ffi::bluecaster_sdp_a2dp_sink_record(on as c_int) };
+    }
+
+    /// Registers the AVRCP target record again with these features
+    pub fn sdp_avrcp_target_features(&self, target_features: u16) {
+        // SAFETY: on the BTstack thread after sdp_register_records.
+        unsafe { ffi::bluecaster_sdp_avrcp_target_features(target_features) };
+    }
+
+    /// Inquiry scan (other devices find the PC) on or off
+    pub fn gap_discoverable(&self, on: bool) {
+        tracing::debug!(target: "btstack", "discoverable {on}");
+        // SAFETY: on the BTstack thread after hci_init.
+        unsafe { ffi::bluecaster_gap_discoverable(on as c_int) };
+    }
+
+    pub fn gap_class_of_device(&self, class_of_device: u32) {
+        tracing::debug!(target: "btstack", "class of device 0x{class_of_device:06X}");
+        // SAFETY: on the BTstack thread after hci_init.
+        unsafe { ffi::bluecaster_gap_class_of_device(class_of_device) };
+    }
+
+    /// Closes an AVDTP connection whatever role it has
+    pub fn avdtp_disconnect(&self, avdtp_cid: u16) -> u8 {
+        // SAFETY: on the BTstack thread.
+        unsafe { ffi::bluecaster_avdtp_disconnect(avdtp_cid) }
+    }
+
+    /// The target's absolute volume (0..127), notified to a controller that
+    /// registered for it
+    pub fn avrcp_target_volume_changed(&self, avrcp_cid: u16, volume: u8) -> u8 {
+        // SAFETY: on the BTstack thread.
+        unsafe { ffi::bluecaster_avrcp_target_volume_changed(avrcp_cid, volume) }
+    }
+
     /// Realtek vendor commands before HCI Reset (firmware download)
     pub fn enable_custom_pre_init(&self) {
         // SAFETY: on the BTstack thread, after hci_init.

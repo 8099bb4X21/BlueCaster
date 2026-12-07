@@ -65,6 +65,16 @@ unsafe extern "C" {
     // ---- shim.c: GAP, SDP, endpoints, configuration ----
     pub fn bluecaster_gap_setup(class_of_device: u32, page_timeout: u16, name: *const c_char);
     pub fn bluecaster_sdp_register_records(controller_features: u16, target_features: u16);
+    pub fn bluecaster_sdp_avrcp_target_features(target_features: u16);
+    // ---- shim.c: A2DP sink tool ----
+    pub fn bluecaster_sink_init();
+    pub fn bluecaster_sink_endpoint(slot: c_int, media_codec_type: u8, caps: *const u8, caps_len: u16) -> u8;
+    pub fn bluecaster_sink_endpoints_listed(listed: c_int);
+    pub fn bluecaster_sdp_a2dp_sink_record(on: c_int);
+    pub fn bluecaster_gap_discoverable(on: c_int);
+    pub fn bluecaster_gap_class_of_device(class_of_device: u32);
+    pub fn bluecaster_avdtp_disconnect(avdtp_cid: u16) -> u8;
+    pub fn bluecaster_avrcp_target_volume_changed(avrcp_cid: u16, volume: u8) -> u8;
     pub fn bluecaster_create_stream_endpoint(
         slot: c_int,
         media_codec_type: u8,
