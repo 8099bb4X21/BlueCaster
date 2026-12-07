@@ -22,6 +22,7 @@ pub mod service_addon;
 pub mod settings;
 pub mod setup;
 pub mod shared_radio;
+pub mod sink;
 pub mod status;
 pub mod tws;
 
