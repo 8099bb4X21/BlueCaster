@@ -76,6 +76,8 @@ unsafe extern "C" {
     pub fn bluecaster_gap_class_of_device(class_of_device: u32);
     pub fn bluecaster_avdtp_disconnect(avdtp_cid: u16) -> u8;
     pub fn bluecaster_avrcp_target_volume_changed(avrcp_cid: u16, volume: u8) -> u8;
+    // ---- shim.c: more headphones ----
+    pub fn bluecaster_source_endpoint_listed(slot: c_int, listed: c_int) -> c_int;
     pub fn bluecaster_create_stream_endpoint(
         slot: c_int,
         media_codec_type: u8,

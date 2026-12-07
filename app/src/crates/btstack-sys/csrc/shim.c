@@ -400,9 +400,11 @@ void bluecaster_add_hci_event_handler(void) {
 }
 
 static void sink_reset(void);
+static void source_endpoints_reset(void);
 
 void bluecaster_a2dp_source_init(void) {
     sink_reset();
+    source_endpoints_reset();
     a2dp_source_init();
     a2dp_source_register_packet_handler(&handler_a2dp);
     /* No sink SEPs are registered, so the AVDTP sink callback only gets the
@@ -964,6 +966,15 @@ void bluecaster_sdp_avrcp_target_features(uint16_t target_features) {
 #define BLUECASTER_CODEC_INFO_MAX 40
 static uint8_t endpoint_caps[BLUECASTER_MAX_ENDPOINTS][BLUECASTER_CODEC_INFO_MAX];
 static uint8_t endpoint_config[BLUECASTER_MAX_ENDPOINTS][BLUECASTER_CODEC_INFO_MAX];
+/* The source endpoints created in this stack, by slot, and whether each is
+ * in BTstack's list (bluecaster_source_endpoint_listed) */
+static avdtp_stream_endpoint_t *source_endpoints[BLUECASTER_MAX_ENDPOINTS];
+static uint8_t source_endpoint_listed[BLUECASTER_MAX_ENDPOINTS];
+
+static void source_endpoints_reset(void) {
+    memset(source_endpoints, 0, sizeof(source_endpoints));
+    memset(source_endpoint_listed, 0, sizeof(source_endpoint_listed));
+}
 
 /* Returns the local SEID, 0 on failure */
 uint8_t bluecaster_create_stream_endpoint(int slot, uint8_t media_codec_type, const uint8_t *caps, uint16_t caps_len,
@@ -979,7 +990,33 @@ uint8_t bluecaster_create_stream_endpoint(int slot, uint8_t media_codec_type, co
     /* Delay Reporting: a sink that lists it sends its playout delay
        (A2DP_SUBEVENT_SIGNALING_DELAY_REPORT) once the stream is configured */
     avdtp_source_register_delay_reporting_category(avdtp_local_seid(ep));
+    source_endpoints[slot] = ep;
+    source_endpoint_listed[slot] = 1;
     return avdtp_local_seid(ep);
+}
+
+/* More headphones (developer mode): the source endpoint in `slot` in
+ * BTstack's list (a remote's DISCOVER sees it, and it can be configured) or
+ * out of it. A further headphone's endpoints are listed only while that
+ * headphone uses one, so the first headphone never finds them. One that an
+ * AVDTP connection uses stays listed. Returns whether it is listed now. */
+int bluecaster_source_endpoint_listed(int slot, int listed) {
+    if (slot < 0 || slot >= BLUECASTER_MAX_ENDPOINTS) return 0;
+    avdtp_stream_endpoint_t *ep = source_endpoints[slot];
+    if (ep == NULL) return 0;
+    listed = listed ? 1 : 0;
+    if (listed == source_endpoint_listed[slot]) return listed;
+    if (listed) {
+        ep->sep.in_use = 0;
+        ep->state = AVDTP_STREAM_ENDPOINT_IDLE;
+        ep->connection = NULL;
+        btstack_linked_list_add(avdtp_get_stream_endpoints(), (btstack_linked_item_t *)ep);
+    } else {
+        if (ep->connection != NULL) return 1;
+        btstack_linked_list_remove(avdtp_get_stream_endpoints(), (btstack_linked_item_t *)ep);
+    }
+    source_endpoint_listed[slot] = (uint8_t)listed;
+    return listed;
 }
 
 /* ======================================================================== */

@@ -632,6 +632,13 @@ impl Stack {
         unsafe { ffi::bluecaster_sink_endpoints_listed(listed as c_int) };
     }
 
+    /// The source endpoint in `slot` in BTstack's list or out of it (one an
+    /// AVDTP connection uses stays listed). Returns whether it is listed.
+    pub fn source_endpoint_listed(&self, slot: usize, listed: bool) -> bool {
+        // SAFETY: on the BTstack thread.
+        unsafe { ffi::bluecaster_source_endpoint_listed(slot as c_int, listed as c_int) != 0 }
+    }
+
     /// The A2DP sink SDP record on or off
     pub fn sdp_a2dp_sink_record(&self, on: bool) {
         // SAFETY: on the BTstack thread after sdp_init; the record is static in C.
