@@ -1019,6 +1019,9 @@ impl HostApp {
         self.local_seid = local;
         self.remote_seid = config.remote_seid;
         self.stream_codec = Some(config.kind);
+        // A sink's delay report, if any, follows the configuration: it can
+        // come before the stream is open (STREAM_ESTABLISHED)
+        self.stats.set_sink_delay(None);
         self.esco.reconfigured();
         // Another stream setting (chosen by hand): the bit rate asked for
         // again, lowered only after the next voice link
@@ -2399,8 +2402,6 @@ impl HostApp {
                     self.local_seid,
                     self.remote_seid
                 );
-                // A sink's delay report, if any, follows the configuration
-                self.stats.set_sink_delay(None);
                 self.shared.update(|s| {
                     s.media_mtu = mtu;
                     s.stream_done = Some(true);
