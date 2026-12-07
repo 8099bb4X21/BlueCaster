@@ -235,7 +235,7 @@ impl Decoder {
         }
         // Packed 24-bit little-endian, left then right: the upper 16 bits
         pcm.clear();
-        pcm.extend(aptx_out[..written_total].chunks_exact(3).map(|s| i16::from_le_bytes([s[1], s[2]])));
+        pcm.extend(aptx_out[..written_total].as_chunks::<3>().0.iter().map(|s| i16::from_le_bytes([s[1], s[2]])));
         if pcm.len() >= 2 {
             emit(stats, pcm, 2, out);
         }

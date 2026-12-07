@@ -13,7 +13,7 @@ fn tone(frames: usize, rate: u32, left: f64, right: f64) -> Vec<i16> {
 
 /// The strongest of `candidates` (Hz) in one channel of interleaved stereo
 fn strongest(pcm: &[i16], channel: usize, rate: u32, candidates: &[f64]) -> f64 {
-    let x: Vec<f64> = pcm.chunks_exact(2).map(|f| f64::from(f[channel])).collect();
+    let x: Vec<f64> = pcm.as_chunks::<2>().0.iter().map(|f| f64::from(f[channel])).collect();
     let power = |freq: f64| {
         let w = std::f64::consts::TAU * freq / f64::from(rate);
         let (mut re, mut im) = (0.0, 0.0);
@@ -105,7 +105,7 @@ fn opus_packets_decode_to_the_tone() {
     let mut dec = Decoder::new(&format).unwrap();
     let mut out = Vec::new();
     let mut buf = vec![0u8; 1500];
-    for (i, f) in pcm.chunks_exact(960 * 2).enumerate() {
+    for (i, f) in pcm.as_chunks::<{ 960 * 2 }>().0.iter().enumerate() {
         let n = enc.encode(f, &mut buf).unwrap();
         let mut payload = vec![1u8];
         payload.extend_from_slice(&buf[..n]);

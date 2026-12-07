@@ -5,8 +5,8 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, WeakEntity, Window, div,
+    AnyElement, App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    WeakEntity, Window, div,
 };
 use ipc::{AudioDevice, Method, SinkState};
 use ui_model::i18n::t;
@@ -97,9 +97,10 @@ impl Sink {
         div()
             .flex()
             .flex_col()
-            .children(rows.into_iter().map(|(label, value)| {
-                ui::setting_row(cx).child(div().child(label)).child(ui::mono(value))
-            }))
+            .children(
+                rows.into_iter()
+                    .map(|(label, value)| ui::setting_row(cx).child(div().child(label)).child(ui::mono(value))),
+            )
             .into_any_element()
     }
 }
@@ -136,9 +137,10 @@ impl Render for Sink {
                 d.child(ui::setting_row(cx).child(div().child(Self::status_line(s))))
                     .when(s.codec.is_some(), |d| d.child(Self::figures(s, cx)))
             });
-        let stopped = state.as_ref().and_then(|s| s.output_error.as_ref()).map(|_| {
-            ui::banner(BannerKind::Warn, Some(t("ui.dev.sink_output_stopped").into()), None, None, None, cx)
-        });
+        let stopped = state
+            .as_ref()
+            .and_then(|s| s.output_error.as_ref())
+            .map(|_| ui::banner(BannerKind::Warn, Some(t("ui.dev.sink_output_stopped").into()), None, None, None, cx));
         div().flex().flex_col().gap(theme::S4).children(stopped).child(section)
     }
 }

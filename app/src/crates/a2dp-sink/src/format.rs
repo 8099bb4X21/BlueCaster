@@ -129,7 +129,7 @@ fn vendor_ids(info: &[u8]) -> Option<(u32, u16)> {
 }
 
 fn khz(rate: u32) -> String {
-    if rate % 1000 == 0 { (rate / 1000).to_string() } else { format!("{:.1}", f64::from(rate) / 1000.0) }
+    if rate.is_multiple_of(1000) { (rate / 1000).to_string() } else { format!("{:.1}", f64::from(rate) / 1000.0) }
 }
 
 fn channel_text(channels: u8) -> &'static str {

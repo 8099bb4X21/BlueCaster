@@ -716,7 +716,7 @@ impl StereoProducer {
     /// the frames accepted (the rest is counted as overflow)
     pub fn push(&mut self, interleaved: &[i16]) -> usize {
         self.frames.clear();
-        self.frames.extend(interleaved.chunks_exact(2).map(|f| [f[0], f[1]]));
+        self.frames.extend(interleaved.as_chunks::<2>().0.iter().copied());
         let n = push_from(&mut self.queue, &self.frames);
         if n < self.frames.len() {
             self.shared.overflow.fetch_add((self.frames.len() - n) as u64, Ordering::Relaxed);
