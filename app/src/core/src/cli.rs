@@ -238,6 +238,14 @@ Keyboards and mice (experimental):
                         Prints 'hid check waiting', then 'hid check
                         confirmed' or 'hid check removed <reason>'
 
+A2DP sink (developer tool):
+  --a2dp-sink           the PC as a Bluetooth speaker: discoverable for a few
+                        minutes, a phone or another PC connects and plays to
+                        the default output (or --audio-device's), until
+                        --duration or Ctrl+C. Prints 'sink: <state>' lines
+  --sink-output <path>  with --a2dp-sink: write what is played to this stereo
+                        WAV file instead
+
 Development / testing:
   --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
   --hci-capture <path>  HCI capture (.pklg) of the whole run: no audio, addresses,
@@ -382,6 +390,9 @@ struct Args {
     le: LeArgs,
     hid: HidArgs,
     asha: AshaArgs,
+    /// --a2dp-sink: the A2DP sink tool, and --sink-output's WAV file
+    sink: bool,
+    sink_output: Option<String>,
 }
 
 /// Hearing aids (ASHA, a proof of concept) options
@@ -559,6 +570,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         le: LeArgs::default(),
         hid: HidArgs::default(),
         asha: AshaArgs::default(),
+        sink: false,
+        sink_output: None,
     };
     let mut it = args.iter().peekable();
     let value = |it: &mut std::iter::Peekable<std::slice::Iter<String>>, name: &str| {
@@ -705,6 +718,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--script" => a.script = Some(value(&mut it, "--script")?.into()),
             "--allow-writes" => a.allow_writes = true,
+            "--a2dp-sink" => a.sink = true,
+            "--sink-output" => a.sink_output = Some(value(&mut it, "--sink-output")?),
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
             "--hci-capture" => a.hci_capture = Some(value(&mut it, "--hci-capture")?.into()),
             "--hci-capture-keep" => {
@@ -1012,6 +1027,13 @@ pub fn run(args: &[String]) -> i32 {
         service.set_voice_offered(true);
     }
 
+    if a.sink && a.device.is_none() {
+        let code = sink_run(&a, &service, &running);
+        service.shutdown();
+        capture.stop();
+        return code;
+    }
+
     if let Some(secs) = a.hid.test {
         let code = hid_test(&a, &service, secs, &running);
         service.shutdown();
@@ -1307,6 +1329,14 @@ pub fn run(args: &[String]) -> i32 {
 
     let mut code = 0;
     let mut request = request;
+    // --a2dp-sink with -d: the sink tool beside the stream
+    if a.sink {
+        if let Err(e) = service.sink_start(sink_output(&a)) {
+            eoutln!("The A2DP sink did not start: {e}");
+            return stop(1);
+        }
+        outln!("sink: on, discoverable");
+    }
     for session in 1..=a.sessions {
         if session > 1 && a.restart {
             // Restart Bluetooth, as the Adapters page does: the session
@@ -1357,6 +1387,10 @@ pub fn run(args: &[String]) -> i32 {
         if !duration_reached || code != 0 {
             break;
         }
+    }
+    if a.sink {
+        print_sink_totals(service.sink_status().as_ref());
+        service.sink_stop();
     }
     service.shutdown();
     capture.stop();
@@ -1496,7 +1530,11 @@ fn stream_session(
             Ok(ServiceEvent::Adapter(_)) => {}
             // Keyboards and mice have their own mode (--hid-test)
             Ok(
-                ServiceEvent::HidDevices | ServiceEvent::HidPasskey | ServiceEvent::HidCheck | ServiceEvent::HidHealth,
+                ServiceEvent::HidDevices
+                | ServiceEvent::HidPasskey
+                | ServiceEvent::HidCheck
+                | ServiceEvent::HidHealth
+                | ServiceEvent::Sink,
             ) => {}
             // --ipc: the clients get the button
             Ok(ServiceEvent::Button(b)) => {
@@ -1618,6 +1656,76 @@ fn parse_hid_le_address(s: &str) -> Option<bt_host::LeAddr> {
 /// --hid-test: Bluetooth with keyboards and mice forced on and nothing
 /// streamed; a count line a second, then a final one. Counts only: nothing
 /// of what was typed or moved, and no address.
+/// --a2dp-sink: the A2DP sink tool until --duration (counted from the
+/// first packet; without one until Ctrl+C), its state printed whenever it
+/// changes, the counts at the end
+fn sink_output(a: &Args) -> bluecaster_core::sink::SinkOutput {
+    match &a.sink_output {
+        Some(path) => bluecaster_core::sink::SinkOutput::Wav(path.into()),
+        None => bluecaster_core::sink::SinkOutput::Device(a.audio_device.clone()),
+    }
+}
+
+/// The sink's counts at the end of a run (run_test.py reads this line)
+fn print_sink_totals(s: Option<&ipc::SinkState>) {
+    match s {
+        Some(s) => outln!(
+            "sink: totals: codec {}, {} packets, {} lost, {} errors, {} late",
+            s.codec.as_deref().unwrap_or("-"),
+            s.packets,
+            s.lost,
+            s.errors,
+            s.late
+        ),
+        None => outln!("sink: totals: the tool was not on"),
+    }
+}
+
+fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
+    if let Err(e) = service.sink_start(sink_output(a)) {
+        eoutln!("The A2DP sink did not start: {e}");
+        return 1;
+    }
+    outln!("sink: on, discoverable");
+    let mut last = String::new();
+    let mut since: Option<Instant> = None;
+    let mut status = None;
+    while running.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(100));
+        status = service.sink_status();
+        let Some(s) = status.as_ref() else {
+            eoutln!("sink: the tool ended");
+            return 1;
+        };
+        let line = format!(
+            "connected {}, codec {}, {}{}",
+            s.connected,
+            s.codec.as_deref().unwrap_or("-"),
+            if s.streaming { "streaming" } else { "not streaming" },
+            s.volume.map(|v| format!(", volume {v}%")).unwrap_or_default()
+        );
+        if line != last {
+            outln!("sink: {line}");
+            last = line;
+        }
+        if since.is_none() && s.packets > 0 {
+            since = Some(Instant::now());
+        }
+        if let (Some(t), Some(d)) = (since, a.duration)
+            && t.elapsed() >= Duration::from_secs(d)
+        {
+            outln!(
+                "
+--duration {d} s reached"
+            );
+            break;
+        }
+    }
+    print_sink_totals(status.as_ref());
+    service.sink_stop();
+    0
+}
+
 fn hid_test(a: &Args, service: &Service, secs: u64, running: &AtomicBool) -> i32 {
     let devices: Vec<[u8; 6]> = a.hid.devices.iter().filter_map(|d| parse_device_address(d)).collect();
     let le_devices: Vec<bt_host::LeAddr> = a.hid.le_devices.iter().filter_map(|d| parse_hid_le_address(d)).collect();

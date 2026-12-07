@@ -562,6 +562,9 @@ pub enum ServiceEvent {
     /// The self-test of the path to Windows has a new result
     /// ([`Service::hid_health`])
     HidHealth,
+    /// The A2DP sink tool's state changed, or a second passed while it is
+    /// on ([`Service::sink_status`])
+    Sink,
 }
 
 /// Headset mode switched for the running classic stream
@@ -827,6 +830,8 @@ pub(crate) struct Inner {
     /// options it supports" off / on ([`Service::change_unlisted`]); None
     /// while none is set up
     unlisted_keeps: Mutex<Option<[bool; 2]>>,
+    /// The A2DP sink tool (developer mode)
+    pub(crate) sink: crate::sink::SinkTool,
 }
 
 impl Inner {
@@ -1451,9 +1456,12 @@ impl Inner {
                     HostEvent::ConnectionLost | HostEvent::TransportFailed => {
                         tracing::debug!("host event: {e:?}");
                     }
-                    // The A2DP sink tool (developer mode)
+                    // The A2DP sink tool (developer mode): its decode thread
+                    // reports the state it changed to
                     HostEvent::Sink => {
-                        tracing::trace!("host event: sink");
+                        if let Some(inner) = weak.upgrade() {
+                            inner.send_event(ServiceEvent::Sink);
+                        }
                     }
                     // The headset microphone: the session acts on it
                     HostEvent::Voice(v) => {
@@ -1559,6 +1567,10 @@ impl Inner {
                 tracing::info!("keeping BTstack: {} connected to the PC by itself on it", bt_host::addr_str(&device));
             } else if streamed && link_is_fresh(h.link_age(device)) {
                 tracing::info!("keeping BTstack: the link to {} just came up", bt_host::addr_str(&device));
+            } else if streamed && self.sink.runs_on(&h) {
+                // The A2DP sink tool (developer mode) receives on it: a new
+                // stack would end it
+                tracing::info!("keeping BTstack: the A2DP sink tool runs on it");
             } else if streamed && self.hid_links_up() {
                 // Untested on hardware: the stutter of issue #84 may come
                 // back on this kept stack (docs/hid-host-dev.md)
@@ -2042,6 +2054,7 @@ impl Service {
             scanning: AtomicBool::new(false),
             le_stream: Mutex::new(None),
             apple: Mutex::new(None),
+            sink: Default::default(),
             le_support: Mutex::new(None),
             streamed: AtomicBool::new(false),
             waiting: AtomicBool::new(false),
@@ -2253,6 +2266,29 @@ impl Service {
     /// needed: the command line's LE Audio flow
     pub fn ensure_host(&self) -> Result<Arc<BtHost>, Msg> {
         self.inner.ensure_host()
+    }
+
+    /// Turns the A2DP sink tool on (developer mode; [`crate::sink`]), or
+    /// plays to `output` from now on. It runs beside a stream to
+    /// headphones, on the same stack; a new stack ends it.
+    pub fn sink_start(&self, output: crate::sink::SinkOutput) -> Result<(), String> {
+        let host = self.inner.ensure_host().map_err(|m| m.to_string())?;
+        let r = self.inner.sink.start(host, output, self.inner.event_sender());
+        self.inner.send_event(ServiceEvent::Sink);
+        r
+    }
+
+    /// Turns the A2DP sink tool off (nothing when it is off)
+    pub fn sink_stop(&self) {
+        if self.inner.sink.on() {
+            self.inner.sink.stop();
+            self.inner.send_event(ServiceEvent::Sink);
+        }
+    }
+
+    /// The A2DP sink tool's state; None while it is off
+    pub fn sink_status(&self) -> Option<ipc::SinkState> {
+        self.inner.sink.status()
     }
 
     /// Stops the stack, releasing the adapter (e.g. before its driver is

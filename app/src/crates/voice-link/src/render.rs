@@ -670,6 +670,239 @@ fn thread_main(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Stereo: the A2DP sink tool's music, the same render with stereo frames
+// ---------------------------------------------------------------------------
+
+/// A stereo frame: left, right
+pub type StereoFrame = [i16; 2];
+
+/// Little-endian i16 frames of `layout` from stereo frames: left and right
+/// on the first two channels (the front pair), the others silent; a mono
+/// device gets their mean
+pub(crate) fn place_stereo(frames: &[StereoFrame], layout: &Layout, out: &mut Vec<u8>) {
+    out.clear();
+    out.resize(frames.len() * layout.channels * 2, 0);
+    for (i, &[l, r]) in frames.iter().enumerate() {
+        let at = i * layout.channels * 2;
+        if layout.channels == 1 {
+            let m = ((i32::from(l) + i32::from(r)) / 2) as i16;
+            out[at..at + 2].copy_from_slice(&m.to_le_bytes());
+        } else {
+            out[at..at + 2].copy_from_slice(&l.to_le_bytes());
+            out[at + 2..at + 4].copy_from_slice(&r.to_le_bytes());
+        }
+    }
+}
+
+impl Wasapi {
+    fn write_stereo(&mut self, frames: &[StereoFrame]) -> Result<(), RenderError> {
+        place_stereo(frames, &self.layout, &mut self.bytes);
+        self.render
+            .write_to_device(frames.len(), &self.bytes, None)
+            .map_err(|e| RenderError::from_wasapi("writing to the audio output", e))
+    }
+}
+
+/// Pushes interleaved stereo i16 into a [`StereoRenderer`]. Lock-free.
+pub struct StereoProducer {
+    queue: rtrb::Producer<StereoFrame>,
+    shared: Arc<Shared>,
+    frames: Vec<StereoFrame>,
+}
+
+impl StereoProducer {
+    /// Queues as much of `interleaved` (left, right, ...) as fits; returns
+    /// the frames accepted (the rest is counted as overflow)
+    pub fn push(&mut self, interleaved: &[i16]) -> usize {
+        self.frames.clear();
+        self.frames.extend(interleaved.chunks_exact(2).map(|f| [f[0], f[1]]));
+        let n = push_from(&mut self.queue, &self.frames);
+        if n < self.frames.len() {
+            self.shared.overflow.fetch_add((self.frames.len() - n) as u64, Ordering::Relaxed);
+        }
+        n
+    }
+
+    /// Frames waiting in the queue
+    pub fn queued(&self) -> usize {
+        self.queue.buffer().capacity() - self.queue.slots()
+    }
+}
+
+impl std::fmt::Debug for StereoProducer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StereoProducer").finish()
+    }
+}
+
+/// Stereo PCM to a Windows render endpoint: as [`Renderer`] (WASAPI shared
+/// mode, event driven, Windows converting the rate, prefill, silence on an
+/// underrun, drift control against the device's clock), with stereo frames
+/// on the device's front pair. The thread is "sink-render".
+pub struct StereoRenderer {
+    rate: u32,
+    shared: Arc<Shared>,
+    producer: Mutex<Option<StereoProducer>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl StereoRenderer {
+    /// Opens `device_id` (empty: the default output) for stereo i16 at
+    /// `rate` Hz with `prefill_ms` queued before it plays
+    pub fn open(device_id: &str, rate: u32, prefill_ms: u32) -> Result<StereoRenderer, RenderError> {
+        assert!(rate > 0);
+        let prefill = (rate as usize * prefill_ms as usize / 1000).max(1);
+        let capacity = (prefill * 4).max(rate as usize / 2);
+        let (producer, consumer) = rtrb::RingBuffer::<StereoFrame>::new(capacity);
+        let shared = Arc::new(Shared::default());
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        let id = device_id.to_owned();
+        let thread_shared = shared.clone();
+        let thread = thread::Builder::new()
+            .name("sink-render".into())
+            .spawn(move || stereo_thread(&id, rate, prefill, consumer, ready_tx, thread_shared))
+            .map_err(|e| RenderError::Thread(e.to_string()))?;
+        match ready_rx.recv_timeout(OPEN_TIMEOUT) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                return Err(e);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                shared.stop.store(true, Ordering::Release);
+                tracing::warn!("sink render: opening the audio output timed out");
+                return Err(RenderError::Timeout);
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let _ = thread.join();
+                return Err(RenderError::ThreadGone);
+            }
+        }
+        let producer = StereoProducer { queue: producer, shared: shared.clone(), frames: Vec::new() };
+        Ok(StereoRenderer { rate, shared, producer: Mutex::new(Some(producer)), thread: Some(thread) })
+    }
+
+    /// The producer (once; later calls get None)
+    pub fn producer(&self) -> Option<StereoProducer> {
+        self.producer.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// Counters in frames (stereo frames at the rate)
+    pub fn stats(&self) -> RenderStats {
+        self.shared.stats()
+    }
+
+    pub fn ended(&self) -> bool {
+        self.shared.ended.load(Ordering::Acquire)
+    }
+
+    pub fn end_error(&self) -> Option<&str> {
+        self.shared.end_error.get().map(String::as_str)
+    }
+}
+
+impl Drop for StereoRenderer {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl std::fmt::Debug for StereoRenderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StereoRenderer").field("rate", &self.rate).field("stats", &self.stats()).finish()
+    }
+}
+
+fn stereo_thread(
+    device_id: &str,
+    rate: u32,
+    prefill: usize,
+    mut queue: rtrb::Consumer<StereoFrame>,
+    ready: mpsc::SyncSender<Result<(), RenderError>>,
+    shared: Arc<Shared>,
+) {
+    let _com = match ComApartment::init_mta() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = ready.send(Err(RenderError::Windows {
+                context: "CoInitializeEx",
+                hresult: e.code().0 as u32,
+                message: e.message(),
+            }));
+            return;
+        }
+    };
+    let (mut stream, period, name) = match open_stream(device_id, rate) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!("sink render: {e}");
+            let _ = ready.send(Err(e));
+            return;
+        }
+    };
+    let start = stream.client.get_available_space_in_frames().map(|n| n as usize).unwrap_or(0);
+    if let Err(e) = stream.write_stereo(&vec![[0, 0]; start]) {
+        let _ = ready.send(Err(e));
+        return;
+    }
+    if let Err(e) = stream.client.start_stream() {
+        let _ = ready.send(Err(RenderError::from_wasapi("starting the audio output", e)));
+        return;
+    }
+    if ready.send(Ok(())).is_err() {
+        return;
+    }
+    let _mmcss = win_sys::mmcss::MmcssGuard::register(win_sys::mmcss::MmcssTask::Audio).ok();
+    let period_frames = ((period.as_secs_f64() * f64::from(rate)).round() as usize).max(1);
+    tracing::info!(
+        "sink render: playing to \u{201C}{name}\u{201D}, {rate} Hz stereo, prefill {} ms",
+        prefill * 1000 / rate as usize
+    );
+    let mut primed: Primed<StereoFrame> = Primed::new(rate, prefill, period_frames);
+    let mut buf: Vec<StereoFrame> = vec![[0, 0]; (rate as usize / 10).max(period_frames * 2)];
+    let result = loop {
+        if shared.stop.load(Ordering::Acquire) {
+            break Ok(());
+        }
+        let space = match stream.wait_space() {
+            Ok(0) => continue,
+            Ok(n) => n,
+            Err(e) => break Err(e),
+        };
+        if buf.len() < space {
+            buf.resize(space, [0, 0]);
+        }
+        let out = &mut buf[..space];
+        let r = primed.pull(&mut queue, out);
+        if let Err(e) = stream.write_stereo(out) {
+            break Err(e);
+        }
+        shared.frames_written.fetch_add(r.got as u64, Ordering::Relaxed);
+        shared.silence_frames.fetch_add(r.zeros as u64, Ordering::Relaxed);
+        shared.underruns.fetch_add(u64::from(r.underrun || r.reprimed), Ordering::Relaxed);
+        shared.dropped.fetch_add(r.dropped as u64, Ordering::Relaxed);
+        shared.duplicated.fetch_add(r.duplicated as u64, Ordering::Relaxed);
+        shared.queued.store(queue.slots() as u64, Ordering::Relaxed);
+    };
+    let _ = stream.client.stop_stream();
+    match result {
+        Ok(()) => tracing::info!("sink render: stopped"),
+        Err(e) => {
+            tracing::warn!("sink render: ended: {e}");
+            let _ = shared.end_error.set(e.to_string());
+            shared.ended.store(true, Ordering::Release);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -813,6 +1046,15 @@ mod tests {
         let mut out = Vec::new();
         upmix(&[7], &layout, &mut out);
         assert_eq!(frames(&out, 8), vec![vec![7, 7, 0, 0, 0, 0, 0, 0]]);
+    }
+
+    #[test]
+    fn stereo_goes_to_the_front_pair_and_a_mono_device_gets_the_mean() {
+        let mut out = Vec::new();
+        place_stereo(&[[100, -100], [3, 5]], &Layout::for_device(4), &mut out);
+        assert_eq!(frames(&out, 4), vec![vec![100, -100, 0, 0], vec![3, 5, 0, 0]]);
+        place_stereo(&[[100, -100], [3, 5]], &Layout::mono(), &mut out);
+        assert_eq!(frames(&out, 1), vec![vec![0], vec![4]]);
     }
 
     #[test]

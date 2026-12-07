@@ -48,10 +48,10 @@ pub enum RenderTarget {
     /// Read and counted, played nowhere
     Discard,
     /// A Windows render endpoint (`device_id` empty: the default output),
-    /// mono 16-bit PCM: silence until `prefill_ms` is queued and on an
-    /// underrun, a drift control against the device's clock
+    /// mono or stereo 16-bit PCM: silence until `prefill_ms` is queued and
+    /// on an underrun, a drift control against the device's clock
     Endpoint { device_id: String, prefill_ms: u32 },
-    /// A mono 16-bit WAV file, created (truncated) at open
+    /// A mono or stereo 16-bit WAV file, created (truncated) at open
     Wav { path: PathBuf },
     /// A test signal (its text form) generated beside the Windows render
     /// endpoint `device_id` (empty: the default output) at its mix rate:

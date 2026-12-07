@@ -636,6 +636,9 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     f.tws = b.tws;
     f.measure = b.measure;
     f.services = b.services;
+    // Only shows the screen; turning the tool on needs an administrator
+    // (sink.start)
+    f.a2dp_sink = b.a2dp_sink;
     m
 }
 
@@ -2711,6 +2714,7 @@ impl CoreState {
             // Where main.rs has the log files written
             log_dir: if service_mode { String::new() } else { paths::log_dir(&dir).display().to_string() },
             service_mode,
+            sink: None,
             capture: None,
             // Set by logging::init, first thing in main
             clock_ms: crate::logging::hub().clock(),
@@ -2853,6 +2857,7 @@ impl CoreState {
                     s.hid_rolled_back = rolled_back.clone();
                 }
                 Event::HidHealth(h) => s.hid_health = h.clone(),
+                Event::Sink(v) => s.sink = v.clone(),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -3326,6 +3331,14 @@ impl CoreState {
                 let h = to_ipc_hid_health(&self.service);
                 if h != s.hid_health {
                     self.publish(Event::HidHealth(h));
+                }
+                return;
+            }
+            // The A2DP sink tool (developer mode)
+            ServiceEvent::Sink => {
+                let v = self.service.sink_status();
+                if v != s.sink {
+                    self.publish(Event::Sink(v));
                 }
                 return;
             }
@@ -5827,6 +5840,28 @@ impl CoreState {
                 }))
                 .await
             }
+            Method::SinkStart { output } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| {
+                    // Beside a stream to headphones, on the same stack
+                    me.service.sink_start(bluecaster_core::sink::SinkOutput::Device(output)).map_err(|e| {
+                        ErrorInfo {
+                            code: "sink.failed".into(),
+                            message: Msg { key: "ipc.error.failed".into(), args: vec![e] },
+                        }
+                    })?;
+                    Ok(json(&me.service.sink_status()))
+                }))
+                .await
+            }
+            Method::SinkStop => {
+                blocking(Box::new(move |me| {
+                    me.service.sink_stop();
+                    Ok(Value::Null)
+                }))
+                .await
+            }
+            Method::SinkStatus => Ok(json(&self.service.sink_status())),
             Method::ReceiverConnect { target } => {
                 let target = if target.trim().is_empty() { receiver::AUTO.to_string() } else { target.trim().into() };
                 if receiver::split_target(&target).is_none() {
