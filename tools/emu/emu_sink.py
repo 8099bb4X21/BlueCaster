@@ -1388,6 +1388,13 @@ async def main(args):
         await emu_phone.start_phone(link, controller_class, args.phone, target, args.phone_delay,
                                     args.phone_capture, PacketLoggerSnooper, args.phone_volume_at,
                                     args.phone_lead_byte, args.phone_clock_ppm)
+    if args.second_sink:
+        # More headphones: a second headset on its own controller on the same
+        # link (emu_headset2.py); its lines start with 'headset2:'
+        import emu_headset2
+        await emu_headset2.start_headset2(
+            link, controller_class, CODEC_NAMES, sink_codec_capabilities(), make_audio_sink_service_sdp_records,
+            args.second_codecs, args.second_delay_report, args.second_capture, PacketLoggerSnooper)
     print(f'READY 127.0.0.1:{args.port} sink={SINK_ADDRESS}', flush=True)
     await asyncio.get_running_loop().create_future()
 
@@ -1403,6 +1410,13 @@ if __name__ == '__main__':
     parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
     parser.add_argument('--phone-volume-at', type=float, metavar='S',
                         help='with --phone: set an absolute volume over AVRCP this many seconds into the stream')
+    parser.add_argument('--second-sink', action='store_true',
+                        help='a second headset (emu_headset2.py) on its own controller on the same link')
+    parser.add_argument('--second-codecs', nargs='+', choices=CODEC_NAMES, metavar='CODEC',
+                        help='with --second-sink: offer only these codecs there')
+    parser.add_argument('--second-delay-report', type=float, metavar='MS',
+                        help='with --second-sink: its Delay Reporting, as --delay-report')
+    parser.add_argument('--second-capture', help='with --second-sink: PacketLogger capture of its HCI traffic')
     parser.add_argument('--phone-lead-byte', action='store_true',
                         help='with --phone: a 0x00 byte between the RTP header and the frames of every packet '
                              '(as a USB aptX HD dongle sends it)')
