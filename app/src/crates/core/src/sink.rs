@@ -11,6 +11,12 @@
 //! second, and on every change the stack reports) as
 //! [`ServiceEvent::Sink`].
 //!
+//! While a stream's source is the received audio (Bluetooth receive,
+//! `audio_capture::received`), the decoded audio goes to that stream
+//! instead: the render channel is closed meanwhile (the PC does not also
+//! play it, a second copy at another delay), and opens again once no
+//! stream takes it.
+//!
 //! On a second adapter ([`SinkPlace::Adapter`]) the stack side runs in a
 //! process of its own ([`crate::sink_child`]) and its packets come over a
 //! pipe; decoding and output stay here.
@@ -420,6 +426,7 @@ impl Decode {
         {
             ch.close(Duration::from_secs(2));
         }
+        audio_capture::received::clear();
         tracing::info!("A2DP sink: decoding ended");
         let _ = self.events.send(ServiceEvent::Sink);
     }
@@ -442,6 +449,16 @@ impl Decode {
             for s in &mut self.pcm {
                 *s = (f32::from(*s) * gain) as i16;
             }
+        }
+        // A stream sends it on: not played here
+        if audio_capture::received::in_use() {
+            audio_capture::received::push(stream.format.rate, &self.pcm);
+            if let Some(ch) = stream.channel.take() {
+                tracing::info!("A2DP sink: a stream sends the audio on, the output is closed meanwhile");
+                ch.close(Duration::from_millis(200));
+            }
+            self.next_open = Instant::now();
+            return;
         }
         if stream.channel.as_ref().is_some_and(|c| c.lost() || c.ended()) {
             stream.channel = None;
@@ -473,6 +490,7 @@ impl Decode {
         {
             ch.close(Duration::from_millis(500));
         }
+        audio_capture::received::clear();
         let format = match a2dp_sink::stream_format(config.kind, config.rate, config.channels, &config.info) {
             Ok(f) => f,
             Err(e) => {
@@ -488,7 +506,8 @@ impl Decode {
             }
         };
         tracing::info!("A2DP sink: decoding {}", format.description);
-        let channel = open_channel(self.wav.as_deref(), &self.output, &format);
+        let relaying = audio_capture::received::in_use();
+        let channel = if relaying { None } else { open_channel(self.wav.as_deref(), &self.output, &format) };
         self.next_open = Instant::now() + REOPEN_EVERY;
         self.window = Window::default();
         self.stream = Some(Stream { decoder, channel, format });
@@ -549,6 +568,7 @@ impl Decode {
             r.output_error = output_error;
             r.drift_ppm = output.map(|o| o.ratio_ppm);
             r.dropped_frames = output.map_or(0, |o| o.dropped);
+            r.relaying = audio_capture::received::in_use();
             r.adapter = self.adapter.clone();
             if let Names::Child(child) = &self.names {
                 r.remote_name = child.remote_name();

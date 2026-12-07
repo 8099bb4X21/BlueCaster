@@ -771,10 +771,12 @@ impl Settings {
     }
 
     /// A profile's source with the default output switch in force
-    /// ([`Settings::default_device_switch`])
+    /// ([`Settings::default_device_switch`]); the received audio only in
+    /// developer mode (System Loopback without it)
     pub fn source_in_force(&self, source: crate::stream::SourceRequest) -> crate::stream::SourceRequest {
-        use crate::stream::SourceRequest::{OutputDevice, VirtualDevice};
+        use crate::stream::SourceRequest::{OutputDevice, Received, SystemLoopback, VirtualDevice};
         match source {
+            Received if !self.debug_mode => SystemLoopback,
             VirtualDevice { id, name, auto_switch } => {
                 VirtualDevice { id, name, auto_switch: self.default_device_switch(auto_switch) }
             }
@@ -941,6 +943,15 @@ mod tests {
         assert!(s.default_device_switch(true));
         assert_eq!(s.source_in_force(off()), off());
         assert_eq!(s.source_in_force(out_off()), out_off());
+    }
+
+    #[test]
+    fn the_received_audio_is_a_source_only_in_developer_mode() {
+        use crate::stream::SourceRequest;
+        let mut s = Settings::default();
+        assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::SystemLoopback);
+        s.debug_mode = true;
+        assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::Received);
     }
 
     #[test]

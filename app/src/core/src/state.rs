@@ -1615,7 +1615,8 @@ pub struct BroadcastStream {
 
 /// The source of a broadcast (stream.start_broadcast, auracast.set_source):
 /// "tone", "loopback" (also empty), "output" / "virtual" (the loopback of
-/// the output device `id`) or "input" (the recording device `id`). None:
+/// the output device `id`), "input" (the recording device `id`) or
+/// "bluetooth" (what the A2DP sink tool receives). None:
 /// "app", which the broadcast refuses itself (error.le_audio_capture).
 pub fn broadcast_source(
     kind: &str,
@@ -1635,6 +1636,7 @@ pub fn broadcast_source(
     };
     Ok(Some(match kind.as_str() {
         "tone" => SourceRequest::TestTone,
+        "bluetooth" => SourceRequest::Received,
         "" | "loopback" => SourceRequest::SystemLoopback,
         "output" | "virtual" => {
             device("output device")?;
@@ -6305,6 +6307,7 @@ mod tests {
         assert_eq!(source("tone", None, None).unwrap(), SourceRequest::TestTone);
         assert_eq!(source("loopback", None, None).unwrap(), SourceRequest::SystemLoopback);
         assert_eq!(source("", None, None).unwrap(), SourceRequest::SystemLoopback);
+        assert_eq!(source("bluetooth", None, None).unwrap(), SourceRequest::Received);
         let output = SourceRequest::OutputDevice { id: "{spk}".into(), name: "Speakers".into(), auto_switch: false };
         assert_eq!(source("output", Some("{spk}"), Some("Speakers")).unwrap(), output);
         // An older client's virtual device: the same loopback, the default output left alone

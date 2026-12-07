@@ -3616,6 +3616,10 @@ pub struct SinkState {
     #[ts(type = "number")]
     #[serde(default)]
     pub dropped_frames: u64,
+    /// A stream sends the audio on (its source is the received audio):
+    /// not played on the output meanwhile
+    #[serde(default)]
+    pub relaying: bool,
     /// The adapter the tool receives on (sink.start's `adapter`): "" the
     /// one of the stream to headphones
     #[serde(default)]

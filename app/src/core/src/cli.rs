@@ -73,7 +73,8 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
                         best one it offers (as the app does), instead of an error
   --force-codec         a codec -c the device does not offer is asked for anyway
   --unlisted-options    the codec's settings beyond what the device lists
-  -m <mode>             capture: loopback (default), virtual, app
+  -m <mode>             capture: loopback (default), virtual, app, bluetooth (with
+                        --a2dp-sink: what the sink receives; in place of --test-tone)
   --audio-device <id>   render device for -m virtual
   --app <exe>           executable for -m app
   --rate <hz>           capture sample rate (default: 48 kHz, or the best the device lists)
@@ -245,6 +246,8 @@ A2DP sink (developer tool):
                         --duration or Ctrl+C. Prints 'sink: <state>' lines
   --sink-output <path>  with --a2dp-sink: write what is played to this stereo
                         WAV file instead
+                        With -d or --auracast and -m bluetooth, the stream sends
+                        what the sink receives (not played on the PC meanwhile)
   --sink-adapter <id>   with --a2dp-sink: receive on this second adapter (its
                         instance ID, as -u takes it) in a process of its own
   --sink-hci-tcp <host:port>
@@ -1042,7 +1045,8 @@ pub fn run(args: &[String]) -> i32 {
         service.set_voice_offered(true);
     }
 
-    if a.sink && a.device.is_none() {
+    // With a broadcast, the tool runs beside it (le_broadcast)
+    if a.sink && a.device.is_none() && a.le.broadcast.is_none() {
         let code = sink_run(&a, &service, &running);
         service.shutdown();
         capture.stop();
@@ -1286,7 +1290,9 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     bluecaster_core::measure::set_signal(a.test_signal);
-    let source = if a.test_tone {
+    let source = if a.mode == "bluetooth" {
+        SourceRequest::Received
+    } else if a.test_tone {
         SourceRequest::TestTone
     } else {
         match a.mode.as_str() {
@@ -2334,7 +2340,9 @@ fn le_source(a: &Args) -> SourceRequest {
         bluecaster_core::matrix_mix::handle(bluecaster_core::matrix_mix::Target::Auracast).set(Default::default());
         println!("Auracast mixer: auto (for --test-tone-quad; the saved one is left as it is)");
     }
-    if a.test_tone {
+    if a.mode == "bluetooth" {
+        SourceRequest::Received
+    } else if a.test_tone {
         SourceRequest::TestTone
     } else if a.mode == "virtual" && !a.audio_device.is_empty() {
         SourceRequest::VirtualDevice { id: a.audio_device.clone(), name: a.audio_device.clone(), auto_switch: false }
@@ -2410,10 +2418,27 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
             }
         }
     }
+    // --a2dp-sink: the sink tool beside the broadcast, once its stack runs
+    if a.sink {
+        let until = Instant::now() + Duration::from_secs(15);
+        while service.host().is_none() && Instant::now() < until && running.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if let Err(e) = service.sink_start(sink_output(a), sink_place(a)) {
+            eoutln!("The A2DP sink did not start: {e}");
+            code = 1;
+        } else {
+            print_sink_on(service);
+        }
+    }
     let receiver = bluecaster_core::receiver::ReceiverClient::new();
     stream_session(a, service, rx, running, &receiver, None, &mut code);
     if let Some(a) = assistants {
         a.stop();
+    }
+    if a.sink {
+        print_sink_totals(service.sink_status().as_ref());
+        service.sink_stop();
     }
     if let Some(host) = service.host() {
         le_print_stats(&host);
