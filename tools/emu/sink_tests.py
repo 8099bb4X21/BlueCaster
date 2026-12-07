@@ -18,6 +18,17 @@ Cases:
                  for the whole case
   b2b-<codec>    BlueCaster to BlueCaster: a second core on the same virtual
                  link with the tool on, the first streams to it
+  relay          Bluetooth receive (-m bluetooth): the phone sends SBC to the
+                 tool, BlueCaster streams what it receives as SBC to the
+                 virtual headset: the tone at the headset for the whole time
+                 the phone sends
+  relay-codec    the same, the phone sends AAC (another codec than the
+                 headset's)
+  relay-rate     the same, the phone sends 48 kHz, the headset gets 44.1 kHz
+  relay-auracast the phone sends SBC, BlueCaster broadcasts it (Auracast,
+                 stereo) to the LE Audio emulator's broadcast sink: every BIS
+                 gets its SDUs, and while the phone sends, a left and a right
+                 BIS carry different audio (silence would be the same)
 
 The tool on a second adapter (a process of its own on a second virtual
 controller, --sink-hci-tcp), beside BlueCaster streaming SBC to the virtual
@@ -31,9 +42,17 @@ headset on the first:
                    core reports the tool off and its headset stream goes on
   adapter2-exit    the core is ended by force: the second adapter's process
                    ends too
+  relay-adapter2   Bluetooth receive with the tool on the second adapter: the
+                   phone sends AAC there, the core streams what it receives
+                   as SBC to the headset on the first: the tone at the
+                   headset for the whole time the phone sends
+  relay-auracast-adapter2
+                   relay-auracast with the tool on a second virtual controller
+                   of the LE Audio emulator
 """
 
 import copy
+import glob
 import json
 import os
 import re
@@ -74,8 +93,17 @@ B2B_CASES = {
 # The phone's clock off by this much (ppm): the playout corrects it without
 # clicks (the WAV written as an output plays it, BLUECASTER_SINK_PACED_WAV)
 CLOCK_CASES = {'clock-fast': 500.0, 'clock-slow': -500.0}
-ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit']
-CASES = list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES) + ADAPTER2_CASES
+# Bluetooth receive: the codec case the phone replays, the headset's codec
+# (-c) and BlueCaster's further arguments
+RELAY_CASES = {
+    'relay': ('sbc', 'sbc', [], 'SBC, '),
+    'relay-codec': ('aac', 'sbc', [], 'AAC, '),
+    'relay-rate': ('sbc', 'sbc', ['--rate', '44100'], 'SBC, '),
+}
+RECEIVE_STOPPED = re.compile(r'audio source: Bluetooth receive stopped: (\d+) underruns, (\d+) frames dropped')
+ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit', 'relay-adapter2']
+CASES = (list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES) + ADAPTER2_CASES
+         + list(RELAY_CASES) + ['relay-auracast', 'relay-auracast-adapter2'])
 # The core's line once the tool runs on the second adapter, with its process
 CHILD_LINE = re.compile(r'^sink: on, discoverable, second adapter process (\d+)$', re.M)
 # How long the second adapter's process may take to end after a stop
@@ -159,6 +187,10 @@ def run_sink_case(rt, args, case, port):
         return run_concurrent(rt, args, out, port)
     if case in CLOCK_CASES:
         return run_clock(rt, args, case, out, port)
+    if case in RELAY_CASES:
+        return run_relay(rt, args, case, out, port)
+    if case in ('relay-auracast', 'relay-auracast-adapter2'):
+        return run_relay_auracast(rt, args, out, port, adapter2=case.endswith('-adapter2'))
     codec_case, expected = CODEC_CASES['sbc' if case == 'volume' else case]
     replay, failures = replay_for(rt, args, case, codec_case, port)
     if failures:
@@ -272,6 +304,172 @@ def run_concurrent(rt, args, out, port):
     if 'A2DP sink: decoding' not in log_text:
         more.append('the tool decoded nothing')
     return failures + [f'phone: {f}' for f in more], f'{detail} || phone: {sink_detail}'
+
+
+def tone_while_sent(rt, wav, seconds):
+    """(failures, notes): the tone in every 100 ms block from the first one
+    with it to the last one, over at least the phone's stream less a second
+    (the start waits for the relay's buffer, the end may lose the tail)"""
+    rate, channels = rt.read_wav(wav)
+    if len(channels) != 2:
+        return ['not a stereo WAV'], ''
+    n = int(rate * rt.TONE_BLOCK_S)
+    blocks = len(channels[0]) // n
+    good = []
+    for b in range(blocks):
+        ok = all(rt.tone_block(xs[b * n:(b + 1) * n], rate, (t,))[0] for xs, t in zip(channels, rt.TONES))
+        if ok:
+            good.append(b)
+    if not good:
+        return ['no 100 ms block with the tone'], f'{rate} Hz, {blocks * rt.TONE_BLOCK_S:.1f} s'
+    span = (good[-1] - good[0] + 1) * rt.TONE_BLOCK_S
+    missing = (good[-1] - good[0] + 1) - len(good)
+    notes = (f'{rate} Hz, tone from {good[0] * rt.TONE_BLOCK_S:.1f} s for {span:.1f} s, '
+             f'{missing} block(s) without it in between')
+    failures = []
+    if missing:
+        failures.append(f'{missing} 100 ms block(s) without the tone while the phone sent')
+    if span < seconds - 1.0:
+        failures.append(f'the tone for {span:.1f} s, the phone sent {seconds:.1f} s')
+    return failures, notes
+
+
+def relay_checks(rt, log_text, sink_log, expected_codec, packets):
+    """The tool's side of a relay: every packet decoded, the audio taken by
+    the stream's source and not played on the PC"""
+    failures = []
+    if 'phone: done' not in sink_log:
+        failures.append('the phone did not finish')
+    m = TOTALS.search(log_text)
+    if not m:
+        return failures + ['no "sink: totals" line'], ''
+    codec, got, lost, errors = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))
+    if not codec.startswith(expected_codec):
+        failures.append(f'codec "{codec}", expected "{expected_codec}..."')
+    if got != packets:
+        failures.append(f'{got} packets decoded, the phone sent {packets}')
+    if lost or errors:
+        failures.append(f'{lost} lost, {errors} decoder errors')
+    if 'audio source: Bluetooth receive at' not in log_text:
+        failures.append('the stream did not open the Bluetooth receive source')
+    detail = f'{codec}: {got} packets'
+    r = RECEIVE_STOPPED.search(log_text)
+    if r:
+        detail += f', relay {r.group(1)} underruns, {r.group(2)} frames dropped'
+        # One when the phone stops (the queue runs dry)
+        if int(r.group(1)) > 1:
+            failures.append(f'the relay ran dry {r.group(1)} times (1 expected, when the phone stops)')
+    else:
+        failures.append('no "Bluetooth receive stopped" line')
+    return failures, detail
+
+
+def run_relay(rt, args, case, out, port):
+    """Bluetooth receive to the virtual headset: BlueCaster streams what
+    the phone sends to the tool (-m bluetooth)"""
+    replay_case, codec, extra, expected = RELAY_CASES[case]
+    replay, failures = replay_for(rt, args, case, replay_case, port)
+    if failures:
+        return failures, ''
+    seconds, packets = replay_seconds(replay)
+    wav = os.path.join(out, 'sink-out.wav')
+    # The headset's stream runs first (silence), the phone starts once it
+    # does; the stream outlasts the phone's by a few seconds
+    delay = 4.0
+    name = 'sink-' + case
+    rt.NEGOTIATION[name] = (codec, ['--phone', replay, '--phone-delay', str(delay),
+                                    '--phone-capture', os.path.join(out, 'phone.pklg')],
+                            codec, ['--a2dp-sink', '--sink-output', wav, '-m', 'bluetooth'] + extra)
+    case_args = copy.copy(args)
+    case_args.out = os.path.join(args.out, f'sink-{case}-run')
+    case_args.duration = int(delay + seconds + 3)
+    try:
+        failures, detail = rt.run_codec(case_args, name, port)
+    finally:
+        del rt.NEGOTIATION[name]
+    run_out = os.path.join(case_args.out, name)
+    # The phone's configuration of the tool's endpoint is in BlueCaster's
+    # capture too (see run_concurrent)
+    if 'sent: 2 streams (expected 1)' in failures:
+        failures.remove('sent: 2 streams (expected 1)')
+    # Not in the middle of the stream only: checked below over the phone's
+    # whole stream
+    failures = [f for f in failures if not f.startswith('test tone not found')]
+    failures = [f'headset: {f}' for f in failures]
+    wavs = sorted(glob.glob(os.path.join(run_out, 'received*.wav')))
+    if wavs:
+        more, notes = tone_while_sent(rt, wavs[0], seconds)
+        failures += [f'headset: {f}' for f in more]
+        detail = f'headset: {detail.split(" | ")[0]} | {notes}'
+        if '--rate' in extra and f'{extra[extra.index("--rate") + 1]} Hz' not in notes:
+            failures.append(f'headset: not at {extra[extra.index("--rate") + 1]} Hz: {notes}')
+    else:
+        failures.append('headset: no decoded WAV of the received side')
+    log_text = rt.read_text(os.path.join(run_out, 'bluecaster.log'))
+    sink_log = rt.read_text(os.path.join(run_out, 'sink.log'))
+    more, phone = relay_checks(rt, log_text, sink_log, expected, packets)
+    if os.path.exists(wav) and os.path.getsize(wav) > 1000:
+        more.append('the tool wrote its output WAV while relaying')
+    return failures + [f'phone: {f}' for f in more], f'{detail} || phone: {phone}'
+
+
+def run_relay_auracast(rt, args, out, port, adapter2=False):
+    """Bluetooth receive to an Auracast broadcast: the phone sends SBC,
+    BlueCaster broadcasts it (stereo) to the LE Audio emulator's broadcast
+    sink. `adapter2`: the tool on a second virtual controller, in a process
+    of its own"""
+    import le_audio_tests.auracast as auracast
+    name = 'relay-auracast' + ('-adapter2' if adapter2 else '')
+    replay, failures = replay_for(rt, args, name, 'sbc', port)
+    if failures:
+        return failures, ''
+    seconds, packets = replay_seconds(replay)
+    wav = os.path.join(out, 'sink-out.wav')
+    case = next(c for c in auracast.CASES if c.name == 'stereo')
+    delay = 2.0
+    # The SDU each BIS logs a digest of: well inside the phone's stream
+    digest_s = delay + 2.0 + seconds / 2
+    port = rt.free_port(port)
+    emu_extra, core_extra = [], []
+    if adapter2:
+        port2 = rt.free_port(port + 1)
+        emu_extra = ['--second-port', str(port2), '--phone-to-second']
+        core_extra = ['--sink-hci-tcp', f'127.0.0.1:{port2}']
+    sink = rt.start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), 'emu_le_audio_sink.py',
+                         ['--layout', 'auracast', '--log-level', 'INFO', '--phone', replay,
+                          '--phone-delay', str(delay), '--phone-capture', os.path.join(out, 'phone.pklg'),
+                          '--digest-seq', str(int(digest_s * 100))] + emu_extra)
+    duration = int(delay + seconds + 4)
+    try:
+        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'),
+                   BLUECASTER_INSTANCE=f'emu-relay-{port}')
+        os.makedirs(env['BLUECASTER_CONFIG_DIR'], exist_ok=True)
+        with open(os.path.join(env['BLUECASTER_CONFIG_DIR'], 'settings.json'), 'w', encoding='utf-8') as f:
+            json.dump({'debug_mode': True, 'le_audio_experimental': True}, f)
+        for knob in ('BLUECASTER_AURACAST_RTN', 'BLUECASTER_AURACAST_LATENCY_MS'):
+            env.pop(knob, None)
+        cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--auracast', auracast.NAME,
+               '-m', 'bluetooth', '--a2dp-sink', '--sink-output', wav, '--duration', str(duration),
+               '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + core_extra
+        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
+            try:
+                rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
+                                    timeout=duration + 120).returncode
+            except subprocess.TimeoutExpired:
+                rc = 'timeout'
+        time.sleep(0.5)
+    finally:
+        sink.terminate()
+        sink.wait(10)
+    failures = [] if rc == 0 else [f'BlueCaster exited with {rc}']
+    sink_log = rt.read_text(os.path.join(out, 'sink.log'))
+    log_text = rt.read_text(os.path.join(out, 'bluecaster.log'))
+    more, detail = auracast.check(case, sink_log, log_text, duration)
+    failures += [f'broadcast: {f}' for f in more]
+    more, phone = relay_checks(rt, log_text, sink_log, 'SBC, ', packets)
+    if adapter2 and not CHILD_LINE.search(log_text):
+        more.append('the tool did not start on the second adapter')
+    return failures + [f'phone: {f}' for f in more], f'broadcast: {detail} || phone: {phone}'
 
 
 def run_b2b(rt, args, case, out, port):
@@ -522,7 +720,8 @@ def run_adapter2(rt, args, case, out, port):
     """The tool on a second virtual controller (--sink-hci-tcp, the core
     starts its process) beside the core's SBC stream to the virtual
     headset on the first"""
-    phone = case in ('adapter2', 'adapter2-kill')
+    phone = case in ('adapter2', 'adapter2-kill', 'relay-adapter2')
+    relay = case == 'relay-adapter2'
     replay, packets, seconds = None, None, 0.0
     if phone:
         replay, failures = replay_for(rt, args, case, 'aac', port)
@@ -553,13 +752,16 @@ def run_adapter2(rt, args, case, out, port):
         cmd += ['--a2dp-sink', '--sink-output', wav]
     if case in ('adapter2-cycles', 'adapter2-kill'):
         cmd += ['--ipc']
+    if relay:
+        # In place of --test-tone: what the tool receives
+        cmd += ['-m', 'bluetooth']
     log_path = os.path.join(out, 'bluecaster.log')
     failures, notes = [], []
     core, log = start_core(rt, args, out, env, cmd)
     rc = None
     try:
         drive = {'adapter2': drive_plain, 'adapter2-cycles': drive_cycles, 'adapter2-kill': drive_kill,
-                 'adapter2-exit': drive_exit}[case]
+                 'adapter2-exit': drive_exit, 'relay-adapter2': drive_plain}[case]
         try:
             failures += drive(rt, core, log_path, instance, out, notes)
         except Exception as e:  # the case fails, the processes are still cleaned up
@@ -589,10 +791,25 @@ def run_adapter2(rt, args, case, out, port):
         return failures, '; '.join(notes)
     if rc != 0:
         failures.append(f'BlueCaster exited with {rc}')
-    failures += headset_checks(rt, args, out, notes)
+    headset = headset_checks(rt, args, out, notes)
+    if relay:
+        # Silence until the phone sends: the tone only while it does
+        headset = [f for f in headset if not f.startswith('headset: tone over the whole stream')]
+        wavs = sorted(glob.glob(os.path.join(out, 'received*.wav')))
+        if wavs:
+            more, tone = tone_while_sent(rt, wavs[0], seconds)
+            headset += [f'headset: {f}' for f in more]
+            notes.append(f'headset while the phone sent: {tone}')
+    failures += headset
     log_text = rt.read_text(log_path)
     if 'A2DP sink: on, on the second adapter' not in log_text and case != 'adapter2-cycles':
         failures.append('the tool did not start on the second adapter')
+    if relay:
+        more, detail = relay_checks(rt, log_text, rt.read_text(os.path.join(out, 'sink.log')), 'AAC, ', packets)
+        if os.path.exists(wav) and os.path.getsize(wav) > 1000:
+            more.append('the tool wrote its output WAV while relaying')
+        failures += [f'phone: {f}' for f in more]
+        notes.append(f'phone: {detail}')
     if case == 'adapter2':
         sink_log = rt.read_text(os.path.join(out, 'sink.log'))
         more, detail = check_sink(rt, out, log_text, sink_log, 'AAC, ', packets, wav)
