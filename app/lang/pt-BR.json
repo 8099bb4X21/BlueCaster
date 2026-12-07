@@ -1562,7 +1562,7 @@
   "ui.codecs.hide_codec": "Ocultar este codec",
   "ui.codecs.hide_codec_hint": "O codec deixa de aparecer na lista do Início.",
   "ui.codecs.assumed_codec": "Funciona com este dispositivo",
-  "ui.codecs.assumed_codec_hint": "O dispositivo não anuncia este codec, mas o reproduz. Assim ele aparece na lista da tela inicial e no Auto. Liga sozinho quando o codec já tocou uma vez.",
+  "ui.codecs.assumed_codec_hint": "O codec aparece na lista do Início e pode ser escolhido pelo Automático.",
   "ui.codecs.dev_hint": "Substituições para desenvolvedores. As alterações entram em vigor na próxima transmissão.",
   "ui.codecs.dev_le_hint": "Essas predefinições se aplicam ao LC3 e ao LC3 LL.",
   "ui.codecs.dev_le_device_hint": "Estas predefinições são salvas no perfil deste dispositivo e substituem as de todos os dispositivos.",

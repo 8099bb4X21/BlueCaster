@@ -495,10 +495,11 @@ pub struct KnownCodecs {
     /// that played for a while ([`ASSUMED_AFTER`]), or one the user marked
     /// on its card. Each connection takes those it does not list then as
     /// listed ([`with_assumed`]), so Auto and Home's list have them too; one
-    /// it refuses loses the mark ([`run`]). Sony WF-1000XM6 in their LE Audio mode list SBC and AAC
-    /// only, yet take LDAC on the SBC endpoint; after a reset they list LDAC
-    /// again only once each of their connection modes (Quality, Stability,
-    /// LE Audio) was chosen in Sony's app. Kept until the record is cleared.
+    /// it refuses loses the mark ([`run`]). Sony WF-1000XM6 in their LE Audio
+    /// mode list SBC and AAC only, yet take LDAC on the SBC endpoint; after a
+    /// reset they list LDAC again only once each of their connection modes
+    /// (Quality, Stability, LE Audio) was chosen in Sony's app. Kept until
+    /// the record is cleared.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assumed: Vec<String>,
 }
@@ -1921,6 +1922,13 @@ impl AssumedOnce {
     }
 }
 
+/// Whether a failed configuration says the device does not take a codec
+/// that was taken as listed (`taken`): only its refusal does. No answer in
+/// time or a link that went down keeps the mark for the next connection.
+fn assumed_refused(taken: bool, failure: &ConfigFailure) -> bool {
+    taken && matches!(failure, ConfigFailure::Host(ConfigureError::Refused))
+}
+
 /// One connection of [`run`]; `again` set: connect anew
 fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>) {
     let addr = bt_host::addr_str(&req.device);
@@ -2405,10 +2413,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 tracing::error!("{e}");
             }
             host.disconnect();
-            // A codec it does not list, taken as listed: it is no longer,
-            // and the next connection goes by what the device lists
+            // A codec it does not list, taken as listed, that it refused: it
+            // is no longer, and the next connection goes by what the device
+            // lists. No answer or a lost link says nothing of the codec.
             let taken = assumed.contains(&kind);
-            if taken && !stopped() && inner.set_assumed(&addr, kind, false) {
+            if assumed_refused(taken, &e) && !stopped() && inner.set_assumed(&addr, kind, false) {
                 tracing::warn!(
                     "codec: the device refused {}, which it does not list; connecting again with the codecs it lists",
                     kind.name()
@@ -3375,6 +3384,17 @@ mod tests {
         // One it lists stays as listed
         assert_eq!(with_assumed(remote.clone(), &[CodecKind::Aac]), remote);
         assert_eq!(with_assumed(remote.clone(), &[]), remote);
+    }
+
+    #[test]
+    fn only_a_refusal_clears_the_mark_of_a_codec_taken_as_listed() {
+        let refused = ConfigFailure::Host(ConfigureError::Refused);
+        assert!(assumed_refused(true, &refused));
+        // A codec the device lists has no mark to clear
+        assert!(!assumed_refused(false, &refused));
+        // No answer, a link that went down: nothing learned about the codec
+        assert!(!assumed_refused(true, &ConfigFailure::Host(ConfigureError::NoAnswer)));
+        assert!(!assumed_refused(true, &ConfigFailure::Host(ConfigureError::NotConnected)));
     }
 
     #[test]

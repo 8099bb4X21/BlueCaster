@@ -1561,7 +1561,7 @@
   "ui.codecs.hide_codec": "隱藏此編解碼器",
   "ui.codecs.hide_codec_hint": "不再顯示於「首頁」的編解碼器清單中。",
   "ui.codecs.assumed_codec": "此裝置可用",
-  "ui.codecs.assumed_codec_hint": "裝置未列出此編解碼器，但可以播放。開啟後它會出現在主頁清單和自動選擇中。編解碼器播放過一次後會自動開啟。",
+  "ui.codecs.assumed_codec_hint": "顯示於「首頁」的編解碼器清單中，「自動」也可能選用。",
   "ui.codecs.dev_hint": "開發人員覆寫設定。變更會在下次開始串流時生效。",
   "ui.codecs.dev_le_hint": "這些預設同時適用於 LC3 與 LC3 LL。",
   "ui.codecs.dev_le_device_hint": "這些預設儲存在此裝置的設定檔中，優先於所有裝置的通用預設。",

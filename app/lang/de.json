@@ -1561,7 +1561,7 @@
   "ui.codecs.hide_codec": "Diesen Codec ausblenden",
   "ui.codecs.hide_codec_hint": "Der Codec erscheint nicht mehr in der Liste unter „Start“.",
   "ui.codecs.assumed_codec": "Funktioniert mit diesem Gerät",
-  "ui.codecs.assumed_codec_hint": "Das Gerät listet diesen Codec nicht, spielt ihn aber ab. Dann bieten ihn die Liste auf der Startseite und Auto an. Schaltet sich von selbst ein, sobald der Codec einmal gespielt hat.",
+  "ui.codecs.assumed_codec_hint": "Der Codec erscheint in der Liste unter „Start“ und kann von „Automatisch“ gewählt werden.",
   "ui.codecs.dev_hint": "Überschreibungen für Entwickler. Änderungen werden beim nächsten Streamstart wirksam.",
   "ui.codecs.dev_le_hint": "Diese Voreinstellungen gelten für LC3 und LC3 LL.",
   "ui.codecs.dev_le_device_hint": "Diese Presets werden im Profil dieses Geräts gespeichert und ersetzen die Presets für alle Geräte.",
