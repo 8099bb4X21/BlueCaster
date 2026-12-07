@@ -1940,15 +1940,15 @@ impl BtHost {
                     older_key_tried = true;
                     // JBL Tour Pro 3 agree to a derived key over LE and turn
                     // it down here: remembered, so their next LE pairing
-                    // leaves the classic key alone
-                    failed_key_from_le = self
-                        .call(Duration::from_secs(2), move |_, s| s.refuse_link_key_from_le(&addr))
-                        .unwrap_or(false);
-                    if failed_key_from_le {
-                        tracing::warn!(
-                            "authentication failed with the link key an LE pairing gave: LE pairings of this device no longer replace its classic key"
-                        );
-                    }
+                    // leaves the classic key alone (the store logs it). Not
+                    // when the key encrypted the link or the authentication
+                    // collided: the device took the key (#602).
+                    failed_key_from_le = crate::link_keys::key_turned_down(collision, encrypted)
+                        && self
+                            .call(Duration::from_secs(2), move |_, s| s.refuse_link_key_from_le(&addr))
+                            .unwrap_or(false);
+                    // A restored older key (#671) leaves the mark: the
+                    // derived key was turned down all the same
                     let restored = self
                         .call(Duration::from_secs(2), move |_, s| s.restore_replaced_link_key(&addr))
                         .unwrap_or(false);
