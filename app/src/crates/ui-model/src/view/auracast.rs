@@ -1682,14 +1682,20 @@ mod tests {
         let values: Vec<Source> = options.iter().map(|o| o.value.clone()).collect();
         assert_eq!(
             values,
-            [Source::Tone, Source::Loopback, Source::Output("{spk}".into()), Source::Input("{mic}".into())]
+            [
+                Source::Tone,
+                Source::Loopback,
+                Source::Received,
+                Source::Output("{spk}".into()),
+                Source::Input("{mic}".into())
+            ]
         );
-        assert_ne!(options[2].group, options[3].group);
+        assert_ne!(options[3].group, options[4].group);
         let old = Source::Input("{old}".into());
         let names = DeviceNames::from([("{old}".to_owned(), "Headset".to_owned())]);
         let gone = source_options(&old, &outputs, &inputs, &names);
         let last = gone.last().expect("an entry for the device gone");
-        assert_eq!((&last.value, &last.group), (&old, &options[3].group));
+        assert_eq!((&last.value, &last.group), (&old, &options[4].group));
         // By the name it had, never by its id
         assert!(last.label.contains("Headset"));
         let unnamed = source_options(&old, &outputs, &inputs, &none);
