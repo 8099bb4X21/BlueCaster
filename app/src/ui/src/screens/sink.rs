@@ -1,7 +1,9 @@
 //! Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a phone
 //! or another PC (sink.start / sink.stop; the core's crate::sink). One
 //! switch turns it on, the output it plays to, what is connected and the
-//! stream's figures (Snapshot.sink, about once a second while on).
+//! stream's figures (Snapshot.sink, about once a second while on). While a
+//! stream sends the received audio on (its source is Bluetooth receive),
+//! a line says the output does not play it.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -179,6 +181,7 @@ impl Render for Sink {
             .child(ui::field(t("ui.mixer.output"), None, None, select, cx))
             .when_some(state.as_ref(), |d, s| {
                 d.child(ui::setting_row(cx).child(div().child(Self::status_line(s))))
+                    .when(s.relaying, |d| d.child(ui::setting_row(cx).child(div().child(t("ui.dev.sink_relaying")))))
                     .when(s.codec.is_some(), |d| d.child(Self::figures(s, cx)))
             });
         let stopped = state
