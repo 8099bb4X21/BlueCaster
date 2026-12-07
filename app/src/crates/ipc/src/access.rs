@@ -152,6 +152,9 @@ pub fn access(m: &Method) -> Access {
         Method::SinkStart { .. } => Admin,
         // The way out, and what it shows
         Method::SinkStop | Method::SinkStatus => Open,
+        // Connects the service to any device the client names
+        Method::OutputsAdd { .. } => Admin,
+        Method::OutputsRemove { .. } | Method::OutputsOffset { .. } => Open,
         Method::MicTestRecord
         | Method::MicTestStop
         | Method::MicTestPlay

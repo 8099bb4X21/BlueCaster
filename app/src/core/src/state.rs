@@ -218,6 +218,23 @@ pub(crate) fn err(code: &str, key: &str) -> ErrorInfo {
 }
 
 /// A request whose parameters do not make sense (ipc.error.bad_request)
+/// More headphones (developer mode) as the clients see them
+fn to_ipc_outputs(service: &Service) -> Vec<ipc::OutputState> {
+    service
+        .outputs_status()
+        .into_iter()
+        .map(|o| ipc::OutputState {
+            address: bt_host::addr_str(&o.addr).to_uppercase(),
+            state: o.phase.key().into(),
+            codec: o.codec,
+            bitrate_kbps: o.bitrate_kbps,
+            reported_ms: o.reported_ms,
+            offset_ms: o.offset_ms,
+            added_ms: o.added_ms,
+        })
+        .collect()
+}
+
 pub(crate) fn bad_request(code: &str, method: &str, why: String) -> ErrorInfo {
     ErrorInfo {
         code: code.into(),
@@ -2717,6 +2734,7 @@ impl CoreState {
             log_dir: if service_mode { String::new() } else { paths::log_dir(&dir).display().to_string() },
             service_mode,
             sink: None,
+            outputs: Vec::new(),
             capture: None,
             // Set by logging::init, first thing in main
             clock_ms: crate::logging::hub().clock(),
@@ -2860,6 +2878,7 @@ impl CoreState {
                 }
                 Event::HidHealth(h) => s.hid_health = h.clone(),
                 Event::Sink(v) => s.sink = v.clone(),
+                Event::Outputs(v) => s.outputs = v.clone(),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -3341,6 +3360,14 @@ impl CoreState {
                 let v = self.service.sink_status();
                 if v != s.sink {
                     self.publish(Event::Sink(v));
+                }
+                return;
+            }
+            // More headphones (developer mode)
+            ServiceEvent::Outputs => {
+                let v = to_ipc_outputs(&self.service);
+                if v != s.outputs {
+                    self.publish(Event::Outputs(v));
                 }
                 return;
             }
@@ -5864,6 +5891,33 @@ impl CoreState {
                 .await
             }
             Method::SinkStatus => Ok(json(&self.service.sink_status())),
+            Method::OutputsAdd { address } => {
+                self.developer_only()?;
+                if !self.service.settings().multi_output() {
+                    return Err(err("developer.off", "ipc.error.developer_only"));
+                }
+                let addr = bt_host::parse_addr(address.trim())
+                    .ok_or_else(|| bad_request("outputs.address", "outputs.add", format!("\"{address}\"")))?;
+                self.service.outputs_add(addr, String::new()).map_err(|_| err("outputs.full", "ipc.error.failed"))?;
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
+            Method::OutputsRemove { address } => {
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    blocking(Box::new(move |me| {
+                        me.service.outputs_remove(addr);
+                        Ok(json(&to_ipc_outputs(&me.service)))
+                    }))
+                    .await
+                } else {
+                    Ok(json(&to_ipc_outputs(&self.service)))
+                }
+            }
+            Method::OutputsOffset { address, ms } => {
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    self.service.outputs_offset(addr, ms);
+                }
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
             Method::ReceiverConnect { target } => {
                 let target = if target.trim().is_empty() { receiver::AUTO.to_string() } else { target.trim().into() };
                 if receiver::split_target(&target).is_none() {

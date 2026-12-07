@@ -1707,6 +1707,9 @@ pub struct DevFeatures {
     /// Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a
     /// phone or another PC
     pub a2dp_sink: bool,
+    /// Developer > Tools > More headphones: further headphones play the
+    /// stream's audio at the same time
+    pub multi_output: bool,
 }
 
 impl DevFeatures {
@@ -1724,6 +1727,7 @@ impl DevFeatures {
         measure: true,
         services: true,
         a2dp_sink: true,
+        multi_output: true,
     };
 }
 
@@ -2036,6 +2040,9 @@ pub struct Snapshot {
     /// The A2DP sink tool (developer mode), while it is on
     #[serde(default)]
     pub sink: Option<SinkState>,
+    /// More headphones (developer mode): the ones added, in order
+    #[serde(default)]
+    pub outputs: Vec<OutputState>,
     /// The core runs as a Windows service: its data folder is protected.
     /// `config_dir` and `log_dir` are empty, results name files in the
     /// user's folder (handed over through the session agent), and
@@ -2629,6 +2636,9 @@ pub enum Event {
     /// The A2DP sink tool turned on or off, or its state changed; about
     /// once a second while on (state, sink)
     Sink(Option<SinkState>),
+    /// More headphones: one was added or removed, or its state changed
+    /// (state, outputs)
+    Outputs(Vec<OutputState>),
     /// The core is shutting down
     Bye,
     /// Service mode: the user chose Exit (app.close, the tray). The UI
@@ -3285,6 +3295,18 @@ pub enum Method {
     /// -> SinkState | null (off)
     #[serde(rename = "sink.status")]
     SinkStatus,
+    /// More headphones (developer mode): `address` plays the stream's audio
+    /// too, beside the stream's headphones, connected while a stream runs
+    /// (at most 3) -> OutputState[]. Errors developer_only, outputs.full
+    #[serde(rename = "outputs.add")]
+    OutputsAdd { address: String },
+    /// The headphones no longer play; their connection closes -> OutputState[]
+    #[serde(rename = "outputs.remove")]
+    OutputsRemove { address: String },
+    /// Plays them `ms` later (-500 to 500) than the reported delays align
+    /// them -> OutputState[]
+    #[serde(rename = "outputs.offset")]
+    OutputsOffset { address: String, ms: i32 },
     /// The microphone test: records the headset microphone of the classic
     /// stream (the voice link opens for it, the stream first starts again
     /// on a stack without voice) -> MicTestState. Errors
@@ -3624,6 +3646,31 @@ pub struct SinkState {
     /// one of the stream to headphones
     #[serde(default)]
     pub adapter: String,
+}
+
+// ---------------------------------------------------------------------------
+// More headphones
+// ---------------------------------------------------------------------------
+
+/// A further headphone (outputs.add, Event::Outputs)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct OutputState {
+    pub address: String,
+    /// "waiting" (no stream), "connecting", "playing", "missing" (not
+    /// found or gone; tried again)
+    pub state: String,
+    /// "SBC, 48 kHz" while it plays
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub codec: Option<String>,
+    pub bitrate_kbps: u32,
+    /// The delay it reports (ms)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub reported_ms: Option<u32>,
+    pub offset_ms: i32,
+    /// How much later it gets the audio to play in step (ms)
+    pub added_ms: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -4423,6 +4470,7 @@ mod tests {
             hid_rolled_back: None,
             hid_health: None,
             sink: None,
+            outputs: Vec::new(),
             service_mode: false,
         })
         .unwrap();

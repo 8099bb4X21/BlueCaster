@@ -254,6 +254,15 @@ A2DP sink (developer tool):
                         with --a2dp-sink: receive on a second virtual
                         controller (tools/emu) in a process of its own
 
+More headphones (developer tool):
+  --also <address>[,<address>]
+                        with -d: these headphones (up to 3) play the same
+                        audio beside it, each with its own codec, aligned by
+                        the delays they report
+  --also-at <s>         join them this many seconds into the stream (default 0)
+  --also-for <s>        remove them again after this many seconds of playing
+  --also-offset <ms>    play them this much later (-500 to 500)
+
 Development / testing:
   --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
   --hci-capture <path>  HCI capture (.pklg) of the whole run: no audio, addresses,
@@ -404,6 +413,20 @@ struct Args {
     /// --sink-adapter / --sink-hci-tcp: the tool on a second adapter
     sink_adapter: Option<String>,
     sink_hci_tcp: Option<String>,
+    also: AlsoArgs,
+}
+
+/// More headphones (developer tool) options
+#[derive(Debug, Default, PartialEq, Eq)]
+struct AlsoArgs {
+    /// --also: the further headphones
+    devices: Vec<[u8; 6]>,
+    /// --also-at: seconds into the stream they join
+    at: u64,
+    /// --also-for: seconds they play before they are removed
+    seconds: Option<u64>,
+    /// --also-offset (ms)
+    offset_ms: i32,
 }
 
 /// Hearing aids (ASHA, a proof of concept) options
@@ -585,6 +608,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         sink_output: None,
         sink_adapter: None,
         sink_hci_tcp: None,
+        also: AlsoArgs::default(),
     };
     let mut it = args.iter().peekable();
     let value = |it: &mut std::iter::Peekable<std::slice::Iter<String>>, name: &str| {
@@ -733,6 +757,22 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--allow-writes" => a.allow_writes = true,
             "--a2dp-sink" => a.sink = true,
             "--sink-output" => a.sink_output = Some(value(&mut it, "--sink-output")?),
+            "--also" => {
+                for d in value(&mut it, "--also")?.split(',').map(str::trim).filter(|d| !d.is_empty()) {
+                    a.also.devices.push(parse_device_address(d).ok_or(format!("Invalid Bluetooth address: {d}"))?);
+                }
+            }
+            "--also-at" => a.also.at = value(&mut it, "--also-at")?.parse().map_err(|_| "--also-at takes seconds")?,
+            "--also-for" => {
+                a.also.seconds = Some(value(&mut it, "--also-for")?.parse().map_err(|_| "--also-for takes seconds")?)
+            }
+            "--also-offset" => {
+                a.also.offset_ms = value(&mut it, "--also-offset")?
+                    .parse()
+                    .ok()
+                    .filter(|ms: &i32| ms.abs() <= bluecaster_core::multi_out::MAX_OFFSET_MS)
+                    .ok_or("--also-offset takes -500 to 500 ms")?
+            }
             "--sink-adapter" => a.sink_adapter = Some(value(&mut it, "--sink-adapter")?),
             "--sink-hci-tcp" => a.sink_hci_tcp = Some(value(&mut it, "--sink-hci-tcp")?),
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
@@ -919,6 +959,15 @@ fn parse(args: &[String]) -> Result<Args, String> {
     }
     if a.hid.confirm.is_some() && a.hid.connect.is_none() {
         return Err("--hid-confirm needs --hid-connect".into());
+    }
+    if a.also.devices.is_empty() && (a.also.at != 0 || a.also.seconds.is_some() || a.also.offset_ms != 0) {
+        return Err("--also-at, --also-for and --also-offset need --also".into());
+    }
+    if a.also.devices.len() > bluecaster_core::multi_out::MAX_OUTPUTS {
+        return Err(format!("--also takes up to {} headphones", bluecaster_core::multi_out::MAX_OUTPUTS));
+    }
+    if !a.also.devices.is_empty() && (a.device.is_none() || a.le.on) {
+        return Err("--also needs -d (an A2DP stream)".into());
     }
     if a.asha.aids.is_empty() && (a.asha.delay_ms != 0 || a.asha.volume.is_some()) {
         return Err("--asha-delay and --asha-volume need --asha".into());
@@ -1350,6 +1399,10 @@ pub fn run(args: &[String]) -> i32 {
 
     let mut code = 0;
     let mut request = request;
+    let mut also_run = AlsoRun::default();
+    if !a.also.devices.is_empty() {
+        service.outputs_allow();
+    }
     // --a2dp-sink with -d: the sink tool beside the stream
     if a.sink {
         if let Err(e) = service.sink_start(sink_output(&a), sink_place(&a)) {
@@ -1404,7 +1457,8 @@ pub fn run(args: &[String]) -> i32 {
             service.start_streaming(request.clone());
         }
         let restart = (session == 1).then_some(&request);
-        let duration_reached = stream_session(&a, &service, &rx, &running, &receiver, restart, &mut code);
+        let duration_reached =
+            stream_session(&a, &service, &rx, &running, &receiver, restart, &mut also_run, &mut code);
         if !duration_reached || code != 0 {
             break;
         }
@@ -1436,8 +1490,69 @@ pub fn run(args: &[String]) -> i32 {
 /// --sessions: the pause between Disconnect and the next Connect
 const SESSION_PAUSE: Duration = Duration::from_secs(3);
 
+/// --also: when the further headphones were added, and what was printed of
+/// them last
+#[derive(Default)]
+struct AlsoRun {
+    added: Option<Instant>,
+    removed: bool,
+    shown: Vec<String>,
+}
+
+impl AlsoRun {
+    /// Adds and removes the further headphones as --also-at / --also-for
+    /// say, `since` the stream started; prints their state when it changes
+    fn tick(&mut self, a: &Args, service: &Service, since: Instant) {
+        if a.also.devices.is_empty() {
+            return;
+        }
+        if self.added.is_none() && since.elapsed() >= Duration::from_secs(a.also.at) {
+            self.added = Some(Instant::now());
+            for &d in &a.also.devices {
+                match service.outputs_add(d, String::new()) {
+                    Ok(()) => {
+                        service.outputs_offset(d, a.also.offset_ms);
+                        outln!("More headphones: {} added", bt_host::addr_str(&d));
+                    }
+                    Err(e) => outln!("More headphones: {} not added ({e})", bt_host::addr_str(&d)),
+                }
+            }
+        }
+        if let (Some(added), Some(secs), false) = (self.added, a.also.seconds, self.removed)
+            && added.elapsed() >= Duration::from_secs(secs)
+        {
+            self.removed = true;
+            for &d in &a.also.devices {
+                service.outputs_remove(d);
+                outln!("More headphones: {} removed", bt_host::addr_str(&d));
+            }
+        }
+        let lines: Vec<String> = service
+            .outputs_status()
+            .iter()
+            .map(|o| {
+                format!(
+                    "More headphones: {} {}{}, delay report {}, {} ms added",
+                    bt_host::addr_str(&o.addr),
+                    o.phase.key(),
+                    o.codec.as_ref().map_or(String::new(), |c| format!(" {c}")),
+                    o.reported_ms.map_or("none".into(), |r| format!("{r} ms")),
+                    o.added_ms
+                )
+            })
+            .collect();
+        for l in &lines {
+            if !self.shown.contains(l) {
+                outln!("{l}");
+            }
+        }
+        self.shown = lines;
+    }
+}
+
 /// One stream until --duration, Ctrl+C, an error or the end of the
 /// session; true when --duration ended it
+#[allow(clippy::too_many_arguments)]
 fn stream_session(
     a: &Args,
     service: &Service,
@@ -1445,6 +1560,7 @@ fn stream_session(
     running: &AtomicBool,
     receiver: &bluecaster_core::receiver::ReceiverClient,
     restart: Option<&StreamRequest>,
+    also: &mut AlsoRun,
     code: &mut i32,
 ) -> bool {
     let mut streaming_since: Option<Instant> = None;
@@ -1473,6 +1589,9 @@ fn stream_session(
             toggles.remove(0);
             let taken = service.set_headset_mic(mode, a.mic_output.clone(), a.voice_codec);
             outln!("Headset mode {} at {at} s{}", mode.as_str(), if taken { "" } else { " (not taken)" });
+        }
+        if let Some(since) = streaming_since {
+            also.tick(a, service, since);
         }
         if a.remote_sink.is_some() && streaming_since.is_some() && last_summary.elapsed() >= Duration::from_secs(5) {
             last_summary = Instant::now();
@@ -1555,7 +1674,8 @@ fn stream_session(
                 | ServiceEvent::HidPasskey
                 | ServiceEvent::HidCheck
                 | ServiceEvent::HidHealth
-                | ServiceEvent::Sink,
+                | ServiceEvent::Sink
+                | ServiceEvent::Outputs,
             ) => {}
             // --ipc: the clients get the button
             Ok(ServiceEvent::Button(b)) => {
@@ -2432,7 +2552,7 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         }
     }
     let receiver = bluecaster_core::receiver::ReceiverClient::new();
-    stream_session(a, service, rx, running, &receiver, None, &mut code);
+    stream_session(a, service, rx, running, &receiver, None, &mut AlsoRun::default(), &mut code);
     if let Some(a) = assistants {
         a.stop();
     }

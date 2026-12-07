@@ -624,18 +624,25 @@ struct SharedInput(Arc<Mutex<CaptureInput>>);
 
 impl Sink for SharedInput {
     fn audio(&mut self, data: &[u8], _frames: usize, format: Format) {
-        if let Ok(mut input) = self.0.try_lock() {
+        if let Ok(mut input) = self.0.try_lock()
+            && !crate::multi_out::primary_audio(&mut input, data, 0, format)
+        {
             input.push(data);
         }
         // Hearing aids beside this stream (bimodal, a proof of concept)
         crate::asha::tap_audio(data, format);
+        // More headphones (developer mode)
+        crate::multi_out::tap_audio(data, 0, format);
     }
 
     fn silence(&mut self, frames: usize, format: Format) {
-        if let Ok(mut input) = self.0.try_lock() {
+        if let Ok(mut input) = self.0.try_lock()
+            && !crate::multi_out::primary_audio(&mut input, &[], frames, format)
+        {
             input.push_silence(frames);
         }
         crate::asha::tap_silence(frames, format);
+        crate::multi_out::tap_audio(&[], frames, format);
     }
 
     fn discontinuity(&mut self, lost_frames: Option<u64>) {
@@ -1214,7 +1221,7 @@ fn resync_stream(host: &BtHost, why: &str) {
 /// with `peer`: developer mode's limit, else LL_QUEUE_MAX_WAIT_MS with LHDC
 /// V5 low latency, else FLUSH_QUEUE_MAX_WAIT_MS with media flush on, else the
 /// queue's default (0)
-fn set_queue_max_wait(host: &BtHost, peer: &PeerParams) {
+pub(crate) fn set_queue_max_wait(stats: &bt_host::LinkStats, peer: &PeerParams) {
     let dev = codec::dev::overrides().queue_max_wait_ms;
     let flush = bt_host::media_flush_ms() > 0;
     let wait = if dev > 0 {
@@ -1226,7 +1233,7 @@ fn set_queue_max_wait(host: &BtHost, peer: &PeerParams) {
     } else {
         0
     };
-    host.stats().queue_max_wait_ms.store(wait, std::sync::atomic::Ordering::Relaxed);
+    stats.queue_max_wait_ms.store(wait, std::sync::atomic::Ordering::Relaxed);
     if dev > 0 {
         tracing::info!("send queue: packets dropped after {wait} ms (developer mode)");
     } else if peer.lhdcv5_low_latency {
@@ -1514,6 +1521,67 @@ fn piconet_clock(host: &BtHost) -> Option<(u32, Instant)> {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// The rate a `kind` stream to `remote` runs at for the `preferred` one
+fn picked_rate(remote: &RemoteCaps, kind: CodecKind, preferred: u32, quality: codec::Quality) -> u32 {
+    match kind {
+        CodecKind::Aptx | CodecKind::AptxHd | CodecKind::AptxLl => remote.pick_aptx_sample_rate(kind, preferred),
+        CodecKind::LhdcV5 => remote.pick_lhdcv5_sample_rate(preferred),
+        CodecKind::Ldac => remote.pick_ldac_sample_rate(preferred),
+        CodecKind::FastStream => remote.pick_faststream_sample_rate(preferred),
+        CodecKind::AptxAdaptive => remote.pick_aptxad_sample_rate(preferred, quality.for_codec(kind)),
+        CodecKind::Opus | CodecKind::Opus05 => 48000,
+        CodecKind::Ssc => remote.pick_ssc_sample_rate(preferred),
+        CodecKind::Aac => remote.pick_aac_sample_rate(preferred),
+        CodecKind::Sbc | CodecKind::SbcXq if preferred != 44100 => 48000,
+        _ => preferred,
+    }
+}
+
+/// A further headphone's stream (more headphones, developer mode,
+/// [`crate::multi_out`]): the codec Auto picks from what it lists, at the
+/// stream's capture rate where the codec has it, with the codec settings a
+/// profile on Auto gets. `req` is the stream's; its codec choices are its
+/// own headphones' and not used. Returns the configuration and the encoder
+/// setup without its media payload size.
+pub(crate) fn extra_codec(
+    host: &BtHost,
+    req: &StreamRequest,
+    remote: &RemoteCaps,
+    capture_rate: u32,
+    channels: u32,
+) -> Result<(Configuration, EncoderConfig), String> {
+    let mut req = req.clone();
+    req.codec = None;
+    req.codec_forced = false;
+    req.codec_values.clear();
+    req.sample_rate = None;
+    req.bit_depth = None;
+    req.aptxad_source_timed = false;
+    req.lhdcv5_low_latency = false;
+    let (remote, _) = without_developer_codecs(&req, remote.clone());
+    let kind = remote.best_in(&req.auto_order).ok_or("no codec both sides have")?;
+    let rate = picked_rate(&remote, kind, capture_rate.min(kind.max_sample_rate()), req.quality);
+    let bits: u8 = match kind {
+        CodecKind::AptxAdaptive | CodecKind::Ldac | CodecKind::AptxHd => 24,
+        CodecKind::Ssc => remote.ssc_bits(rate, false),
+        CodecKind::LhdcV5 if remote.lhdcv5_24bit() => 24,
+        _ => 16,
+    };
+    let asks = asks(&req, kind, &remote);
+    let config =
+        remote.configuration_with(kind, rate, channels, bits, asks, req.sbc_params(kind)).map_err(|e| e.to_string())?;
+    let encoder = EncoderConfig {
+        sample_rate: rate,
+        channels,
+        quality: req.quality.for_codec(kind),
+        mtu: 0,
+        bits_per_sample: bits,
+        abr: req.abr && matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive | CodecKind::Ssc),
+        peer: peer_params(host, &remote, kind, channels, &req),
+    };
+    Ok((config, encoder))
 }
 
 fn peer_params(host: &BtHost, remote: &RemoteCaps, kind: CodecKind, channels: u32, req: &StreamRequest) -> PeerParams {
@@ -2274,18 +2342,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // profile asks for it (HQ, an R2 sink that lists it); SSC: 44.1 / 48 /
     // 96 kHz as the sink lists its modes. WASAPI resamples to the requested
     // rate.
-    let picked = match kind {
-        CodecKind::Aptx | CodecKind::AptxHd | CodecKind::AptxLl => remote.pick_aptx_sample_rate(kind, preferred),
-        CodecKind::LhdcV5 => remote.pick_lhdcv5_sample_rate(preferred),
-        CodecKind::Ldac => remote.pick_ldac_sample_rate(preferred),
-        CodecKind::FastStream => remote.pick_faststream_sample_rate(preferred),
-        CodecKind::AptxAdaptive => remote.pick_aptxad_sample_rate(preferred, req.quality.for_codec(kind)),
-        CodecKind::Opus | CodecKind::Opus05 => 48000,
-        CodecKind::Ssc => remote.pick_ssc_sample_rate(preferred),
-        CodecKind::Aac => remote.pick_aac_sample_rate(preferred),
-        CodecKind::Sbc | CodecKind::SbcXq if preferred != 44100 => 48000,
-        _ => preferred,
-    };
+    let picked = picked_rate(&remote, kind, preferred, req.quality);
     if picked != preferred {
         tracing::info!("{}: capturing at {picked} Hz instead of {preferred} Hz (supported rate)", kind.name());
         preferred = picked;
@@ -2608,7 +2665,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let mut side_ticks = 0u32;
     let mut lost_for_good = false;
     let mut discontinuities = DiscontinuityLog::default();
-    set_queue_max_wait(&host, &encoder_config.peer);
+    set_queue_max_wait(host.stats(), &encoder_config.peer);
     let mut health = StreamHealth::start(host.stats().clone(), format.sample_rate, active.health());
     let mut resync = crate::loss_resync::LossResync::from_env();
     if resync.pct() > 0 {
@@ -2638,6 +2695,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         }
         _ => None,
     };
+    // More headphones (developer mode): those added play beside this stream,
+    // each on its own connection, fed from this capture. Not set up unless
+    // its tool is on in developer mode or one was added (the command line).
+    let _more_headphones = (inner.multi_output() || inner.multi_out.allowed())
+        .then(|| inner.multi_out.attach(host.clone(), &req, format, inner.event_sender()));
     // What the status says of the hearing aid (None: to be said), and
     // until when another status of this stream stays before it
     let mut shown_beside = None;
@@ -3219,7 +3281,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             info.bitrate_capped = encoder.bitrate_capped();
             info.abr = encoder.abr_active() || vbr;
             info.low_latency = encoder_config.peer.lhdcv5_low_latency;
-            set_queue_max_wait(&host, &encoder_config.peer);
+            set_queue_max_wait(host.stats(), &encoder_config.peer);
             info.details =
                 Some(Box::new(codec_details(kind, &config, &r.remote, &*encoder, r.mtu, format.sample_rate)));
             let (p, new_input) = start_pipeline(encoder, input_format, input_mask, channels, r.mtu, sink, &host);
