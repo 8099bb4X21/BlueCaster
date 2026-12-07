@@ -3142,11 +3142,24 @@ impl App for HostApp {
                     }
                 }
             }
-            // The A2DP sink tool: the source role's events are not ours
-            Source::A2dp if self.sink.on() => {
-                tracing::trace!("A2DP sink on: source event {:02X?} ignored", packet.get(2));
+            Source::A2dp => {
+                // The A2DP sink tool's connections are not the source role's:
+                // every A2DP event has its cid at byte 3. While the tool is
+                // on, a connection a device opens is the tool's; the source
+                // role's is the one BlueCaster opened (establish)
+                let cid = le16(packet, 3).unwrap_or(0);
+                if self.sink.on()
+                    && subevent(packet) == Some(A2DP_SUBEVENT_SIGNALING_CONNECTION_ESTABLISHED)
+                    && cid != self.a2dp_cid
+                {
+                    self.sink.claim(cid);
+                }
+                if self.sink.owns(cid) {
+                    tracing::trace!("A2DP sink: source role event {:02X?} of its connection ignored", packet.get(2));
+                } else {
+                    self.handle_a2dp(stack, packet)
+                }
             }
-            Source::A2dp => self.handle_a2dp(stack, packet),
             Source::AvdtpSink => {
                 if !self.sink.on_avdtp(stack, packet) {
                     self.handle_sep(packet);
@@ -3167,7 +3180,7 @@ impl App for HostApp {
             Source::Rfcomm | Source::Sco | Source::L2capCbm | Source::L2capClassic | Source::SinkMedia => {}
             Source::Avrcp | Source::AvrcpController | Source::AvrcpTarget => {
                 if event_type(packet) == Some(HCI_EVENT_AVRCP_META) {
-                    if self.sink.on() {
+                    if self.sink.takes_avrcp(packet, self.remote_addr) {
                         self.sink.on_avrcp(stack, source, packet)
                     } else {
                         self.handle_avrcp(stack, packet)

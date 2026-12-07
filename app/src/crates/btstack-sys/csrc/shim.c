@@ -995,7 +995,10 @@ static int sink_endpoints_listed;
 static uint8_t sdp_a2dp_sink_service[150];
 static uint32_t sdp_a2dp_sink_handle;
 
+static int sink_tool_on;
+
 static void sink_reset(void) {
+    sink_tool_on = 0;
     memset(sink_endpoints, 0, sizeof(sink_endpoints));
     sink_endpoints_listed = 0;
     sdp_a2dp_sink_handle = 0;
@@ -1086,6 +1089,25 @@ void bluecaster_sink_endpoints_listed(int listed) {
         }
     }
     sink_endpoints_listed = listed;
+}
+
+/* The A2DP sink tool is on: devices may open an AVDTP connection beside an
+ * open one (the patched avdtp.c asks bluecaster_avdtp_incoming_allowed) */
+void bluecaster_sink_set_on(int on) {
+    sink_tool_on = on ? 1 : 0;
+}
+
+/* For the patched a2dp.c: no SEP discovery of the source role on a connection
+ * a device opened while the tool is on */
+int bluecaster_sink_tool_on(void) {
+    return sink_tool_on;
+}
+
+/* An incoming AVDTP signaling connection: always for a device that has one
+ * already or when none is open; another one only while the tool is on */
+int bluecaster_avdtp_incoming_allowed(int have_connection) {
+    if (have_connection || sink_tool_on) return 1;
+    return btstack_linked_list_count(avdtp_get_connections()) == 0;
 }
 
 /* The media handler and the configuration check of the sink endpoints:

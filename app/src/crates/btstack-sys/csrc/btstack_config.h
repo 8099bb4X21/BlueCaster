@@ -129,7 +129,10 @@
  * codec BlueCaster decodes: SBC, AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC.
  * The pool is static: an endpoint beyond this count fails to register. */
 #define MAX_NR_AVDTP_STREAM_ENDPOINTS  21
-#define MAX_NR_AVDTP_CONNECTIONS       1
+/* Two AVDTP connections: a stream to headphones and, beside it, the A2DP sink
+ * tool's from a phone (developer mode). Without the tool only BlueCaster's
+ * own is ever open: a device opening one of its own is taken as before. */
+#define MAX_NR_AVDTP_CONNECTIONS       2
 #define MAX_NR_A2DP_SOURCE_CONNECTIONS 1
 
 #endif /* BTSTACK_CONFIG_H */

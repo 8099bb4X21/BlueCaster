@@ -68,6 +68,7 @@ unsafe extern "C" {
     pub fn bluecaster_sdp_avrcp_target_features(target_features: u16);
     // ---- shim.c: A2DP sink tool ----
     pub fn bluecaster_sink_init();
+    pub fn bluecaster_sink_set_on(on: c_int);
     pub fn bluecaster_sink_endpoint(slot: c_int, media_codec_type: u8, caps: *const u8, caps_len: u16) -> u8;
     pub fn bluecaster_sink_endpoints_listed(listed: c_int);
     pub fn bluecaster_sdp_a2dp_sink_record(on: c_int);

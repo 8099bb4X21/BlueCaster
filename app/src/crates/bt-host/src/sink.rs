@@ -6,11 +6,15 @@
 //! class of device exist only meanwhile; turned off, the stack offers what
 //! it offered before.
 //!
-//! One AVDTP connection at a time (BTstack's limit): while the tool
-//! receives, nothing streams to headphones, and the core stops a stream to
-//! headphones before it turns the tool on. While on, every A2DP event of
-//! the source role is ignored; the sink's own come untranslated through the
-//! AVDTP sink callback ([`btstack_sys::Source::AvdtpSink`]).
+//! The tool runs beside a stream to headphones: two AVDTP connections
+//! (MAX_NR_AVDTP_CONNECTIONS 2), each kept by its own side. The source's is
+//! the one BlueCaster opened ([`crate::app::HostApp`]'s a2dp_cid); while
+//! the tool is on, every connection a device opens to the PC is the tool's
+//! ([`Sink::claim`]), and the source role's A2DP events of the tool's
+//! connections are ignored ([`Sink::owns`]). The tool's own events come
+//! untranslated through the AVDTP sink callback
+//! ([`btstack_sys::Source::AvdtpSink`]). AVRCP goes by connection too: the
+//! tool takes a device's that is not the headphones'.
 //!
 //! The media packets go as they arrived (RTP header and all) to the core's
 //! decoder ([`SinkSetup::media`]); nothing here decodes.
@@ -110,7 +114,10 @@ pub(crate) struct Sink {
     pub shared: Arc<SinkShared>,
     /// The endpoints exist in this stack: local SEID -> codec
     seids: HashMap<u8, CodecKind>,
-    /// The AVDTP connection of the source, 0: none
+    /// The AVDTP connections devices opened while the tool was on (not
+    /// BlueCaster's own to headphones)
+    claimed: Vec<u16>,
+    /// The one whose source configured an endpoint, 0: none
     avdtp_cid: u16,
     avrcp_cid: u16,
     /// The endpoint the source configured
@@ -125,6 +132,25 @@ pub(crate) struct Sink {
 impl Sink {
     pub fn on(&self) -> bool {
         self.setup.is_some()
+    }
+
+    /// The AVDTP connection `cid` is the tool's
+    pub fn owns(&self, cid: u16) -> bool {
+        cid != 0 && self.claimed.contains(&cid)
+    }
+
+    /// A device opened the AVDTP connection `cid` while the tool is on: the
+    /// tool's (the source role's events of it are ignored from now on)
+    pub fn claim(&mut self, cid: u16) {
+        if cid != 0 && !self.claimed.contains(&cid) {
+            tracing::debug!("A2DP sink: AVDTP cid 0x{cid:04x} is the tool's");
+            self.claimed.push(cid);
+        }
+    }
+
+    /// The AVRCP connection `cid` is the tool's
+    pub fn owns_avrcp(&self, cid: u16) -> bool {
+        cid != 0 && cid == self.avrcp_cid
     }
 
     fn update(&self, f: impl FnOnce(&mut SinkState)) {
@@ -149,6 +175,7 @@ impl Sink {
             stack.sink_endpoints_listed(true);
         }
         self.unlist_on_release = false;
+        stack.sink_set_on(true);
         stack.sdp_a2dp_sink_record(true);
         stack.sdp_avrcp_target_features(TARGET_FEATURES);
         stack.gap_class_of_device(SINK_CLASS_OF_DEVICE);
@@ -176,6 +203,7 @@ impl Sink {
             return;
         }
         stack.timer_stop(TIMER_SINK_VISIBLE);
+        stack.sink_set_on(false);
         stack.gap_discoverable(false);
         stack.gap_class_of_device(class_of_device);
         stack.sdp_avrcp_target_features(target_features);
@@ -184,9 +212,11 @@ impl Sink {
             stack.avrcp_disconnect(self.avrcp_cid);
             self.avrcp_cid = 0;
         }
-        if self.avdtp_cid != 0 {
-            tracing::info!("A2DP sink: closing the source's connection");
-            stack.avdtp_disconnect(self.avdtp_cid);
+        if !self.claimed.is_empty() {
+            tracing::info!("A2DP sink: closing {} connection(s) of devices", self.claimed.len());
+            for &cid in &self.claimed {
+                stack.avdtp_disconnect(cid);
+            }
             self.unlist_on_release = true;
         } else {
             stack.sink_endpoints_listed(false);
@@ -209,20 +239,31 @@ impl Sink {
         }
     }
 
-    /// An AVDTP event through the sink callback; true when the tool took it
+    /// An AVDTP event through the sink callback; true when the tool took it.
+    /// Every one of these events has its AVDTP cid at byte 3; those of
+    /// connections not the tool's are left to the source role.
     pub fn on_avdtp(&mut self, stack: &Stack, p: &[u8]) -> bool {
-        if !self.on() && !self.unlist_on_release {
+        if !self.on() && self.claimed.is_empty() {
+            return false;
+        }
+        let cid = le16(p, 3).unwrap_or(0);
+        if !self.owns(cid) {
             return false;
         }
         match subevent(p) {
             Some(AVDTP_SUBEVENT_SIGNALING_CONNECTION_ESTABLISHED) => {
                 // 12B21: cid, address, handle, status
-                let (Some(cid), Some(status)) = (le16(p, 3), u8_at(p, 13)) else { return true };
+                let Some(status) = u8_at(p, 13) else { return true };
                 if status != ERROR_CODE_SUCCESS {
                     tracing::info!("A2DP sink: a signaling connection failed (0x{status:02x})");
+                    self.claimed.retain(|&c| c != cid);
                     return true;
                 }
-                self.avdtp_cid = cid;
+                if self.avdtp_cid != 0 {
+                    // Another device is the tool's source already
+                    tracing::info!("A2DP sink: another device connected (cid 0x{cid:04x})");
+                    return true;
+                }
                 self.seid = 0;
                 tracing::info!("A2DP sink: a source connected (cid 0x{cid:04x})");
                 let remote = addr_at(p, 5);
@@ -275,6 +316,7 @@ impl Sink {
                     config.info
                 );
                 self.seid = seid;
+                self.avdtp_cid = cid;
                 self.update(|s| {
                     s.config = Some(config);
                     s.streaming = false;
@@ -324,9 +366,12 @@ impl Sink {
                 }
             }
             Some(AVDTP_SUBEVENT_SIGNALING_CONNECTION_RELEASED) => {
-                let cid = le16(p, 3).unwrap_or(0);
-                if cid != self.avdtp_cid || cid == 0 {
-                    return false;
+                self.claimed.retain(|&c| c != cid);
+                if self.claimed.is_empty() && std::mem::take(&mut self.unlist_on_release) {
+                    stack.sink_endpoints_listed(false);
+                }
+                if cid != self.avdtp_cid && self.avdtp_cid != 0 {
+                    return true;
                 }
                 tracing::info!("A2DP sink: the source disconnected (cid 0x{cid:04x})");
                 self.avdtp_cid = 0;
@@ -334,9 +379,6 @@ impl Sink {
                 if self.avrcp_cid != 0 {
                     stack.avrcp_disconnect(self.avrcp_cid);
                     self.avrcp_cid = 0;
-                }
-                if std::mem::take(&mut self.unlist_on_release) {
-                    stack.sink_endpoints_listed(false);
                 }
                 self.update(|s| {
                     s.remote = None;
@@ -346,6 +388,9 @@ impl Sink {
                 });
                 self.notify();
             }
+            // The source role's look at the device's own endpoints (its
+            // SEP discovery): nothing for the headphones' counts
+            Some(AVDTP_SUBEVENT_SIGNALING_SEP_FOUND | AVDTP_SUBEVENT_SIGNALING_SEP_DICOVERY_DONE) => {}
             _ => return false,
         }
         true
@@ -368,8 +413,18 @@ impl Sink {
         }
     }
 
-    /// An AVRCP event while the tool is on: the source's controller sets
-    /// the volume on our target
+    /// An AVRCP connection of a device opened while the tool is on, not the
+    /// headphones' (`headphones`: the source role's device): the tool's
+    pub fn takes_avrcp(&self, p: &[u8], headphones: Option<[u8; 6]>) -> bool {
+        if subevent(p) == Some(AVRCP_SUBEVENT_CONNECTION_ESTABLISHED) {
+            // 112B2: status, cid, address, handle
+            return self.on() && addr_at(p, 6).is_some_and(|a| Some(a) != headphones);
+        }
+        self.owns_avrcp(le16(p, 3).unwrap_or(0))
+    }
+
+    /// An AVRCP event of the tool's: the source's controller sets the
+    /// volume on our target
     pub fn on_avrcp(&mut self, stack: &Stack, source: btstack_sys::Source, p: &[u8]) {
         match subevent(p) {
             Some(AVRCP_SUBEVENT_CONNECTION_ESTABLISHED) => {
@@ -382,6 +437,11 @@ impl Sink {
                     return;
                 }
                 self.avrcp_cid = cid;
+                // The volume a source reads when it registers for our
+                // changes: the one it set before on this connection, else
+                // full (BTstack's 0 made a BlueCaster source send silence)
+                let volume = self.shared.lock().volume.unwrap_or(127);
+                stack.avrcp_target_volume_changed(cid, volume);
                 // The source registers for our volume changes; without the
                 // event listed it sends no absolute volume
                 let r = stack.avrcp_target_support_event(cid, AVRCP_NOTIFICATION_EVENT_VOLUME_CHANGED);

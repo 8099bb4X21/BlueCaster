@@ -604,6 +604,13 @@ impl Stack {
         unsafe { ffi::bluecaster_sink_init() };
     }
 
+    /// The tool is on: devices may open an AVDTP connection beside an open
+    /// one (otherwise only when none is open, as with one connection)
+    pub fn sink_set_on(&self, on: bool) {
+        // SAFETY: on the BTstack thread.
+        unsafe { ffi::bluecaster_sink_set_on(on as c_int) };
+    }
+
     /// The sink stream endpoint in `slot` (after the source's), created the
     /// first time in this stack. Returns the local SEID.
     pub fn sink_endpoint(&self, slot: usize, codec_type: u8, caps: &[u8]) -> Option<u8> {
