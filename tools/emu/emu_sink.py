@@ -69,6 +69,9 @@ BLUECASTER_ADDRESS = '00:A2:D0:00:00:01'
 # by it, never by the name.
 VENDOR_DEVICE_IDS = {'huawei': (1, 0x027D, 0x0001), 'oppo': (1, 0x079A, 0x0001), 'airpods': (1, 0x004C, 0x2014)}
 SINK_ADDRESS = '00:A2:D0:00:00:02'
+# A second BlueCaster on the link (--second-port): the A2DP sink tool's
+# BlueCaster to BlueCaster case
+BLUECASTER2_ADDRESS = '00:A2:D0:00:00:04'
 
 log = logging.getLogger('emu_sink')
 
@@ -902,7 +905,9 @@ async def main(args):
     bluecaster_controller.disconnect_delay = args.disconnect_delay
     bluecaster_controller.encryption_change_delay = args.encryption_change_delay
     bluecaster_controller.silent_remote_version = args.silent_remote_version
-    if args.dual_mode or args.asha:
+    # --phone: BTstack makes the PC discoverable (inquiry scan) only on a
+    # controller that lists BR/EDR, as a real adapter
+    if args.dual_mode or args.asha or args.phone:
         bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
     sink_controller = controller_class('SINK', link=link, public_address=SINK_ADDRESS)
     if args.ssp_host:
@@ -1369,6 +1374,18 @@ async def main(args):
         # with 'asha:' (emu_asha.py)
         import emu_asha
         await emu_asha.start_aids(link, [args.asha], args.asha_out, central=bluecaster_controller)
+    if args.second_port:
+        # Another BlueCaster core on the same link, over its own TCP port
+        transport2 = await open_transport(f'tcp-server:127.0.0.1:{args.second_port}')
+        second = controller_class('BlueCaster2', host_source=transport2.source, host_sink=transport2.sink,
+                                  link=link, public_address=BLUECASTER2_ADDRESS)
+        second.lmp_features = DUAL_MODE_FEATURES
+    if args.phone:
+        # A phone streaming to BlueCaster's A2DP sink tool (emu_phone.py),
+        # beside this headset; its lines start with 'phone:'
+        import emu_phone
+        await emu_phone.start_phone(link, controller_class, args.phone, BLUECASTER_ADDRESS, args.phone_delay,
+                                    args.phone_capture, PacketLoggerSnooper, args.phone_volume_at)
     print(f'READY 127.0.0.1:{args.port} sink={SINK_ADDRESS}', flush=True)
     await asyncio.get_running_loop().create_future()
 
@@ -1377,6 +1394,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
     parser.add_argument('--capture', help='PacketLogger capture of the sink HCI traffic')
+    parser.add_argument('--phone', metavar='REPLAY',
+                        help='a phone streaming this replay (emu_phone.py) to the A2DP sink tool of BlueCaster')
+    parser.add_argument('--phone-delay', type=float, default=1.0, metavar='S',
+                        help='with --phone: seconds before the phone connects')
+    parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
+    parser.add_argument('--phone-volume-at', type=float, metavar='S',
+                        help='with --phone: set an absolute volume over AVRCP this many seconds into the stream')
+    parser.add_argument('--second-port', type=int, metavar='PORT',
+                        help=f'a second BlueCaster controller ({BLUECASTER2_ADDRESS}) over this TCP port')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--asha', choices=['left', 'right'],
                         help='an ASHA hearing aid of this side on the same link (emu_asha.py), for bimodal '
