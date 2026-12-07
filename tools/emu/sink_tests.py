@@ -525,7 +525,7 @@ def run_adapter2(rt, args, case, out, port):
     phone = case in ('adapter2', 'adapter2-kill')
     replay, packets, seconds = None, None, 0.0
     if phone:
-        replay, failures = replay_for(rt, args, 'aac', port)
+        replay, failures = replay_for(rt, args, case, 'aac', port)
         if failures:
             return failures, ''
         seconds, packets = replay_seconds(replay)
