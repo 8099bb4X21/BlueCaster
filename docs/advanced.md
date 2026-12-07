@@ -417,6 +417,19 @@ A phone or another PC streams to BlueCaster, and the audio plays on a Windows ou
 
 From the command line: `bluecaster-core.exe --cli --a2dp-sink`, optionally with `--sink-output <file>.wav` or beside a stream (`-d <address>`).
 
+### Sending the received audio on {#a2dp-sink-relay}
+
+The received audio can be the source of a stream, so a phone plays through BlueCaster to headphones or to an Auracast broadcast. This works for a phone without LE Audio too.
+
+- On **Audio Devices**, choose **Received over Bluetooth** as the device's source. For a broadcast, choose it as the source on the **Auracast** tab.
+- The audio goes to the stream directly, not through a Windows device. While a stream uses it, the PC's output doesn't play it.
+- The stream sends silence while nothing is received, and keeps running.
+- When the phone's sample rate differs from the stream's, BlueCaster converts it. BlueCaster also follows the phone's clock, so the buffer stays at about 80 ms.
+- The audio is decoded and encoded again. The delay adds up: the phone's link, the 80 ms buffer, then the headphones' or the broadcast's own delay.
+- Outside developer mode, a device with this source sends what Windows plays instead.
+
+From the command line: add `-m bluetooth` to `--a2dp-sink -d <address>` or to `--a2dp-sink --auracast <name>`.
+
 {: .warning }
 While the tool is on, any nearby device can pair with the PC without a confirmation. Turn it off when you're done.
 
