@@ -11,6 +11,7 @@ use gpui_kit::{
 use ipc::{AudioDevice, Method, SinkState};
 use ui_model::i18n::t;
 use ui_model::t;
+use ui_model::view::sink::{headphones_adapter_name, sink_adapter_choices, sink_adapter_value};
 
 use crate::app;
 use crate::core::Core;
@@ -22,6 +23,8 @@ pub struct Sink {
     outputs: Vec<AudioDevice>,
     /// The output chosen ("" the default one)
     output: String,
+    /// The adapter to receive on ("" the one of the stream to headphones)
+    adapter: String,
     /// A start or stop is under way
     busy: bool,
 }
@@ -30,8 +33,8 @@ impl Sink {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Sink {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
-        let output = core.read(cx).snap().and_then(|s| s.sink.as_ref()).map(|s| s.output.clone()).unwrap_or_default();
-        let this = Sink { core, outputs: Vec::new(), output, busy: false };
+        let running = core.read(cx).snap().and_then(|s| s.sink.clone()).unwrap_or_default();
+        let this = Sink { core, outputs: Vec::new(), output: running.output, adapter: running.adapter, busy: false };
         let task = app::request::<Vec<AudioDevice>>(Method::AudioDevices, cx);
         cx.spawn(async move |this: WeakEntity<Sink>, cx: &mut AsyncApp| {
             if let Ok(list) = task.await {
@@ -54,7 +57,11 @@ impl Sink {
     fn switch(&mut self, on: bool, cx: &mut Context<Self>) {
         self.busy = true;
         cx.notify();
-        let method = if on { Method::SinkStart { output: self.output.clone() } } else { Method::SinkStop };
+        let method = if on {
+            Method::SinkStart { output: self.output.clone(), adapter: self.adapter.clone() }
+        } else {
+            Method::SinkStop
+        };
         let task = app::run(app::request::<serde_json::Value>(method, cx), cx);
         cx.spawn(async move |this: WeakEntity<Sink>, cx: &mut AsyncApp| {
             task.await;
@@ -68,6 +75,15 @@ impl Sink {
 
     fn set_output(&mut self, id: String, cx: &mut Context<Self>) {
         self.output = id;
+        if self.state(cx).is_some() {
+            self.switch(true, cx);
+        }
+        cx.notify();
+    }
+
+    /// Another adapter: while on, the tool starts again there
+    fn set_adapter(&mut self, id: String, cx: &mut Context<Self>) {
+        self.adapter = id;
         if self.state(cx).is_some() {
             self.switch(true, cx);
         }
@@ -131,8 +147,35 @@ impl Render for Sink {
             let id = id.clone();
             let _ = this.update(cx, |this, cx| this.set_output(id, cx));
         });
+        // The adapter to receive on, shown while a second one is there; and
+        // the headphones' one while the tool receives on its own
+        let receiving_on = state.as_ref().map(|s| s.adapter.clone()).unwrap_or_default();
+        let (adapters, headphones) = self.core.read(cx).snap().map_or((None, None), |s| {
+            let (list, chosen, active) = (&s.adapter.adapters, &s.settings.adapter_id, s.adapter.active.as_ref());
+            (
+                sink_adapter_choices(list, chosen, active, &receiving_on, &s.settings.adapter_labels),
+                headphones_adapter_name(list, chosen, active, &s.settings.adapter_labels),
+            )
+        });
+        let adapter = adapters.map(|options| {
+            let value = sink_adapter_value(&options, &self.adapter);
+            let this = cx.weak_entity();
+            let choices = options.into_iter().map(|(v, l)| Choice::new(v, l)).collect();
+            let select = ui::select("sink-adapter", &value, choices, self.busy, move |id: &String, _, cx| {
+                let id = id.clone();
+                let _ = this.update(cx, |this, cx| this.set_adapter(id, cx));
+            });
+            ui::field(t("ui.dev.sink_adapter"), None, None, select, cx)
+        });
+        let headphones = (!receiving_on.is_empty()).then(|| {
+            ui::setting_row(cx)
+                .child(div().child(t("ui.dev.sink_adapter_headphones")))
+                .child(ui::mono(headphones.unwrap_or_else(|| "\u{2013}".to_string())))
+        });
         let section = ui::section(t("ui.dev.sink"), None, cx)
             .child(toggle)
+            .children(adapter)
+            .children(headphones)
             .child(ui::field(t("ui.mixer.output"), None, None, select, cx))
             .when_some(state.as_ref(), |d, s| {
                 d.child(ui::setting_row(cx).child(div().child(Self::status_line(s))))
@@ -177,6 +220,11 @@ mod tests {
         h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.set_output(String::new(), cx)));
         h.settle(cx);
         assert_eq!(h.calls("sink.start").last().unwrap()["output"], "");
+        assert_eq!(h.calls("sink.start").last().unwrap()["adapter"], "");
+        // Another adapter while on: the tool starts again there
+        h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.set_adapter("USB\\B".into(), cx)));
+        h.settle(cx);
+        assert_eq!(h.calls("sink.start").last().unwrap()["adapter"], "USB\\B");
         h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(false, cx)));
         h.settle(cx);
         assert_eq!(h.calls("sink.stop").len(), 1);
