@@ -517,6 +517,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
                 _ => None,
             },
             health_every_interval: s.dev_log.health_every_interval,
+            capture_audio: s.dev_log.capture_audio,
+            capture_private: s.dev_log.capture_private,
         },
         dev_debug: ipc::DevDebug {
             mtk_iso_bulk: s.dev_debug.mtk_iso_bulk,
@@ -773,6 +775,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
             _ => String::new(),
         },
         health_every_interval: s.dev_log.health_every_interval,
+        capture_audio: s.dev_log.capture_audio,
+        capture_private: s.dev_log.capture_private,
     }
     .clamped();
     c.dev_debug = bluecaster_core::settings::DevDebug {
@@ -1206,6 +1210,7 @@ fn saved_devices(
             le_presets: Vec::new(),
             le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
+            codecs_assumed: Vec::new(),
             le_audio: d.le_audio,
             le_audio_set: false,
             hid_le: None,
@@ -1259,6 +1264,14 @@ fn saved_devices(
                     lhdcv5_low_latency: k.lhdcv5_low_latency,
                 })
                 .collect();
+            // Not listed but streamed with (or marked by the user): offered.
+            // A mark on a codec it lists now stays stored, not shown.
+            d.codecs_assumed = c.assumed_unlisted();
+            for k in &d.codecs_assumed {
+                if !d.codecs.contains(k) {
+                    d.codecs.push(k.clone());
+                }
+            }
             // By the vendor of its Device ID, never by its name
             if c.ldac_on_request() {
                 d.codecs_on_request = vec!["ldac".to_string()];
@@ -1324,6 +1337,7 @@ fn scanned_device(d: &ScannedDevice) -> Device {
         le_presets: Vec::new(),
         le_mic_presets: Vec::new(),
         codecs_on_request: Vec::new(),
+        codecs_assumed: Vec::new(),
         le_audio: d.le_audio,
         le_audio_set: d.le_audio_set,
         hid_le: d.hid_le,
@@ -4623,6 +4637,9 @@ impl CoreState {
             return Ok(capture_shown(&p));
         }
         let path = paths::capture_file(&self.config_dir(), &local_stamp());
+        // Masked unless developer mode says what to keep
+        let log = self.service.settings().log();
+        capture.set_keep(bt_host::CaptureKeep { audio: log.capture_audio, private: log.capture_private });
         capture.start(&path).map_err(|_| err("diag.capture_failed", "error.capture_start"))?;
         let path = capture_shown(&path);
         self.publish(Event::Capture(Some(CaptureState {
@@ -4973,6 +4990,25 @@ impl CoreState {
                     self.refresh_devices();
                 }
                 Ok(Value::Null)
+            }
+            Method::DeviceCodecAssumed { address, codec, on } => {
+                if bt_host::parse_addr(&address).is_none() {
+                    return Err(err("device.invalid_address", "error.invalid_address_format"));
+                }
+                let Some(kind) = codec::CodecKind::from_key(&codec) else {
+                    return Err(bad_request(
+                        "device.invalid_codec",
+                        "device.codec_assumed",
+                        format!("codec \"{codec}\""),
+                    ));
+                };
+                // False: nothing changed, also for a device with no record or
+                // whose codecs are not known yet, SBC, and a codec it lists
+                let changed = self.service.set_assumed(&address, kind, on);
+                if changed {
+                    self.refresh_devices();
+                }
+                Ok(Value::Bool(changed))
             }
             Method::DeviceRename { address, name, le_audio } => {
                 let name = name.trim();
@@ -6510,6 +6546,7 @@ mod tests {
             le_presets: Vec::new(),
             le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
+            codecs_assumed: Vec::new(),
             le_audio,
             le_audio_set: false,
             hid_le: None,
@@ -7907,6 +7944,7 @@ mod tests {
             le_presets: Vec::new(),
             le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
+            codecs_assumed: Vec::new(),
             le_audio: false,
             le_audio_set: false,
             hid_le: None,
@@ -7935,6 +7973,7 @@ mod tests {
                 }],
                 hi_res_asked: false,
                 vendor: None,
+                assumed: Vec::new(),
             },
         );
         let list = saved_devices(&dir, &scanned, &codecs);
@@ -7958,6 +7997,20 @@ mod tests {
         codecs.get_mut("AA:BB:CC:DD:EE:FF").unwrap().vendor = Some("huawei".into());
         let list = saved_devices(&dir, &scanned, &codecs);
         assert_eq!(list[0].codecs_on_request, ["ldac"]);
+        // A codec it streamed with unlisted is among its codecs, marked
+        let c = codecs.get_mut("AA:BB:CC:DD:EE:FF").unwrap();
+        c.keys = vec!["sbc".into(), "aac".into()];
+        c.assumed = vec!["ldac".into()];
+        let list = saved_devices(&dir, &scanned, &codecs);
+        assert_eq!(list[0].codecs, ["sbc", "aac", "ldac"]);
+        assert_eq!(list[0].codecs_assumed, ["ldac"]);
+        // Listed again (another connection mode): no switch, mark kept
+        let c = codecs.get_mut("AA:BB:CC:DD:EE:FF").unwrap();
+        c.keys = vec!["sbc".into(), "aac".into(), "ldac".into()];
+        let list = saved_devices(&dir, &scanned, &codecs);
+        assert_eq!(list[0].codecs, ["sbc", "aac", "ldac"]);
+        assert!(list[0].codecs_assumed.is_empty());
+        assert_eq!(codecs["AA:BB:CC:DD:EE:FF"].assumed, ["ldac"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

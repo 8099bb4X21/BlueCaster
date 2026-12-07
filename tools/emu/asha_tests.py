@@ -102,7 +102,7 @@ def run_case(rt, args, case, port):
         cli_args = [a.replace('{aid}', first_aid) for a in cli_args]
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
         rc, text = rt.run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                               '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--test-tone',
+                               '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--test-tone',
                                '--duration', str(seconds)] + cli_args, env, seconds + 90)
         if case in AGAIN and rc == 0:
             again_args = [a for a in cli_args if a not in ('--asha-volume', str(VOLUME))]
@@ -229,14 +229,10 @@ def main(rt, args):
     unknown = [n for n in wanted if n not in CASES]
     if unknown:
         raise SystemExit(f'Unknown hearing aid case(s) {unknown}; known: {list(CASES)}')
-    results = []
-    for index, case in enumerate(wanted):
+    def one(index, case):
         print(f'--- {case} ...', flush=True)
         failures, detail = run_case(rt, args, case, args.base_port + 700 + index)
-        results.append((case, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} hearing aid cases passed. Details: {args.out}')
-    raise SystemExit(0 if passed == len(results) else 1)
+        rt.print_result(failures, detail)
+        return case, failures
+
+    rt.finish(rt.run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, c)), 'hearing aid cases', args)

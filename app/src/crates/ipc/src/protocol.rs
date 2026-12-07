@@ -427,6 +427,11 @@ pub struct Device {
     /// says: the UI keeps them choosable (issue #30)
     #[serde(default)]
     pub codecs_on_request: Vec<String>,
+    /// Codec keys among `codecs` the device does not list but streams with:
+    /// one asked for anyway that played for a while, or one the user marked;
+    /// never one it lists now (issue #86)
+    #[serde(default)]
+    pub codecs_assumed: Vec<String>,
     /// An LE Audio entry (experimental; le_audio_devices.txt and the LE
     /// scan). A dual-mode device has two entries with the same address, a
     /// classic one and an LE Audio one: address and this flag identify an
@@ -1636,11 +1641,24 @@ pub struct DevLog {
     pub always_verbose: Option<LogLevel>,
     /// The stream health line every 10 s for the whole stream
     pub health_every_interval: bool,
+    /// An HCI capture started by hand keeps the audio (media, SCO and ISO
+    /// payloads; otherwise zeroed, their lengths kept)
+    pub capture_audio: bool,
+    /// An HCI capture started by hand keeps Bluetooth addresses, device
+    /// names, pairing keys, and keyboard and mouse input (otherwise masked)
+    pub capture_private: bool,
 }
 
 impl Default for DevLog {
     fn default() -> Self {
-        DevLog { keep_days: 7, day_cap_mb: 100, always_verbose: None, health_every_interval: false }
+        DevLog {
+            keep_days: 7,
+            day_cap_mb: 100,
+            always_verbose: None,
+            health_every_interval: false,
+            capture_audio: false,
+            capture_private: false,
+        }
     }
 }
 
@@ -2094,7 +2112,7 @@ pub struct DiagBundle {
 pub struct DiagBundleParams {
     /// Bluetooth addresses (<addr-N>), device names (<device-N>), USB serial
     /// numbers and the Windows user name masked in the text files (default
-    /// true; HCI captures keep the addresses)
+    /// true; the HCI captures in a bundle are masked ones either way)
     #[ts(optional = nullable)]
     #[serde(default)]
     pub mask: Option<bool>,
@@ -2852,6 +2870,12 @@ pub enum Method {
     /// asked for Hi-Res): its next connection reads it again
     #[serde(rename = "device.forget_codecs")]
     DeviceForgetCodecs { address: String },
+    /// Takes a codec the classic device does not list as listed (`on`), or
+    /// no longer: its next connection may stream with it, Auto included.
+    /// Returns whether it changed: false for a device whose codecs are not
+    /// known yet, SBC, and a codec the device lists
+    #[serde(rename = "device.codec_assumed")]
+    DeviceCodecAssumed { address: String, codec: String, on: bool },
     /// Adds or replaces a profile (`original_name`: the one renamed)
     #[serde(rename = "profile.save")]
     ProfileSave { profile: Box<Profile>, original_name: Option<String> },
