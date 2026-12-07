@@ -3007,6 +3007,7 @@ impl LeCore {
                 self.modules[i] = Some(m);
             }
         }
+        self.capture.hide_local_att_values(self.server.private_values.iter().copied());
         self.server.start(stack);
         self.shared.initialized.store(true, Ordering::Release);
     }

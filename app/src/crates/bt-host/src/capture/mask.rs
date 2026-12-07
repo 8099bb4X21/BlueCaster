@@ -6,6 +6,11 @@
 //!   first three bytes (the manufacturer), a random one only its type bits.
 //! - device names (also the PC's own): `device-N`, at the same length
 //! - what a keyboard or mouse sends: zeroed, the lengths kept
+//! - what the host says must stay out, zeroed as well: characteristic values
+//!   ([`Masker::hide_att_values`] for a device's, such as a coordinated
+//!   set's key; [`Masker::hide_local_att_values`] for the PC's own, such as
+//!   the track title), and the earbuds' description of themselves on their
+//!   vendor's control channel (it holds serial numbers)
 //!
 //! Addresses and names are learned from the fields that carry them, and then
 //! replaced wherever their bytes appear (a profile's own messages, vendor
@@ -25,6 +30,12 @@ const CID_SMP: u16 = 0x0006;
 /// HID's control and interrupt channels
 const PSM_HID_CONTROL: u16 = 0x0011;
 const PSM_HID_INTERRUPT: u16 = 0x0013;
+/// The control channel of one vendor's earbuds: a 4-byte header (kind 4: a
+/// command), the opcode, the payload
+const PSM_EARBUDS_CONTROL: u16 = 0x1001;
+const EARBUDS_COMMAND: u8 = 0x04;
+/// The earbuds describe themselves: name, model and serial numbers
+const EARBUDS_DEVICE_INFO: u16 = 0x001D;
 
 /// Addresses and names remembered (the neighbours' advertisements add up)
 const MAX_ADDRESSES: usize = 4096;
@@ -151,17 +162,20 @@ impl Starts {
     }
 }
 
+/// What a tracked L2CAP channel carries
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Carries {
+    /// A keyboard's or mouse's reports
+    Input,
+    /// Earbuds' control messages
+    EarbudsControl,
+}
+
 #[derive(Clone, Copy)]
 struct Channel {
     local_cid: u16,
     remote_cid: u16,
-}
-
-/// A request whose answer carries what the request names
-#[derive(Clone, Copy)]
-enum AttRead {
-    /// Read or Read Blob of a hidden handle
-    Hidden,
+    carries: Carries,
 }
 
 /// What [`Masker::mask`] replaces, in the packet it reads
@@ -189,26 +203,47 @@ pub(super) struct Masker {
     names: Vec<(Vec<u8>, u16)>,
     name_starts: Starts,
     name_count: u16,
-    /// Classic HID channels per ACL handle
-    hid: HashMap<u16, Vec<Channel>>,
-    /// L2CAP connection requests for a HID channel waiting for their
-    /// response: (handle, direction, identifier) -> source CID
-    pending: HashMap<(u16, bool, u8), u16>,
-    /// ATT handles per ACL handle whose values are input
+    /// The classic channels looked into, per ACL handle
+    channels: HashMap<u16, Vec<Channel>>,
+    /// L2CAP connection requests for such a channel waiting for their
+    /// response: (handle, direction, identifier) -> source CID, what it
+    /// carries
+    pending: HashMap<(u16, bool, u8), (u16, Carries)>,
+    /// A device's ATT handles per ACL handle whose values stay out
     /// ([`Masker::hide_att_values`])
     att_hidden: HashMap<u16, HashSet<u16>>,
-    /// The read of a hidden handle waiting for its answer, per ACL handle
-    att_read: HashMap<u16, AttRead>,
+    /// The PC's own ATT handles whose values stay out, on every link
+    /// ([`Masker::hide_local_att_values`])
+    att_local_hidden: HashSet<u16>,
+    /// (ACL handle, the PC is the server) whose read of a hidden handle
+    /// waits for its answer
+    att_read: HashSet<(u16, bool)>,
     /// (handle, direction) whose L2CAP frame is hidden and goes on in the
     /// next fragments
     hidden_frame: HashSet<(u16, bool)>,
 }
 
 impl Masker {
-    /// The values of these ATT handles on the link `con` are a keyboard's
-    /// or mouse's reports
+    /// The values of these ATT handles of the device on the link `con`
+    /// stay out: a keyboard's or mouse's reports, a key
     pub(super) fn hide_att_values(&mut self, con: u16, handles: impl IntoIterator<Item = u16>) {
         self.att_hidden.entry(con & 0x0FFF).or_default().extend(handles);
+    }
+
+    /// The values of these ATT handles of the PC's own GATT server stay
+    /// out, on every link (instead of those told before)
+    pub(super) fn hide_local_att_values(&mut self, handles: impl IntoIterator<Item = u16>) {
+        self.att_local_hidden = handles.into_iter().collect();
+    }
+
+    /// Whether the value of `att` stays out: a handle of the device on the
+    /// link, or of the PC
+    fn att_is_hidden(&self, handle: u16, local: bool, att: u16) -> bool {
+        if local {
+            self.att_local_hidden.contains(&att)
+        } else {
+            self.att_hidden.get(&handle).is_some_and(|h| h.contains(&att))
+        }
     }
 
     /// A name to replace wherever it appears (a saved device's)
@@ -217,16 +252,16 @@ impl Masker {
     }
 
     fn forget_handle(&mut self, handle: u16) {
-        self.hid.remove(&handle);
+        self.channels.remove(&handle);
         self.att_hidden.remove(&handle);
-        self.att_read.remove(&handle);
+        self.att_read.retain(|k| k.0 != handle);
         self.pending.retain(|k, _| k.0 != handle);
         self.hidden_frame.retain(|k| k.0 != handle);
     }
 
     /// A new BTstack run: no links
     pub(super) fn reset_links(&mut self) {
-        self.hid.clear();
+        self.channels.clear();
         self.att_hidden.clear();
         self.att_read.clear();
         self.pending.clear();
@@ -429,52 +464,99 @@ impl Masker {
             // Identity Address Information: address type, address
             CID_SMP if p[8] == 0x09 && p.len() >= 16 => e.addresses.push((10, p[9] == 0x01)),
             CID_ATT => {
-                let Some(hidden) = self.att_hidden.get(&handle) else { return };
                 let at = |i: usize| (p.len() >= i + 2).then(|| le16(p, i));
+                // Requests go to the server, the rest comes from it: the
+                // PC's own server answers what comes in
+                let request = matches!(p[8], 0x0A | 0x0C | 0x0E | 0x20 | 0x12 | 0x52);
+                let local = request == incoming;
+                let read = (handle, local);
                 match p[8] {
                     // Read Request, Read Blob Request: the handle
-                    0x0A | 0x0C if !incoming => {
-                        if at(9).is_some_and(|h| hidden.contains(&h)) {
-                            self.att_read.insert(handle, AttRead::Hidden);
+                    0x0A | 0x0C => {
+                        if at(9).is_some_and(|h| self.att_is_hidden(handle, local, h)) {
+                            self.att_read.insert(read);
                         } else {
-                            self.att_read.remove(&handle);
+                            self.att_read.remove(&read);
+                        }
+                    }
+                    // Read Multiple (Variable) Request: the handles
+                    0x0E | 0x20 => {
+                        let any = p[9..]
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .any(|h| self.att_is_hidden(handle, local, u16::from_le_bytes(*h)));
+                        if any {
+                            self.att_read.insert(read);
+                        } else {
+                            self.att_read.remove(&read);
                         }
                     }
                     // Their responses: the value
-                    0x0B | 0x0D if incoming => {
-                        if self.att_read.remove(&handle).is_some() {
+                    0x0B | 0x0D | 0x0F | 0x21 => {
+                        if self.att_read.remove(&read) {
                             hide(self, e, 9);
                         }
                     }
                     // Error Response: the read is over
-                    0x01 if incoming => {
-                        self.att_read.remove(&handle);
+                    0x01 => {
+                        self.att_read.remove(&read);
+                    }
+                    // Read By Type Response: the length of each entry, then
+                    // per entry the handle and the value
+                    0x09 if p.len() > 10 && p[9] >= 2 => {
+                        let any = p[10..]
+                            .chunks(usize::from(p[9]))
+                            .any(|c| c.len() >= 2 && self.att_is_hidden(handle, local, le16(c, 0)));
+                        if any {
+                            hide(self, e, 10);
+                        }
                     }
                     // Handle Value Notification and Indication, Write
                     // Request and Command: the handle, the value
                     0x1B | 0x1D | 0x12 | 0x52 => {
-                        if at(9).is_some_and(|h| hidden.contains(&h)) {
+                        if at(9).is_some_and(|h| self.att_is_hidden(handle, local, h)) {
                             hide(self, e, 11);
                         }
                     }
-                    // Multiple Handle Value Notification: handles and values
-                    0x23 => hide(self, e, 9),
+                    // Multiple Handle Value Notification: per value its
+                    // handle, length and bytes
+                    0x23 => {
+                        let mut i = 9;
+                        while let (Some(h), Some(len)) = (at(i), at(i + 2)) {
+                            if self.att_is_hidden(handle, local, h) {
+                                hide(self, e, 9);
+                                break;
+                            }
+                            i += 4 + usize::from(len);
+                        }
+                    }
                     _ => {}
                 }
             }
             _ => {
-                let hid = self.hid.get(&handle).is_some_and(|chans| {
-                    chans.iter().any(|ch| cid == if incoming { ch.local_cid } else { ch.remote_cid })
+                let carries = self.channels.get(&handle).and_then(|chans| {
+                    chans
+                        .iter()
+                        .find(|ch| cid == if incoming { ch.local_cid } else { ch.remote_cid })
+                        .map(|ch| ch.carries)
                 });
-                if hid {
+                match carries {
                     // The HID header stays (what kind of message it is)
-                    hide(self, e, 9);
+                    Some(Carries::Input) => hide(self, e, 9),
+                    // The message's header and opcode stay
+                    Some(Carries::EarbudsControl)
+                        if p.len() >= 14 && p[8] == EARBUDS_COMMAND && le16(p, 12) == EARBUDS_DEVICE_INFO =>
+                    {
+                        hide(self, e, 14)
+                    }
+                    _ => {}
                 }
             }
         }
     }
 
-    /// L2CAP signaling: the HID channels that open and close
+    /// L2CAP signaling: the channels looked into that open and close
     fn signaling(&mut self, handle: u16, incoming: bool, d: &[u8]) {
         let mut off = 0;
         while off + 4 <= d.len() {
@@ -482,27 +564,37 @@ impl Masker {
             let Some(c) = d.get(off + 4..off + 4 + len) else { break };
             match code {
                 // Connection Request: PSM, SCID
-                0x02 if len >= 4 && matches!(le16(c, 0), PSM_HID_CONTROL | PSM_HID_INTERRUPT) => {
-                    self.pending.insert((handle, incoming, id), le16(c, 2));
+                0x02 if len >= 4 => {
+                    let carries = match le16(c, 0) {
+                        PSM_HID_CONTROL | PSM_HID_INTERRUPT => Carries::Input,
+                        PSM_EARBUDS_CONTROL => Carries::EarbudsControl,
+                        _ => {
+                            off += 4 + len;
+                            continue;
+                        }
+                    };
+                    self.pending.insert((handle, incoming, id), (le16(c, 2), carries));
                 }
                 // Connection Response: DCID, SCID, result (1: pending)
                 0x03 if len >= 8 && le16(c, 4) != 1 => {
-                    if self.pending.remove(&(handle, !incoming, id)).is_some() && le16(c, 4) == 0 {
+                    if let Some((_, carries)) = self.pending.remove(&(handle, !incoming, id))
+                        && le16(c, 4) == 0
+                    {
                         let (dcid, scid) = (le16(c, 0), le16(c, 2));
                         // The request went out from us if the response
                         // comes in
                         let ch = if incoming {
-                            Channel { local_cid: scid, remote_cid: dcid }
+                            Channel { local_cid: scid, remote_cid: dcid, carries }
                         } else {
-                            Channel { local_cid: dcid, remote_cid: scid }
+                            Channel { local_cid: dcid, remote_cid: scid, carries }
                         };
-                        self.hid.entry(handle).or_default().push(ch);
+                        self.channels.entry(handle).or_default().push(ch);
                     }
                 }
                 // Disconnection Request: DCID, SCID
                 0x06 if len >= 4 => {
                     let local = if incoming { le16(c, 0) } else { le16(c, 2) };
-                    if let Some(chans) = self.hid.get_mut(&handle) {
+                    if let Some(chans) = self.channels.get_mut(&handle) {
                         chans.retain(|ch| ch.local_cid != local);
                     }
                 }
@@ -805,6 +897,71 @@ mod tests {
         let mut elsewhere = report.clone();
         elsewhere[0] = 0x02;
         assert_eq!(m.mask(HCI_ACL_DATA_PACKET, true, &elsewhere), elsewhere);
+    }
+
+    #[test]
+    fn the_pc_s_own_values_are_zeroed_on_every_link() {
+        let mut m = Masker::default();
+        // The track title's handle; the media state's is not hidden
+        m.hide_local_att_values([0x0014]);
+        let zeroed_from = |m: &mut Masker, incoming: bool, p: &[u8], from: usize| {
+            let out = m.mask(HCI_ACL_DATA_PACKET, incoming, p).into_owned();
+            assert_eq!((&out[..from], out.len()), (&p[..from], p.len()));
+            assert!(out[from..].iter().all(|&b| b == 0), "{out:02X?}");
+        };
+        // Notified to the headset, on this link and on another
+        let title = acl(CID_ATT, &[&[0x1B, 0x14, 0x00][..], b"Song"].concat());
+        zeroed_from(&mut m, false, &title, 11);
+        let mut other_link = title.clone();
+        other_link[0] = 0x02;
+        zeroed_from(&mut m, false, &other_link, 11);
+        let state = acl(CID_ATT, &[0x1B, 0x18, 0x00, 1]);
+        assert_eq!(m.mask(HCI_ACL_DATA_PACKET, false, &state), state);
+        // The same handle of the headset's own server is another value
+        assert_eq!(m.mask(HCI_ACL_DATA_PACKET, true, &title), title);
+        // Read by the headset: the answer, also the rest of a long read
+        for request in [[0x0A, 0x14, 0x00, 0, 0], [0x0C, 0x14, 0x00, 22, 0]] {
+            let n = if request[0] == 0x0A { 3 } else { 5 };
+            m.mask(HCI_ACL_DATA_PACKET, true, &acl(CID_ATT, &request[..n]));
+            let answer = acl(CID_ATT, &[&[request[0] + 1][..], b"Song"].concat());
+            zeroed_from(&mut m, false, &answer, 9);
+            // Only that answer
+            assert_eq!(m.mask(HCI_ACL_DATA_PACKET, false, &answer), answer);
+        }
+        // Read by its type, and with others at once
+        let by_type = acl(CID_ATT, &[&[0x09, 6, 0x14, 0x00][..], b"Song"].concat());
+        zeroed_from(&mut m, false, &by_type, 10);
+        let declarations = acl(CID_ATT, &[0x09, 7, 0x13, 0x00, 0x12, 0x14, 0x00, 0x97, 0x2B]);
+        assert_eq!(m.mask(HCI_ACL_DATA_PACKET, false, &declarations), declarations);
+        m.mask(HCI_ACL_DATA_PACKET, true, &acl(CID_ATT, &[0x0E, 0x18, 0x00, 0x14, 0x00]));
+        zeroed_from(&mut m, false, &acl(CID_ATT, &[&[0x0F, 1][..], b"Song"].concat()), 9);
+        let several = acl(CID_ATT, &[&[0x23, 0x18, 0x00, 1, 0, 1, 0x14, 0x00, 4, 0][..], b"Song"].concat());
+        zeroed_from(&mut m, false, &several, 9);
+        // A new BTstack run keeps them, a new list replaces them
+        m.reset_links();
+        zeroed_from(&mut m, false, &title, 11);
+        m.hide_local_att_values([0x0030]);
+        assert_eq!(m.mask(HCI_ACL_DATA_PACKET, false, &title), title);
+    }
+
+    #[test]
+    fn earbuds_do_not_describe_themselves() {
+        let mut m = Masker::default();
+        // The PC opens the control channel: ours 0x40, theirs 0x60
+        m.mask(HCI_ACL_DATA_PACKET, false, &acl(1, &[0x02, 1, 4, 0, 0x01, 0x10, 0x40, 0]));
+        m.mask(HCI_ACL_DATA_PACKET, true, &acl(1, &[0x03, 1, 8, 0, 0x60, 0, 0x40, 0, 0, 0, 0, 0]));
+        // Name, model and serial numbers: the header and opcode stay
+        let info =
+            acl(0x40, &[&[0x04, 0, 0x04, 0, 0x1D, 0x00, 1, 2, 3, 4, 5][..], b"Buds\0A2084\0SERIAL123\0"].concat());
+        let out = m.mask(HCI_ACL_DATA_PACKET, true, &info).into_owned();
+        assert_eq!((&out[..14], out.len()), (&info[..14], info.len()));
+        assert!(out[14..].iter().all(|&b| b == 0));
+        // The battery report stays
+        let battery = acl(0x40, &[0x04, 0, 0x04, 0, 0x04, 0x00, 3, 1, 1, 90, 1, 1]);
+        assert_eq!(m.mask(HCI_ACL_DATA_PACKET, true, &battery), battery);
+        // The same bytes on another channel stay
+        let other = acl(0x41, &info[8..]);
+        assert_eq!(m.mask(HCI_ACL_DATA_PACKET, true, &other), other);
     }
 
     #[test]

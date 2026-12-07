@@ -13,8 +13,9 @@
 //! wrong, without a capture started beforehand.
 //!
 //! Masked: what is written holds no Bluetooth addresses, device names,
-//! pairing keys or keyboard and mouse input ([`mask`]), and no audio: of a
-//! media, SCO or ISO packet only the headers ([`audio_headers`]; the rest
+//! pairing keys, keyboard and mouse input, track titles or callers
+//! ([`mask`]), and no audio: of a media, SCO or ISO packet only the headers
+//! ([`audio_headers`]; the rest
 //! is cut in the flight recorder, zeroed in a capture started by hand, so
 //! that sizes, sequence numbers and timing can still be analysed). So the
 //! files can be posted with a report. The flight recorder always is masked;
@@ -36,8 +37,11 @@ use btstack_sys::consts::{
 
 mod mask;
 
-/// The first record of a masked capture (a log message)
-pub const MASKED_NOTE: &str = "BlueCaster: masked capture (no audio, Bluetooth addresses, device names, pairing keys, or keyboard and mouse input)";
+/// The first record of a masked capture (a log message). It begins with
+/// [`MASKED_MARK`]; the rest may change from version to version.
+pub const MASKED_NOTE: &str = "BlueCaster: masked capture (no audio, Bluetooth addresses, device names, pairing keys, keyboard and mouse input, track titles or callers)";
+/// How the first record of every masked capture begins
+const MASKED_MARK: &str = "BlueCaster: masked capture";
 
 /// What a capture started by hand keeps (developer mode); nothing by
 /// default
@@ -529,6 +533,13 @@ impl HciCapture {
         self.lock().mask.hide_att_values(con, handles);
     }
 
+    /// The values of these ATT handles of the PC's own GATT server are not
+    /// for a capture either (the track title, a caller), on every link;
+    /// instead of those told before
+    pub fn hide_local_att_values(&self, handles: impl IntoIterator<Item = u16>) {
+        self.lock().mask.hide_local_att_values(handles);
+    }
+
     /// Names to mask wherever they appear (the saved devices'), besides
     /// those the packets name themselves
     pub fn know_names<'a>(&self, names: impl IntoIterator<Item = &'a str>) {
@@ -538,16 +549,14 @@ impl HciCapture {
         }
     }
 
-    /// Whether the capture file is a masked one (it begins with
-    /// [`MASKED_NOTE`])
+    /// Whether the capture file is a masked one: its first record is a log
+    /// message that begins with [`MASKED_MARK`]
     pub fn is_masked_file(path: &Path) -> bool {
         use std::io::Read;
-        let want = record(0xFC, MASKED_NOTE.as_bytes());
-        let mut head = vec![0u8; want.len()];
-        // Not the time stamp
+        let mut head = vec![0u8; 13 + MASKED_MARK.len()];
         File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok()
-            && head[..4] == want[..4]
-            && head[12..] == want[12..]
+            && head[12] == 0xFC
+            && &head[13..] == MASKED_MARK.as_bytes()
     }
 
     pub fn start(&self, path: &Path) -> std::io::Result<()> {

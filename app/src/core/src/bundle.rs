@@ -292,9 +292,9 @@ fn readme(stamp: &str, mask: bool, hci: bool, skipped: &[String]) -> String {
                           this bundle, hci-* were saved when a stream failed, hci_* were started by hand.\n\
                           All are masked: no audio (media, SCO and ISO packets hold their headers only),\n\
                           Bluetooth addresses (numbered stand-ins; a public address keeps its manufacturer\n\
-                          part), device names (device-N), pairing keys (zeroed), or keyboard and mouse\n\
-                          input (zeroed). Not hidden: what profiles carry in their own messages, such as\n\
-                          track titles\n\
+                          part), device names (device-N), pairing keys, keyboard and mouse input, the\n\
+                          track title and player name, calls and callers, or AirPods' serial numbers\n\
+                          (all zeroed). Not hidden: what else a device says in its own vendor's messages\n\
          probe/           chip probe reports (Adapter > Read chip info, developer mode): the adapter's\n\
                           answers to read commands, with its address; only with the HCI captures\n\n",
         env!("CARGO_PKG_VERSION")
