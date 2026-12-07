@@ -18,6 +18,19 @@ Cases:
                  for the whole case
   b2b-<codec>    BlueCaster to BlueCaster: a second core on the same virtual
                  link with the tool on, the first streams to it
+
+The tool on a second adapter (a process of its own on a second virtual
+controller, --sink-hci-tcp), beside BlueCaster streaming SBC to the virtual
+headset on the first:
+  adapter2         the phone sends AAC to the second adapter: both
+                   directions carry the tone for the whole case; the second
+                   adapter's process ends with the core
+  adapter2-cycles  sink.start / sink.stop three times over the IPC pipe:
+                   each start one process, each stop none left
+  adapter2-kill    the second adapter's process is ended mid-stream: the
+                   core reports the tool off and its headset stream goes on
+  adapter2-exit    the core is ended by force: the second adapter's process
+                   ends too
 """
 
 import copy
@@ -61,7 +74,12 @@ B2B_CASES = {
 # The phone's clock off by this much (ppm): the playout corrects it without
 # clicks (the WAV written as an output plays it, BLUECASTER_SINK_PACED_WAV)
 CLOCK_CASES = {'clock-fast': 500.0, 'clock-slow': -500.0}
-CASES = list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES)
+ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit']
+CASES = list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES) + ADAPTER2_CASES
+# The core's line once the tool runs on the second adapter, with its process
+CHILD_LINE = re.compile(r'^sink: on, discoverable, second adapter process (\d+)$', re.M)
+# How long the second adapter's process may take to end after a stop
+CHILD_END_S = 8
 VOLUME = 64
 # The tool's volume curve (crates/core/src/sink.rs): (v / 127)^2
 VOLUME_GAIN = (VOLUME / 127) ** 2
@@ -135,6 +153,8 @@ def run_sink_case(rt, args, case, port):
     os.makedirs(out)
     if case in B2B_CASES:
         return run_b2b(rt, args, case, out, port)
+    if case in ADAPTER2_CASES:
+        return run_adapter2(rt, args, case, out, port)
     if case == 'concurrent':
         return run_concurrent(rt, args, out, port)
     if case in CLOCK_CASES:
@@ -309,6 +329,276 @@ def run_b2b(rt, args, case, out, port):
     sink_log = 'phone: done\nphone: found BlueCaster, class of device 0x240414\n'
     more, detail = check_sink(rt, out, log_text, sink_log, expected, packets, wav)
     return failures + more, detail
+
+
+# ---- The tool on a second adapter --------------------------------------------
+
+def core_children(pid):
+    """Process ids of the running bluecaster-core.exe processes `pid`
+    started (also once it ended: Windows keeps the parent's id)"""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [('dwSize', wintypes.DWORD), ('cntUsage', wintypes.DWORD), ('th32ProcessID', wintypes.DWORD),
+                    ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wintypes.DWORD),
+                    ('cntThreads', wintypes.DWORD), ('th32ParentProcessID', wintypes.DWORD),
+                    ('pcPriClassBase', ctypes.c_long), ('dwFlags', wintypes.DWORD),
+                    ('szExeFile', ctypes.c_wchar * 260)]
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    found = []
+    entry = Entry()
+    entry.dwSize = ctypes.sizeof(Entry)
+    ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+    while ok:
+        if entry.th32ParentProcessID == pid and entry.szExeFile.lower() == 'bluecaster-core.exe':
+            found.append(entry.th32ProcessID)
+        ok = k32.Process32NextW(snap, ctypes.byref(entry))
+    k32.CloseHandle(snap)
+    return found
+
+
+def wait_children(pid, count, timeout):
+    """The processes of core_children(pid), once there are `count` of them
+    or after `timeout` seconds"""
+    deadline = time.time() + timeout
+    while True:
+        kids = core_children(pid)
+        if len(kids) == count or time.time() > deadline:
+            return kids
+        time.sleep(0.2)
+
+
+def wait_for(path, pattern, timeout):
+    """The first match of `pattern` in the file, or None after `timeout`"""
+    deadline = time.time() + timeout
+    pattern = re.compile(pattern, re.M) if isinstance(pattern, str) else pattern
+    while True:
+        m = pattern.search(read_file(path))
+        if m or time.time() > deadline:
+            return m
+        time.sleep(0.2)
+
+
+def read_file(path):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return f.read()
+    except OSError:
+        return ''
+
+
+def headset_checks(rt, args, out, notes):
+    """The core's stream to the virtual headset: one SBC stream, decoded
+    without problems, the tone over all of it"""
+    text = subprocess.run([args.decoder, os.path.join(out, 'sink.pklg'), '-o', os.path.join(out, 'received'),
+                           '--received'], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
+    with open(os.path.join(out, 'received_report.txt'), 'w', encoding='utf-8') as f:
+        f.write(text)
+    r = rt.parse_report(text)
+    failures = []
+    if r['streams'] != 1:
+        failures.append(f'headset: {r["streams"]} streams (expected 1)')
+    if not (r['config'] or '').startswith('SBC'):
+        failures.append(f'headset: configuration "{r["config"]}"')
+    if not r['result_ok']:
+        failures.extend(f'headset: {p}' for p in r['problems'] or ['bluecaster_decode reported problems'])
+    if not r['wav'] or not os.path.exists(r['wav']):
+        return failures + ['headset: no decoded WAV']
+    ok, tone = rt.tone_check_stream(r['wav'], tuple((t,) for t in rt.TONES), max_end_gap=MAX_END_GAP_S)
+    notes.append(f'headset: {r["packets"]} packets, {r["audio_s"]} s | {tone}')
+    if not ok:
+        failures.append(f'headset: tone over the whole stream: {tone}')
+    return failures
+
+
+def child_pid(log_path, timeout=40):
+    m = wait_for(log_path, CHILD_LINE, timeout)
+    return int(m.group(1)) if m else None
+
+
+def drive_plain(rt, core, log_path, instance, out, notes):
+    """The tool runs on the second adapter in one process of its own"""
+    pid = child_pid(log_path)
+    if pid is None:
+        return ['no "second adapter process" line: the tool did not start on the second adapter']
+    kids = core_children(core.pid)
+    notes.append(f'second adapter process {"running" if kids == [pid] else kids}')
+    return [] if kids == [pid] else [f'processes of the core {kids}, expected [{pid}]']
+
+
+def drive_cycles(rt, core, log_path, instance, out, notes):
+    """sink.start / sink.stop over the IPC pipe, three times, while the core
+    streams to the headset"""
+    if not wait_for(log_path, r'\[Streaming\]', 40):
+        return ['the core never streamed to the headset']
+    failures, pids = [], []
+    with open(os.path.join(out, 'ipc.log'), 'w', encoding='utf-8') as log:
+        c = rt.IpcClient(instance, 'emu-sink-adapter2/1', log)
+        try:
+            for i in range(1, 4):
+                result, error = c.request('sink.start', {'output': '', 'adapter': 'second'}, timeout=60)
+                if error or not result or not result.get('adapter'):
+                    failures.append(f'start {i}: {error or result}')
+                    break
+                kids = wait_children(core.pid, 1, 5)
+                if len(kids) != 1:
+                    failures.append(f'start {i}: {len(kids)} processes of the second adapter')
+                pids += kids
+                time.sleep(2)
+                status, _ = c.request('sink.status')
+                if not status:
+                    failures.append(f'start {i}: sink.status says off')
+                c.request('sink.stop')
+                t = time.time()
+                kids = wait_children(core.pid, 0, CHILD_END_S)
+                if kids:
+                    failures.append(f'stop {i}: {len(kids)} process(es) of the second adapter left')
+                status, _ = c.request('sink.status')
+                if status:
+                    failures.append(f'stop {i}: sink.status says on')
+                notes.append(f'cycle {i}: ended in {time.time() - t:.1f} s')
+                time.sleep(1)
+        finally:
+            c.close()
+    if len(set(pids)) != len(pids):
+        failures.append(f'the same process for two starts: {pids}')
+    return failures
+
+
+def drive_kill(rt, core, log_path, instance, out, notes):
+    """The second adapter's process ended by force mid-stream: the core
+    reports the tool off"""
+    import signal
+    pid = child_pid(log_path)
+    if pid is None:
+        return ['no "second adapter process" line: the tool did not start on the second adapter']
+    if not wait_for(log_path, r'A2DP sink: decoding ', 40):
+        return ['the tool decoded nothing before the kill']
+    time.sleep(2)
+    os.kill(pid, signal.SIGTERM)   # TerminateProcess
+    t = time.time()
+    failures = []
+    with open(os.path.join(out, 'ipc.log'), 'w', encoding='utf-8') as log:
+        c = rt.IpcClient(instance, 'emu-sink-adapter2/1', log)
+        try:
+            status = True
+            while status and time.time() - t < 10:
+                status, _ = c.request('sink.status')
+                time.sleep(0.2)
+        finally:
+            c.close()
+    if status:
+        failures.append('sink.status still says on 10 s after the second adapter\'s process ended')
+    else:
+        notes.append(f'tool off {time.time() - t:.1f} s after the kill')
+    if not wait_for(log_path, r'A2DP sink: decoding ended', 5):
+        failures.append('no "decoding ended" line after the kill')
+    return failures
+
+
+def drive_exit(rt, core, log_path, instance, out, notes):
+    """The core ended by force: the second adapter's process ends too"""
+    pid = child_pid(log_path)
+    if pid is None:
+        return ['no "second adapter process" line: the tool did not start on the second adapter']
+    time.sleep(3)
+    core.kill()   # TerminateProcess, as a crash
+    t = time.time()
+    left = wait_children(core.pid, 0, CHILD_END_S)
+    if left:
+        return [f'the second adapter\'s process still runs {CHILD_END_S} s after the core ended']
+    notes.append(f'second adapter process ended {time.time() - t:.1f} s after the core')
+    return []
+
+
+def run_adapter2(rt, args, case, out, port):
+    """The tool on a second virtual controller (--sink-hci-tcp, the core
+    starts its process) beside the core's SBC stream to the virtual
+    headset on the first"""
+    phone = case in ('adapter2', 'adapter2-kill')
+    replay, packets, seconds = None, None, 0.0
+    if phone:
+        replay, failures = replay_for(rt, args, 'aac', port)
+        if failures:
+            return failures, ''
+        seconds, packets = replay_seconds(replay)
+    delay = 4.0
+    duration = int(delay + seconds + 4) if phone else (30 if case == 'adapter2-cycles' else 20)
+    port = rt.free_port(port)
+    port2 = rt.free_port(port + 1)
+    sink_extra = ['--second-port', str(port2)]
+    if phone:
+        sink_extra += ['--phone', replay, '--phone-delay', str(delay), '--phone-to-second',
+                       '--phone-capture', os.path.join(out, 'phone.pklg')]
+    sink = rt.start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), extra=sink_extra)
+    config = os.path.join(out, 'config')
+    os.makedirs(config)
+    # sink.start is developer mode only
+    with open(os.path.join(config, 'settings.json'), 'w', encoding='utf-8') as f:
+        json.dump({'debug_mode': True}, f)
+    instance = f'emu-a2-{port}'
+    env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_INSTANCE=instance)
+    wav = os.path.join(out, 'sink-out.wav')
+    cmd = ['--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', rt.SINK_ADDRESS, '-c', 'sbc', '--test-tone',
+           '--duration', str(duration), '--hci-capture-keep', 'audio',
+           '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--sink-hci-tcp', f'127.0.0.1:{port2}']
+    if case != 'adapter2-cycles':
+        cmd += ['--a2dp-sink', '--sink-output', wav]
+    if case in ('adapter2-cycles', 'adapter2-kill'):
+        cmd += ['--ipc']
+    log_path = os.path.join(out, 'bluecaster.log')
+    failures, notes = [], []
+    core, log = start_core(rt, args, out, env, cmd)
+    rc = None
+    try:
+        drive = {'adapter2': drive_plain, 'adapter2-cycles': drive_cycles, 'adapter2-kill': drive_kill,
+                 'adapter2-exit': drive_exit}[case]
+        try:
+            failures += drive(rt, core, log_path, instance, out, notes)
+        except Exception as e:  # the case fails, the processes are still cleaned up
+            failures.append(f'driver: {e!r}')
+        try:
+            rc = core.wait(duration + 90)
+        except subprocess.TimeoutExpired:
+            rc = 'timeout'
+    finally:
+        if core.poll() is None:
+            core.kill()
+            core.wait(10)
+        log.close()
+        time.sleep(0.5)
+        sink.terminate()
+        sink.wait(10)
+    # No process of the second adapter outlives the core
+    left = wait_children(core.pid, 0, CHILD_END_S)
+    if left:
+        failures.append(f'{len(left)} process(es) of the second adapter still running after the core ended')
+        for pid in left:
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+    if case == 'adapter2-exit':
+        return failures, '; '.join(notes)
+    if rc != 0:
+        failures.append(f'BlueCaster exited with {rc}')
+    failures += headset_checks(rt, args, out, notes)
+    log_text = rt.read_text(log_path)
+    if 'A2DP sink: on, on the second adapter' not in log_text and case != 'adapter2-cycles':
+        failures.append('the tool did not start on the second adapter')
+    if case == 'adapter2':
+        sink_log = rt.read_text(os.path.join(out, 'sink.log'))
+        more, detail = check_sink(rt, out, log_text, sink_log, 'AAC, ', packets, wav)
+        failures += [f'phone: {f}' for f in more]
+        notes.append(f'phone: {detail}')
+    return failures, '; '.join(notes)
 
 
 def main(rt, args):

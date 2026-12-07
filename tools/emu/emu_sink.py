@@ -1384,7 +1384,8 @@ async def main(args):
         # A phone streaming to BlueCaster's A2DP sink tool (emu_phone.py),
         # beside this headset; its lines start with 'phone:'
         import emu_phone
-        await emu_phone.start_phone(link, controller_class, args.phone, BLUECASTER_ADDRESS, args.phone_delay,
+        target = BLUECASTER2_ADDRESS if args.phone_to_second else BLUECASTER_ADDRESS
+        await emu_phone.start_phone(link, controller_class, args.phone, target, args.phone_delay,
                                     args.phone_capture, PacketLoggerSnooper, args.phone_volume_at,
                                     args.phone_lead_byte, args.phone_clock_ppm)
     print(f'READY 127.0.0.1:{args.port} sink={SINK_ADDRESS}', flush=True)
@@ -1409,6 +1410,9 @@ if __name__ == '__main__':
                         help="with --phone: the phone's clock this far off (it sends faster when positive)")
     parser.add_argument('--second-port', type=int, metavar='PORT',
                         help=f'a second BlueCaster controller ({BLUECASTER2_ADDRESS}) over this TCP port')
+    parser.add_argument('--phone-to-second', action='store_true',
+                        help='with --phone and --second-port: the phone streams to the second controller '
+                             '(the A2DP sink tool on a second adapter)')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--asha', choices=['left', 'right'],
                         help='an ASHA hearing aid of this side on the same link (emu_asha.py), for bimodal '
