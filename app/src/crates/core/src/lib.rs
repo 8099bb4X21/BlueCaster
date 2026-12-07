@@ -34,6 +34,7 @@ mod service;
 pub mod service_data;
 pub mod settings;
 pub mod sink;
+pub mod sink_child;
 pub mod stream;
 pub mod vendor;
 mod voice;

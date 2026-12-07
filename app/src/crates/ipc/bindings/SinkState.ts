@@ -59,4 +59,9 @@ drift_ppm?: number | null,
 /**
  * Audio dropped because far too much was queued (frames)
  */
-dropped_frames: number, };
+dropped_frames: number, 
+/**
+ * The adapter the tool receives on (sink.start's `adapter`): "" the
+ * one of the stream to headphones
+ */
+adapter: string, };

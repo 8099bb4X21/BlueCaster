@@ -3266,11 +3266,17 @@ pub enum Method {
     /// the PC for a few minutes, connect and play to `output` (a Windows
     /// output's id, "" the default one), beside a stream to headphones.
     /// Called again while on: plays to `output` from now on.
-    /// -> SinkState. Error developer_only.
+    /// `adapter`: an AdapterInfo::instance_id to receive on a second
+    /// adapter, in a process of its own ("" the adapter of the stream to
+    /// headphones); another one while on starts the tool again there.
+    /// -> SinkState. Errors developer_only; sink.failed with
+    /// error.sink_adapter_unavailable or error.sink_adapter_in_use.
     #[serde(rename = "sink.start")]
     SinkStart {
         #[serde(default)]
         output: String,
+        #[serde(default)]
+        adapter: String,
     },
     /// Turns the A2DP sink tool off: a connected device is disconnected,
     /// the PC can no longer be found -> null
@@ -3610,6 +3616,10 @@ pub struct SinkState {
     #[ts(type = "number")]
     #[serde(default)]
     pub dropped_frames: u64,
+    /// The adapter the tool receives on (sink.start's `adapter`): "" the
+    /// one of the stream to headphones
+    #[serde(default)]
+    pub adapter: String,
 }
 
 // ---------------------------------------------------------------------------

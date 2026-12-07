@@ -245,6 +245,11 @@ A2DP sink (developer tool):
                         --duration or Ctrl+C. Prints 'sink: <state>' lines
   --sink-output <path>  with --a2dp-sink: write what is played to this stereo
                         WAV file instead
+  --sink-adapter <id>   with --a2dp-sink: receive on this second adapter (its
+                        instance ID, as -u takes it) in a process of its own
+  --sink-hci-tcp <host:port>
+                        with --a2dp-sink: receive on a second virtual
+                        controller (tools/emu) in a process of its own
 
 Development / testing:
   --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
@@ -393,6 +398,9 @@ struct Args {
     /// --a2dp-sink: the A2DP sink tool, and --sink-output's WAV file
     sink: bool,
     sink_output: Option<String>,
+    /// --sink-adapter / --sink-hci-tcp: the tool on a second adapter
+    sink_adapter: Option<String>,
+    sink_hci_tcp: Option<String>,
 }
 
 /// Hearing aids (ASHA, a proof of concept) options
@@ -572,6 +580,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
         asha: AshaArgs::default(),
         sink: false,
         sink_output: None,
+        sink_adapter: None,
+        sink_hci_tcp: None,
     };
     let mut it = args.iter().peekable();
     let value = |it: &mut std::iter::Peekable<std::slice::Iter<String>>, name: &str| {
@@ -720,6 +730,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--allow-writes" => a.allow_writes = true,
             "--a2dp-sink" => a.sink = true,
             "--sink-output" => a.sink_output = Some(value(&mut it, "--sink-output")?),
+            "--sink-adapter" => a.sink_adapter = Some(value(&mut it, "--sink-adapter")?),
+            "--sink-hci-tcp" => a.sink_hci_tcp = Some(value(&mut it, "--sink-hci-tcp")?),
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
             "--hci-capture" => a.hci_capture = Some(value(&mut it, "--hci-capture")?.into()),
             "--hci-capture-keep" => {
@@ -1013,6 +1025,9 @@ pub fn run(args: &[String]) -> i32 {
         },
         tx,
     ));
+    // --sink-hci-tcp: the tool's own process on the emulator's second
+    // virtual controller (also for sink.start over --ipc)
+    service.set_sink_tcp(a.sink_hci_tcp.clone());
     if a.ipc {
         serve_ipc(service.clone());
     }
@@ -1331,11 +1346,11 @@ pub fn run(args: &[String]) -> i32 {
     let mut request = request;
     // --a2dp-sink with -d: the sink tool beside the stream
     if a.sink {
-        if let Err(e) = service.sink_start(sink_output(&a)) {
+        if let Err(e) = service.sink_start(sink_output(&a), sink_place(&a)) {
             eoutln!("The A2DP sink did not start: {e}");
             return stop(1);
         }
-        outln!("sink: on, discoverable");
+        print_sink_on(&service);
     }
     for session in 1..=a.sessions {
         if session > 1 && a.restart {
@@ -1695,12 +1710,32 @@ fn sink_drift_text(s: &ipc::SinkState) -> String {
     )
 }
 
+/// --sink-adapter / --sink-hci-tcp: on a second adapter, else on the stack
+/// of the stream
+fn sink_place(a: &Args) -> bluecaster_core::sink::SinkPlace {
+    match (&a.sink_adapter, &a.sink_hci_tcp) {
+        (Some(id), _) => bluecaster_core::sink::SinkPlace::from_id(id),
+        // Any adapter: Service::set_sink_tcp makes it the virtual one
+        (None, Some(addr)) => bluecaster_core::sink::SinkPlace::from_id(addr),
+        (None, None) => bluecaster_core::sink::SinkPlace::Shared,
+    }
+}
+
+/// The tool is on (run_test.py waits for this line, and reads the process
+/// id of the second adapter's process)
+fn print_sink_on(service: &Service) {
+    match service.sink_child_pid() {
+        Some(pid) => outln!("sink: on, discoverable, second adapter process {pid}"),
+        None => outln!("sink: on, discoverable"),
+    }
+}
+
 fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
-    if let Err(e) = service.sink_start(sink_output(a)) {
+    if let Err(e) = service.sink_start(sink_output(a), sink_place(a)) {
         eoutln!("The A2DP sink did not start: {e}");
         return 1;
     }
-    outln!("sink: on, discoverable");
+    print_sink_on(service);
     let mut last = String::new();
     let mut since: Option<Instant> = None;
     let mut last_stats: Option<Instant> = None;

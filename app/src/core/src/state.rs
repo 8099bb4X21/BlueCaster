@@ -5840,16 +5840,16 @@ impl CoreState {
                 }))
                 .await
             }
-            Method::SinkStart { output } => {
+            Method::SinkStart { output, adapter } => {
                 self.developer_only()?;
                 blocking(Box::new(move |me| {
-                    // Beside a stream to headphones, on the same stack
-                    me.service.sink_start(bluecaster_core::sink::SinkOutput::Device(output)).map_err(|e| {
-                        ErrorInfo {
-                            code: "sink.failed".into(),
-                            message: Msg { key: "ipc.error.failed".into(), args: vec![e] },
-                        }
-                    })?;
+                    // Beside a stream to headphones: on the same stack, or on
+                    // a second adapter in a process of its own
+                    let output = bluecaster_core::sink::SinkOutput::Device(output);
+                    let place = bluecaster_core::sink::SinkPlace::from_id(&adapter);
+                    me.service
+                        .sink_start(output, place)
+                        .map_err(|m| ErrorInfo { code: "sink.failed".into(), message: msg(&m) })?;
                     Ok(json(&me.service.sink_status()))
                 }))
                 .await

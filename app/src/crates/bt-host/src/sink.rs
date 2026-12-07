@@ -102,6 +102,12 @@ impl SinkShared {
         self.lock().clone()
     }
 
+    /// The state as another process's stack reported it (the tool on an
+    /// adapter of its own: the core's sink_child)
+    pub fn set(&self, state: SinkState) {
+        *self.lock() = state;
+    }
+
     fn lock(&self) -> MutexGuard<'_, SinkState> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }

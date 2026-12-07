@@ -10,6 +10,10 @@
 //! applies the source's absolute volume and reports the state (about once a
 //! second, and on every change the stack reports) as
 //! [`ServiceEvent::Sink`].
+//!
+//! On a second adapter ([`SinkPlace::Adapter`]) the stack side runs in a
+//! process of its own ([`crate::sink_child`]) and its packets come over a
+//! pipe; decoding and output stay here.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -23,7 +27,9 @@ use bt_host::BtHost;
 use bt_host::sink::{SinkPacket, SinkSetup, SinkShared};
 use session_host::host::render::{RenderChannel, RenderTarget};
 
+use crate::messages::Msg;
 use crate::service::ServiceEvent;
+use crate::sink_child::{ChildSpec, ChildTransport, SinkChild};
 
 /// How long other devices can find the PC after the tool is turned on
 pub const VISIBLE: Duration = Duration::from_secs(180);
@@ -37,9 +43,31 @@ const STATS_TIMEOUT: Duration = Duration::from_millis(200);
 /// A render channel that did not open, or was lost: tried again after this
 const REOPEN_EVERY: Duration = Duration::from_secs(1);
 
+/// Where the tool receives: on the core's stack, or on an adapter of its own
+/// in a process of its own ([`crate::sink_child`])
+enum Origin {
+    Stack(Arc<BtHost>),
+    Child {
+        child: Arc<SinkChild>,
+        /// The adapter's instance ID (a virtual controller's address with
+        /// the emulator)
+        adapter: String,
+        usb: bool,
+    },
+}
+
+impl Origin {
+    fn adapter(&self) -> &str {
+        match self {
+            Origin::Stack(_) => "",
+            Origin::Child { adapter, .. } => adapter,
+        }
+    }
+}
+
 /// The tool's run while it is on
 struct Run {
-    host: Arc<BtHost>,
+    origin: Origin,
     stop: Arc<AtomicBool>,
     report: Arc<Mutex<ipc::SinkState>>,
     /// The output asked for (the decode thread reads it at each new channel)
@@ -59,6 +87,30 @@ impl Run {
 #[derive(Default)]
 pub struct SinkTool {
     run: Mutex<Option<Run>>,
+    /// One start at a time (a child's start takes seconds, without `run`
+    /// locked meanwhile)
+    starting: Mutex<()>,
+    /// The adapter a child is being started on: the core's own stack keeps
+    /// off it from the start
+    reserved: Mutex<Option<String>>,
+}
+
+/// Where the tool receives (sink.start's `adapter`)
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SinkPlace {
+    /// On the core's stack, beside a stream to headphones
+    #[default]
+    Shared,
+    /// On this adapter (its instance ID), in a process of its own
+    Adapter(String),
+}
+
+impl SinkPlace {
+    /// sink.start's `adapter` ("" the core's own)
+    pub fn from_id(id: &str) -> SinkPlace {
+        let id = id.trim();
+        if id.is_empty() { SinkPlace::Shared } else { SinkPlace::Adapter(id.to_string()) }
+    }
 }
 
 /// Where the decoded audio goes
@@ -95,17 +147,13 @@ impl SinkTool {
     /// Turns the tool on with `host` (its stack), or changes the output of
     /// the one that runs. Err: the stack did not answer.
     pub fn start(&self, host: Arc<BtHost>, output: SinkOutput, events: Sender<ServiceEvent>) -> Result<(), String> {
+        let _one = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let mut slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(run) = slot.as_ref()
             && !run.ended()
-            && Arc::ptr_eq(&run.host, &host)
+            && matches!(&run.origin, Origin::Stack(h) if Arc::ptr_eq(h, &host))
         {
-            let mut current = run.output.lock().unwrap_or_else(|e| e.into_inner());
-            if *current != output.id() {
-                tracing::info!("A2DP sink: another output");
-                *current = output.id();
-                run.reopen.store(true, Ordering::Release);
-            }
+            run.set_output(&output);
             return Ok(());
         }
         if let Some(old) = slot.take() {
@@ -113,44 +161,91 @@ impl SinkTool {
         }
         let (tx, rx) = mpsc::sync_channel(QUEUE_PACKETS);
         let shared = host.sink_enable(SinkSetup { media: tx, visible: VISIBLE }).ok_or("the stack did not answer")?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let report = Arc::new(Mutex::new(ipc::SinkState { visible: true, output: output.id(), ..Default::default() }));
-        let out = Arc::new(Mutex::new(output.id()));
-        let reopen = Arc::new(AtomicBool::new(false));
-        let mut decode = Decode {
-            host: host.clone(),
-            shared: shared.clone(),
-            rx,
-            stop: stop.clone(),
-            report: report.clone(),
-            events,
-            wav: match &output {
-                SinkOutput::Wav(path) => Some(path.clone()),
-                SinkOutput::Device(_) => None,
-            },
-            output: out.clone(),
-            reopen: reopen.clone(),
-            stream: None,
-            generation: None,
-            next_open: Instant::now(),
-            window: Window::default(),
-            remote_named: None,
-            pcm: Vec::new(),
-            bytes: Vec::new(),
-        };
-        let thread = std::thread::Builder::new()
-            .name("sink-decode".into())
-            .spawn(move || decode.run())
+        let run = spawn_decode(Origin::Stack(host), Names::Stack, shared, rx, output, events)
             .map_err(|e| format!("cannot start the decode thread: {e}"))?;
-        *slot = Some(Run { host, stop, report, output: out, reopen, thread: Some(thread) });
+        *slot = Some(run);
         Ok(())
+    }
+
+    /// Turns the tool on in a process of its own on the adapter `spec`
+    /// names (developer mode: receiving and sending on two radios), or
+    /// changes the output of the one that runs there. Err: why the adapter
+    /// did not open.
+    pub fn start_child(&self, spec: ChildSpec, output: SinkOutput, events: Sender<ServiceEvent>) -> Result<(), Msg> {
+        let _one = self.starting.lock().unwrap_or_else(|e| e.into_inner());
+        let (adapter, usb) = match &spec.transport {
+            ChildTransport::Usb(id) => (id.clone(), true),
+            ChildTransport::Tcp(addr) => (addr.clone(), false),
+        };
+        let old = {
+            let mut slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(run) = slot.as_ref()
+                && !run.ended()
+                && run.origin.adapter().eq_ignore_ascii_case(&adapter)
+            {
+                run.set_output(&output);
+                return Ok(());
+            }
+            slot.take()
+        };
+        if let Some(old) = old {
+            stop_run(old);
+        }
+        if usb {
+            *self.reserved.lock().unwrap_or_else(|e| e.into_inner()) = Some(adapter.clone());
+        }
+        let (tx, rx) = mpsc::sync_channel(QUEUE_PACKETS);
+        let shared = Arc::new(SinkShared::default());
+        let changed = {
+            let events = Mutex::new(events.clone());
+            Box::new(move || {
+                let _ = events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::Sink);
+            })
+        };
+        let started = SinkChild::start(&spec, shared.clone(), tx, changed);
+        let result = started.and_then(|child| {
+            let child = Arc::new(child);
+            let origin = Origin::Child { child: child.clone(), adapter, usb };
+            spawn_decode(origin, Names::Child(child), shared, rx, output, events).map_err(|e| {
+                tracing::warn!("A2DP sink: cannot start the decode thread: {e}");
+                Msg::new("error.sink_adapter_unavailable")
+            })
+        });
+        let r = result.map(|run| {
+            *self.run.lock().unwrap_or_else(|e| e.into_inner()) = Some(run);
+        });
+        *self.reserved.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        r
     }
 
     /// Turns the tool off (nothing when it is off)
     pub fn stop(&self) {
+        let _one = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let run = self.run.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(run) = run {
             stop_run(run);
+        }
+    }
+
+    /// The USB adapter of the tool's own process while it runs or starts:
+    /// the core's stack never opens it
+    pub fn own_adapter(&self) -> Option<String> {
+        if let Some(id) = self.reserved.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Some(id);
+        }
+        let slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_ref().filter(|r| !r.ended()).map(|r| &r.origin) {
+            Some(Origin::Child { adapter, usb: true, child }) if child.running() => Some(adapter.clone()),
+            _ => None,
+        }
+    }
+
+    /// The process id of the tool's own process, while it runs
+    pub fn child_pid(&self) -> Option<u32> {
+        let slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_ref().filter(|r| !r.ended()).map(|r| &r.origin) {
+            Some(Origin::Child { child, .. }) => Some(child.pid()),
+            _ => None,
         }
     }
 
@@ -164,7 +259,7 @@ impl SinkTool {
     /// The tool runs on `host`
     pub fn runs_on(&self, host: &Arc<BtHost>) -> bool {
         let slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
-        slot.as_ref().is_some_and(|r| !r.ended() && Arc::ptr_eq(&r.host, host))
+        slot.as_ref().is_some_and(|r| !r.ended() && matches!(&r.origin, Origin::Stack(h) if Arc::ptr_eq(h, host)))
     }
 
     /// The tool is on
@@ -174,12 +269,85 @@ impl SinkTool {
     }
 }
 
+impl Run {
+    /// Plays to `output` from now on
+    fn set_output(&self, output: &SinkOutput) {
+        let mut current = self.output.lock().unwrap_or_else(|e| e.into_inner());
+        if *current != output.id() {
+            tracing::info!("A2DP sink: another output");
+            *current = output.id();
+            self.reopen.store(true, Ordering::Release);
+        }
+    }
+}
+
 fn stop_run(mut run: Run) {
-    run.host.sink_disable();
+    match &run.origin {
+        Origin::Stack(host) => host.sink_disable(),
+        Origin::Child { child, .. } => child.stop(),
+    }
     run.stop.store(true, Ordering::Release);
     if let Some(t) = run.thread.take() {
         let _ = t.join();
     }
+}
+
+/// The decode thread of a new run
+fn spawn_decode(
+    origin: Origin,
+    names: Names,
+    shared: Arc<SinkShared>,
+    rx: Receiver<SinkPacket>,
+    output: SinkOutput,
+    events: Sender<ServiceEvent>,
+) -> std::io::Result<Run> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let adapter = origin.adapter().to_string();
+    let report = Arc::new(Mutex::new(ipc::SinkState {
+        visible: true,
+        output: output.id(),
+        adapter: adapter.clone(),
+        ..Default::default()
+    }));
+    let out = Arc::new(Mutex::new(output.id()));
+    let reopen = Arc::new(AtomicBool::new(false));
+    let host = match &origin {
+        Origin::Stack(h) => Some(h.clone()),
+        Origin::Child { .. } => None,
+    };
+    let mut decode = Decode {
+        host,
+        names,
+        adapter,
+        shared,
+        rx,
+        stop: stop.clone(),
+        report: report.clone(),
+        events,
+        wav: match &output {
+            SinkOutput::Wav(path) => Some(path.clone()),
+            SinkOutput::Device(_) => None,
+        },
+        output: out.clone(),
+        reopen: reopen.clone(),
+        stream: None,
+        generation: None,
+        next_open: Instant::now(),
+        window: Window::default(),
+        remote_named: None,
+        pcm: Vec::new(),
+        bytes: Vec::new(),
+    };
+    let thread = std::thread::Builder::new().name("sink-decode".into()).spawn(move || decode.run())?;
+    Ok(Run { origin, stop, report, output: out, reopen, thread: Some(thread) })
+}
+
+/// Where the source's name comes from
+enum Names {
+    /// Asked of the core's stack
+    Stack,
+    /// The tool's own process asks its stack and reports it
+    Child(Arc<SinkChild>),
 }
 
 /// What a second of packets carried
@@ -197,7 +365,11 @@ struct Stream {
 }
 
 struct Decode {
-    host: Arc<BtHost>,
+    /// The core's stack, when the tool runs on it
+    host: Option<Arc<BtHost>>,
+    names: Names,
+    /// SinkState::adapter
+    adapter: String,
     shared: Arc<SinkShared>,
     rx: Receiver<SinkPacket>,
     stop: Arc<AtomicBool>,
@@ -291,9 +463,11 @@ impl Decode {
     /// The source configured a codec (or another one): a new decoder and
     /// output for it
     fn configure(&mut self, generation: u32) {
-        self.generation = Some(generation);
         let state = self.shared.state();
+        // Not known yet (the tool's own process reports the configuration
+        // apart from the packets): asked again at the next packet
         let Some(config) = state.config.filter(|_| state.generation == generation) else { return };
+        self.generation = Some(generation);
         if let Some(s) = self.stream.take()
             && let Some(ch) = s.channel
         {
@@ -328,8 +502,8 @@ impl Decode {
         // its own (it may take seconds), never logged
         if state.remote != self.remote_named {
             self.remote_named = state.remote;
-            if let Some(addr) = state.remote {
-                let (host, report, events) = (self.host.clone(), self.report.clone(), self.events.clone());
+            if let (Some(addr), Names::Stack, Some(host)) = (state.remote, &self.names, &self.host) {
+                let (host, report, events) = (host.clone(), self.report.clone(), self.events.clone());
                 let _ = std::thread::Builder::new().name("sink-name".into()).spawn(move || {
                     let name = host.remote_name(addr);
                     let mut r = report.lock().unwrap_or_else(|e| e.into_inner());
@@ -375,6 +549,10 @@ impl Decode {
             r.output_error = output_error;
             r.drift_ppm = output.map(|o| o.ratio_ppm);
             r.dropped_frames = output.map_or(0, |o| o.dropped);
+            r.adapter = self.adapter.clone();
+            if let Names::Child(child) = &self.names {
+                r.remote_name = child.remote_name();
+            }
             if !r.connected {
                 r.remote_name = None;
             }
