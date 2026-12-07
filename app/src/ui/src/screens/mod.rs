@@ -16,6 +16,7 @@ pub mod hid_host;
 pub mod home;
 pub mod measure;
 pub mod mixer;
+pub mod more_headphones;
 pub mod placeholder;
 pub mod receiver_test;
 pub mod service_addon;

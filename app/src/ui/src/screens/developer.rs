@@ -41,6 +41,7 @@ use crate::screens::chip_tools::ChipTools;
 use crate::screens::hid_enable_dialog::open_peripherals_dialog;
 use crate::screens::hid_host::{HidSection, hid_off_dialog_then};
 use crate::screens::measure::Measure;
+use crate::screens::more_headphones::MoreHeadphones;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::sink::Sink;
 use crate::screens::tws::Tws;
@@ -198,6 +199,7 @@ pub struct Developer {
     chip: Option<Entity<ChipTools>>,
     measure: Option<Entity<Measure>>,
     sink: Option<Entity<Sink>>,
+    more_headphones: Option<Entity<MoreHeadphones>>,
     keys_chosen: Option<String>,
     keys_busy: bool,
     keys_result: Option<KeysComparison>,
@@ -267,6 +269,7 @@ impl Developer {
             chip: None,
             measure: None,
             sink: None,
+            more_headphones: None,
             keys_chosen: None,
             keys_busy: false,
             keys_result: None,
@@ -291,6 +294,7 @@ impl Developer {
                 "chip" => tool(Tool::Chip),
                 "measure" => tool(Tool::Measure),
                 "sink" => tool(Tool::Sink),
+                "more-headphones" => tool(Tool::MoreHeadphones),
                 _ => (Tab::Features, None),
             };
             if let Some(t) = tool {
@@ -385,6 +389,9 @@ impl Developer {
         if wants(Tool::Sink) != self.sink.is_some() {
             self.sink = wants(Tool::Sink).then(|| cx.new(|cx| Sink::new(window, cx)));
         }
+        if wants(Tool::MoreHeadphones) != self.more_headphones.is_some() {
+            self.more_headphones = wants(Tool::MoreHeadphones).then(|| cx.new(|cx| MoreHeadphones::new(window, cx)));
+        }
     }
 
     // ---- Features ----
@@ -456,6 +463,7 @@ impl Developer {
             Tool::Chip => t("ui.dev.chip"),
             Tool::Measure => t("ui.dev.measure"),
             Tool::Sink => t("ui.dev.sink"),
+            Tool::MoreHeadphones => t("ui.dev.multi"),
         };
         let choices = tools(s).into_iter().map(|tool| Choice::new(tool, label(tool))).collect();
         let pick = ui::segmented(
@@ -480,6 +488,9 @@ impl Developer {
             Tool::Chip => self.chip.clone().map_or_else(|| div().into_any_element(), |c| c.into_any_element()),
             Tool::Measure => self.measure.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
             Tool::Sink => self.sink.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
+            Tool::MoreHeadphones => {
+                self.more_headphones.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element())
+            }
         };
         tab_panel().child(div().flex().child(pick)).child(part)
     }
