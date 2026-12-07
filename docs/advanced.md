@@ -410,7 +410,7 @@ A phone or another PC streams to BlueCaster, and the audio plays on a Windows ou
 - Choose the output in the tool. The default output is used otherwise.
 - The phone's volume sets the playback volume (AVRCP absolute volume).
 - The codecs: SBC (with SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 and SSC. BlueCaster has no decoder for LDAC, LHDC V5 or aptX Adaptive, so it doesn't offer them.
-- A stream to headphones keeps running while the tool receives. Both share one adapter's airtime: with a high bit rate codec on both, either stream may stutter. A lower quality for the headphones helps.
+- A stream to headphones keeps running while the tool receives. Both share one adapter's airtime: with a high bit rate codec on both, either stream may stutter. A lower quality for the headphones helps, or a [second adapter](#a2dp-sink-second-adapter).
 - Turning the tool off disconnects the device and makes the PC undiscoverable again. Restarting BlueCaster or Bluetooth turns it off too.
 - The phone's clock never runs exactly at the PC's. BlueCaster plays a little faster or slower to keep the buffer level, without dropping or repeating samples. **Clock correction** shows by how much, in ppm.
 - The tool shows the codec, bit rate, volume, buffer, and counts of lost packets, underruns (audio that came too late) and decoder errors.
@@ -419,6 +419,20 @@ From the command line: `bluecaster-core.exe --cli --a2dp-sink`, optionally with 
 
 {: .warning }
 While the tool is on, any nearby device can pair with the PC without a confirmation. Turn it off when you're done.
+
+### On a second adapter {#a2dp-sink-second-adapter}
+
+Receiving on a second USB adapter gives receiving and the stream to headphones a radio each. The second adapter must use WinUSB.
+
+- Choose the adapter under **Adapter for receiving**. The list appears only while a second adapter is on WinUSB. **Same as for headphones** is the default.
+- **Adapter for headphones** shows the adapter the headphones use.
+- The second adapter runs in a process of its own while the tool is on. BlueCaster's own Bluetooth stays off that adapter until the tool is turned off.
+- A phone pairs with the second adapter separately. These pairings are kept in `sink-adapter\pairing\`, apart from your headphones' pairings.
+- Turning the tool off or exiting BlueCaster ends that process. If the process stops unexpectedly, the tool turns off and the headphones keep playing.
+- Two adapters next to each other still share the 2.4 GHz band. A USB extension cable helps to put some distance between them.
+- This hasn't been tested with two real adapters yet.
+
+From the command line: add `--sink-adapter <instance ID>` to `--a2dp-sink`. The instance ID is the one `-u` takes.
 
 ## Services and Pairing Keys {#shared-pairing}
 
