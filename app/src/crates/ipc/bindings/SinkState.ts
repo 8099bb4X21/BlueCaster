@@ -61,6 +61,11 @@ drift_ppm?: number | null,
  */
 dropped_frames: number, 
 /**
+ * A stream sends the audio on (its source is the received audio):
+ * not played on the output meanwhile
+ */
+relaying: boolean, 
+/**
  * The adapter the tool receives on (sink.start's `adapter`): "" the
  * one of the stream to headphones
  */
