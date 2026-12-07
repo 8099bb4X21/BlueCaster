@@ -155,9 +155,21 @@ class EmuController(Controller):
     # controller (--ctkd): a device paired before connects without pairing
     # again. Bumble's controller always pairs anew.
     link_key_request = False
+    # --auth-collision: the address of a device whose own link (it paged
+    # the PC) is up; BlueCaster's authentication on it collides with the
+    # device's (Different Transaction Collision), as EDIFIER W830NB turned
+    # back on (#775)
+    auth_collision_from = None
 
     def on_hci_authentication_requested_command(self, command):
         connection = self.find_classic_connection_by_handle(command.connection_handle)
+        if connection is not None and connection.peer_address == self.auth_collision_from:
+            print('authentication on the link the sink opened: collision (0x2A)', flush=True)
+            self._send_hci_command_status(hci.HCI_COMMAND_STATUS_PENDING, command.op_code)
+            self.send_hci_packet(hci.HCI_Authentication_Complete_Event(
+                status=hci.HCI_ErrorCode.DIFFERENT_TRANSACTION_COLLISION_ERROR,
+                connection_handle=connection.handle))
+            return None
         if not self.link_key_request or connection is None:
             return super().on_hci_authentication_requested_command(command)
         self._send_hci_command_status(hci.HCI_COMMAND_STATUS_PENDING, command.op_code)
@@ -1167,8 +1179,14 @@ async def main(args):
         print('turned off', flush=True)
         await connection.disconnect(hci.HCI_REMOTE_DEVICE_TERMINATED_CONNECTION_DUE_TO_POWER_OFF_ERROR)
         await asyncio.sleep(2)
+        if args.auth_collision:
+            bluecaster_controller.auth_collision_from = hci.Address(SINK_ADDRESS, hci.Address.PUBLIC_DEVICE_ADDRESS)
         connection = await device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
         print('turned on', flush=True)
+        if args.auth_collision:
+            def on_disconnection(reason):
+                bluecaster_controller.auth_collision_from = None
+            connection.on('disconnection', on_disconnection)
         if args.opens_a2dp:
             await open_a2dp(connection)
 
@@ -1327,6 +1345,8 @@ if __name__ == '__main__':
     parser.add_argument('--turn-off-after', type=float, metavar='S',
                         help='S seconds after the first connection, end the link as when turned off, then page BlueCaster')
     parser.add_argument('--opens-a2dp', action='store_true', help='with --turn-off-after, open A2DP after paging')
+    parser.add_argument('--auth-collision', action='store_true',
+                        help="with --turn-off-after, BlueCaster's authentication on the sink's own link collides (0x2A)")
     parser.add_argument('--opens-stream', action='store_true',
                         help='with --opens-a2dp, also configure and open the last stream')
     parser.add_argument('--pages-after-disconnect', type=float, metavar='S',

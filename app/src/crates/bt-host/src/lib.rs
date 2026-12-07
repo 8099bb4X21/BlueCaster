@@ -601,6 +601,22 @@ pub struct Reconnected {
     pub mtu: u16,
 }
 
+/// An authentication that failed because it collided with one the device
+/// started (Command Disallowed, LMP transaction collision), not because the
+/// device refused the link key
+fn auth_collision(status: u8) -> bool {
+    use btstack_sys::consts::{
+        ERROR_CODE_COMMAND_DISALLOWED, ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION,
+        ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION,
+    };
+    matches!(
+        status,
+        ERROR_CODE_COMMAND_DISALLOWED
+            | ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION
+            | ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReconnectError {
     /// Not connected, configured or started (worth another attempt)
@@ -1868,10 +1884,6 @@ impl BtHost {
         on_retry: &mut dyn FnMut(u32, u32),
         dropped: &mut Option<([u8; 16], i32)>,
     ) -> Result<RemoteCaps, ConnectFailure> {
-        use btstack_sys::consts::{
-            ERROR_CODE_COMMAND_DISALLOWED, ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION,
-            ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION,
-        };
         let mut repaired = false;
         let mut collided = false;
         let mut crossed = false;
@@ -1897,14 +1909,7 @@ impl BtHost {
             }
             if err == ConnectFailure::AuthFailed && !repaired {
                 let status = self.target_auth_status();
-                let collision = matches!(
-                    status,
-                    Some(
-                        ERROR_CODE_COMMAND_DISALLOWED
-                            | ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION
-                            | ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION
-                    )
-                );
+                let collision = status.is_some_and(auth_collision);
                 // The stored key encrypted the link: the device took it, and
                 // the failure came from the link going down (BTstack drops a
                 // link when the device's RFCOMM request reaches the host
@@ -2696,12 +2701,56 @@ impl BtHost {
         });
         tracing::info!("reconnecting to {}", addr_str(&addr));
         tracing::debug!("reconnect: previous configuration {config:?}");
-        self.release_leftover_avdtp(addr);
-        let Ok(remote) = self.establish_and_wait(addr) else {
-            tracing::warn!("reconnection failed");
-            return Err(ReconnectError::Failed);
+        let remote = match self.establish_again(addr) {
+            Ok(remote) => remote,
+            // Issue #775: on the link headphones turned back on opened, every
+            // authentication of ours collided with theirs (EDIFIER W830NB,
+            // 0x2A three times). A link of our own, as Connect opens, works.
+            Err(ConnectFailure::AuthFailed) if let Some(status) = self.auth_collided() => {
+                tracing::warn!(
+                    "the device's authentication collided with ours (0x{status:02X}): reconnecting over a new link"
+                );
+                self.drop_acl_link(Duration::from_secs(5));
+                for _ in 0..10 {
+                    if self.shared.lock().cancel {
+                        return Err(ReconnectError::Failed);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                match self.establish_again(addr) {
+                    Ok(remote) => remote,
+                    Err(_) => {
+                        tracing::warn!("reconnection failed");
+                        return Err(ReconnectError::Failed);
+                    }
+                }
+            }
+            Err(_) => {
+                tracing::warn!("reconnection failed");
+                return Err(ReconnectError::Failed);
+            }
         };
         self.configure_and_start(remote, &config, rebuild)
+    }
+
+    /// The A2DP connection of a reconnect, over the link to `addr` that is up
+    /// or a new one
+    fn establish_again(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+        self.shared.update(|s| {
+            s.target_acl_handle = s.acl_link_to(&addr);
+            s.target_acl_down_reason = 0;
+            s.target_auth_status = None;
+            s.target_encrypted = false;
+        });
+        self.release_leftover_avdtp(addr);
+        self.establish_and_wait(addr)
+    }
+
+    /// The failed authentication on the link just tried collided with one
+    /// the device started (Command Disallowed, LMP transaction collision):
+    /// the link key is fine. Its HCI status, None for any other failure.
+    fn auth_collided(&self) -> Option<u8> {
+        self.target_auth_status().filter(|&s| auth_collision(s))
     }
 
     /// An A2DP connection the device opened itself, as headphones turned
