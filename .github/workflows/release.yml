@@ -1,0 +1,61 @@
+# BlueCaster: the release installer, built on GitHub Actions from the commit
+# it is started on (Actions > release > Run workflow). This fork builds x64
+# only and uploads the installer alone.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  INNO_SETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_0/innosetup-7.1.0-x64.exe
+  INNO_SETUP_SHA256: 0362a383ed217d4c4239b5933866dd96d3eb2102737da92f80f6057a4b40df2f
+
+jobs:
+  build:
+    name: Build (x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      # opus-sys takes libopus's version from `git describe` of the
+      # submodule; the shallow checkout has no tags
+      - name: Tags of extern/opus
+        run: git -C extern/opus fetch --depth 1 --tags origin
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.8.2
+      - name: Inno Setup 7.1.0
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest $env:INNO_SETUP_URL -OutFile $exe
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
+          if ($hash -ne $env:INNO_SETUP_SHA256) { throw "Inno Setup installer hash $hash does not match" }
+          $dir = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS', "/DIR=$dir" -Wait
+          $iscc = Join-Path $dir 'ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "no $iscc" }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+      - name: Build and package
+        shell: pwsh
+        run: pwsh installer/build-release.ps1 -Arch x64 -OutDir dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-x64
+          # This fork uploads the installer alone
+          path: dist/BlueCaster-*-setup.exe
+          if-no-files-found: error
+          retention-days: 30
