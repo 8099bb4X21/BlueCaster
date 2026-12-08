@@ -46,9 +46,9 @@ impl<const C: usize> FractionalResampler<C> {
         let to_f = |f: [i16; C]| f.map(f32::from);
         if !self.ready {
             // x[0], x[1], x[2] from the input, x[-1] = x[0]
-            for i in 1..4 {
+            for slot in self.hist.iter_mut().skip(1) {
                 match next() {
-                    Some(f) => self.hist[i] = to_f(f),
+                    Some(f) => *slot = to_f(f),
                     None => return 0,
                 }
             }
