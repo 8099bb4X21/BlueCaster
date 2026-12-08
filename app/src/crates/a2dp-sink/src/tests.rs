@@ -132,3 +132,46 @@ fn a_codec_without_a_decoder_has_none() {
     let format = StreamFormat { kind: CodecKind::Ldac, rate: 48_000, channels: 2, description: String::new() };
     assert!(Decoder::new(&format).is_err());
 }
+
+/// aptX HD packets of 96 groups (576 bytes) of the test tone, as RTP
+/// packets, each with `lead` in front of its frames
+fn aptx_hd_packets(lead: &[u8]) -> Vec<Vec<u8>> {
+    let mut enc = openaptx_sys::AptxContext::new(true).unwrap();
+    let pcm = tone(48_000 / 2, 48_000, 1000.0, 1500.0);
+    // Packed 24-bit little-endian, left then right
+    let packed: Vec<u8> = pcm.iter().flat_map(|&s| [0, (s & 0xFF) as u8, (s >> 8) as u8]).collect();
+    let mut packets = Vec::new();
+    let mut out = vec![0u8; 576];
+    for (i, chunk) in packed.as_chunks::<{ 96 * openaptx_sys::PCM_GROUP_BYTES }>().0.iter().enumerate() {
+        let (_, n) = enc.encode(chunk, &mut out);
+        assert_eq!(n, 576);
+        let mut payload = lead.to_vec();
+        payload.extend_from_slice(&out[..n]);
+        packets.push(rtp(i as u16, &payload));
+    }
+    packets
+}
+
+fn decode_all(format: &StreamFormat, packets: &[Vec<u8>]) -> (Vec<i16>, DecodeStats) {
+    let mut dec = Decoder::new(format).unwrap();
+    let mut out = Vec::new();
+    for p in packets {
+        dec.decode(p, &mut out);
+    }
+    (out, dec.stats())
+}
+
+#[test]
+fn aptx_hd_with_a_byte_before_its_frames_decodes_as_without_it() {
+    let format = stream_format(CodecKind::AptxHd, 0, 0, &[0xD7, 0, 0, 0, 0x24, 0, 0x12, 0, 0, 0, 0]).unwrap();
+    let (plain, plain_stats) = decode_all(&format, &aptx_hd_packets(&[]));
+    // Whole groups: decoded as they are, the tone on both sides
+    assert_eq!(plain_stats.errors, 0, "{plain_stats:?}");
+    assert!(plain.len() > 48_000 / 2);
+    assert_eq!(strongest(&plain[4096..], 0, 48_000, &[1000.0, 1500.0]), 1000.0);
+    assert_eq!(strongest(&plain[4096..], 1, 48_000, &[1000.0, 1500.0]), 1500.0);
+    // One 0x00 in front (a USB dongle, 589-byte packets): the same PCM
+    let (led, led_stats) = decode_all(&format, &aptx_hd_packets(&[0]));
+    assert_eq!(led_stats.errors, 0, "{led_stats:?}");
+    assert_eq!(led, plain);
+}

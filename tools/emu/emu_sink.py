@@ -1385,7 +1385,8 @@ async def main(args):
         # beside this headset; its lines start with 'phone:'
         import emu_phone
         await emu_phone.start_phone(link, controller_class, args.phone, BLUECASTER_ADDRESS, args.phone_delay,
-                                    args.phone_capture, PacketLoggerSnooper, args.phone_volume_at)
+                                    args.phone_capture, PacketLoggerSnooper, args.phone_volume_at,
+                                    args.phone_lead_byte)
     print(f'READY 127.0.0.1:{args.port} sink={SINK_ADDRESS}', flush=True)
     await asyncio.get_running_loop().create_future()
 
@@ -1401,6 +1402,9 @@ if __name__ == '__main__':
     parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
     parser.add_argument('--phone-volume-at', type=float, metavar='S',
                         help='with --phone: set an absolute volume over AVRCP this many seconds into the stream')
+    parser.add_argument('--phone-lead-byte', action='store_true',
+                        help='with --phone: a 0x00 byte between the RTP header and the frames of every packet '
+                             '(as a USB aptX HD dongle sends it)')
     parser.add_argument('--second-port', type=int, metavar='PORT',
                         help=f'a second BlueCaster controller ({BLUECASTER2_ADDRESS}) over this TCP port')
     parser.add_argument('--log-level', default='WARNING')

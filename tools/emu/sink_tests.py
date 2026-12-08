@@ -9,6 +9,8 @@ tone again (1 kHz left, 1.5 kHz right) for the whole stream.
 
 Cases:
   <codec>        one per codec the tool decodes
+  aptxhd-lead    aptX HD with a 0x00 byte before the frames of each packet,
+                 as a USB dongle sends it
   volume         SBC, the phone sets an absolute volume over AVRCP midway:
                  the audio after it is quieter by the tool's volume curve
   concurrent     BlueCaster streams SBC to the virtual headset while the
@@ -42,7 +44,12 @@ CODEC_CASES = {
     'opus05': ('opus05', 'Opus 05, '),
     'ssc': ('ssc', 'SSC, 48 kHz, 24-bit'),
     'ssc-44k': ('ssc-44k', 'SSC, 44.1 kHz, 16-bit'),
+    # A USB aptX HD dongle (found on real hardware): a 0x00 byte between the
+    # RTP header and the frames of every packet
+    'aptxhd-lead': ('aptxhd', 'aptX HD, '),
 }
+# Cases whose phone sends that byte (emu_sink.py --phone-lead-byte)
+LEAD_BYTE_CASES = {'aptxhd-lead'}
 # BlueCaster to BlueCaster: the codec the first one streams (-c), and the
 # description the second one reports
 B2B_CASES = {
@@ -60,11 +67,13 @@ TOTALS = re.compile(r'^sink: totals: codec (.*), (\d+) packets, (\d+) lost, (\d+
 MAX_END_GAP_S = 0.6
 
 
-def replay_for(rt, args, codec_case, port):
+def replay_for(rt, args, case, codec_case, port):
     """The replay of `codec_case`'s stream: that codec case runs first (into
-    <out>/sink-src/<case>) and its virtual headset's capture is read"""
+    <out>/sink-src/<sink case>/<codec case>: each sink case its own folder,
+    so cases of one codec running side by side do not share one) and its
+    virtual headset's capture is read"""
     src_args = copy.copy(args)
-    src_args.out = os.path.join(args.out, 'sink-src')
+    src_args.out = os.path.join(args.out, 'sink-src', case)
     failures, _ = rt.run_codec(src_args, codec_case, port)
     if failures:
         return None, [f'the codec case {codec_case} that makes the stream failed: {failures[0]}']
@@ -125,7 +134,7 @@ def run_sink_case(rt, args, case, port):
     if case == 'concurrent':
         return run_concurrent(rt, args, out, port)
     codec_case, expected = CODEC_CASES['sbc' if case == 'volume' else case]
-    replay, failures = replay_for(rt, args, codec_case, port)
+    replay, failures = replay_for(rt, args, case, codec_case, port)
     if failures:
         return failures, ''
     seconds, packets = replay_seconds(replay)
@@ -134,6 +143,8 @@ def run_sink_case(rt, args, case, port):
     extra = ['--phone', replay, '--phone-delay', '0', '--phone-capture', os.path.join(out, 'phone.pklg')]
     if case == 'volume':
         extra += ['--phone-volume-at', str(seconds / 2)]
+    if case in LEAD_BYTE_CASES:
+        extra.append('--phone-lead-byte')
     sink = rt.start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), extra=extra)
     try:
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))
@@ -190,7 +201,7 @@ def run_concurrent(rt, args, out, port):
     """BlueCaster streams SBC to the virtual headset (run_test.py's own codec
     case, all of its checks) while the phone sends AAC to the tool on the
     same stack and adapter"""
-    replay, failures = replay_for(rt, args, 'aac', port)
+    replay, failures = replay_for(rt, args, 'concurrent', 'aac', port)
     if failures:
         return failures, ''
     seconds, packets = replay_seconds(replay)

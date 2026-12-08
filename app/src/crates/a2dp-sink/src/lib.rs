@@ -216,7 +216,13 @@ impl Decoder {
     fn decode_aptx(&mut self, payload: &[u8], out: &mut Vec<i16>) {
         let Decoder { inner: Inner::Aptx(dec), stats, pcm, aptx_out, .. } = self else { return };
         let group = openaptx_sys::encoded_group_bytes(dec.is_hd());
-        let mut input = &payload[..payload.len() / group * group];
+        // Whole groups only. aptX HD: a remainder is taken off the start, as
+        // a source that puts a byte in front of its frames sends it (a USB
+        // dongle: 0x00, then 576 bytes); trimmed off the end, every group
+        // after it would be shifted and fail the parity check. aptX and aptX
+        // LL (no RTP header): no such source is known, so the end as before.
+        let remainder = payload.len() % group;
+        let mut input = if dec.is_hd() { &payload[remainder..] } else { &payload[..payload.len() - remainder] };
         if input.is_empty() {
             return;
         }
