@@ -1635,6 +1635,20 @@ LINK_CASES = {
     # Headphones that page the PC after its Disconnect and open A2DP
     # themselves, then end the link when the PC closes that connection (Sony,
     # issue #602): Connect goes over their connection
+    # The device opens A2DP while the PC's connect still waits for the end
+    # of its SDP query, which comes after the PC asked for the first
+    # capabilities on that connection (MediaTek-based LDAC headphones,
+    # 2026-12-08). BTstack sent that request again: every SEP was matched to
+    # the answer of the one before, and LDAC was configured on an SBC
+    # endpoint, which the headphones refused. The emulated sink takes any
+    # configuration, so the SEID is checked: LDAC is the sink's SEP 6.
+    'device-a2dp-during-sdp': (['--opens-a2dp-during-sdp', '0.001'], ['-c', 'ldac', '--duration', '4'], [
+        ('sink.log', r'A2DP opened.*SDP: channel close confirmed late', True),
+        ('bluecaster.log', r'nothing sent again', True),
+        ('bluecaster.log', r'remote supports AAC \(SEID 2,.*remote supports AAC \(SEID 3,', False),
+        ('bluecaster.log', r'remote supports LDAC \(SEID 6,.*codec configured \(local \d+, remote 6\)'
+                           r'.*LDAC: initialized.*state Streaming', True),
+    ]),
     'device-a2dp-idle': (['--pages-after-disconnect', '1', '--ends-link-on-a2dp-close'],
                          ['--duration', '12', '--sessions', '2'], [
         ('bluecaster.log', r'Connecting again.*connected A2DP itself, connecting over it.*state Streaming', True),
