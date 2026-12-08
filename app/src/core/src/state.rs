@@ -65,6 +65,23 @@ const BATTERY_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// is listed
 const CABLES_SETTLE: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// Settings > Connect on start: after the session ended in an error, the
+/// connection is started again this many times at most, this long apart.
+/// The session's own retries (three pages to a device that does not answer,
+/// [`bt_host::CONNECT_ATTEMPTS`]) are inside one attempt.
+const CONNECT_ON_START_RETRIES: u32 = 3;
+const CONNECT_ON_START_RETRY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What the session a [`CoreState::connect_on_start`] start made did
+enum StartedStream {
+    Streaming,
+    /// The session ended in an error (connect failed, codec refused)
+    Failed,
+    /// It ended otherwise (stopped, or the device is off with Reconnect
+    /// automatically off), or never took the start
+    Ended,
+}
+
 /// Whether a battery report shows the low-battery balloon: once when the
 /// level is below `low` (the setting; also the first report of a
 /// connection), again only after it was back [`BATTERY_REARM_MARGIN`]
@@ -3824,7 +3841,10 @@ impl CoreState {
 
     /// Connects the profile the app last started, once the adapter is free
     /// (Settings.connect_on_start): the window scans the devices when it
-    /// opens, and a scan holds the adapter, so that scan is waited for.
+    /// opens, and a scan holds the adapter, so that scan is waited for. A
+    /// session that ends in an error is started again
+    /// [`CONNECT_ON_START_RETRIES`] times, [`CONNECT_ON_START_RETRY_WAIT`]
+    /// apart (a device turned on late).
     pub fn connect_on_start(self: &Arc<Self>) {
         let settings = self.service.settings();
         if !settings.connect_on_start {
@@ -3837,33 +3857,127 @@ impl CoreState {
         }
         let me = self.clone();
         let r = std::thread::Builder::new().name("connect-on-start".into()).spawn(move || {
-            let started = Instant::now();
-            let mut scanned = false;
-            loop {
-                // A click, or a profile the window started, is this one
-                if me.service.is_running() {
-                    return;
-                }
-                let scanning = me.service.is_scanning();
-                scanned |= scanning;
-                // No scan within ten seconds: the window stays closed
-                if !scanning && (scanned || started.elapsed() >= Duration::from_secs(10)) {
-                    break;
-                }
-                if started.elapsed() >= Duration::from_secs(90) {
-                    tracing::warn!("connect on start: the adapter stayed busy, not connecting");
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(200));
+            if !me.wait_for_adapter_free() {
+                tracing::info!("connect on start: not connecting (a connection is up, or the adapter stayed busy)");
+                return;
             }
-            tracing::info!("connect on start: {}", bluecaster_core::diag::quoted(&name));
-            if let Err(e) = me.start_profile(&name) {
-                tracing::warn!("connect on start: cannot start {}: {}", bluecaster_core::diag::quoted(&name), e.code);
+            let mut attempt = 0u32;
+            loop {
+                attempt += 1;
+                tracing::info!(
+                    "connect on start: {} (attempt {}/{})",
+                    bluecaster_core::diag::quoted(&name),
+                    attempt,
+                    CONNECT_ON_START_RETRIES + 1
+                );
+                if let Err(e) = me.start_profile(&name) {
+                    tracing::warn!(
+                        "connect on start: cannot start {}: {}",
+                        bluecaster_core::diag::quoted(&name),
+                        e.code
+                    );
+                    return;
+                }
+                match me.started_stream() {
+                    StartedStream::Streaming => {
+                        tracing::info!("connect on start: {} streams", bluecaster_core::diag::quoted(&name));
+                        return;
+                    }
+                    StartedStream::Ended => return,
+                    StartedStream::Failed if attempt <= CONNECT_ON_START_RETRIES => {
+                        tracing::warn!(
+                            "connect on start: attempt {attempt} failed, trying again in {} s",
+                            CONNECT_ON_START_RETRY_WAIT.as_secs()
+                        );
+                        if !me.wait_before_retry() {
+                            tracing::info!("connect on start: a connection is up, not trying again");
+                            return;
+                        }
+                    }
+                    StartedStream::Failed => {
+                        tracing::warn!("connect on start: gave up after {attempt} attempts");
+                        return;
+                    }
+                }
             }
         });
         if let Err(e) = r {
             tracing::warn!("connect on start: cannot spawn its thread: {e}");
         }
+    }
+
+    /// Waits for the window's first scan to let go of the adapter (a scan
+    /// holds it): false when a connection is up instead, or the adapter
+    /// stayed busy
+    fn wait_for_adapter_free(&self) -> bool {
+        let started = Instant::now();
+        let mut scanned = false;
+        loop {
+            // A click, or a profile the window started, is this one
+            if self.service.is_running() {
+                return false;
+            }
+            let scanning = self.service.is_scanning();
+            scanned |= scanning;
+            // No scan within ten seconds: the window stays closed
+            if !scanning && (scanned || started.elapsed() >= Duration::from_secs(10)) {
+                return true;
+            }
+            if started.elapsed() >= Duration::from_secs(90) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    /// Waits for the session the last start made: it streams, it ended in an
+    /// error, or it ended otherwise
+    fn started_stream(&self) -> StartedStream {
+        let started = Instant::now();
+        let mut running = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            let state = self.service.state();
+            if matches!(state, CoreStreamState::Streaming) {
+                return StartedStream::Streaming;
+            }
+            if self.service.is_running() {
+                running = true;
+            } else if running {
+                // The session thread ends after its last state
+                return if matches!(state, CoreStreamState::Error) {
+                    StartedStream::Failed
+                } else {
+                    StartedStream::Ended
+                };
+            } else if started.elapsed() >= Duration::from_secs(15) {
+                // The session never took the start (stopped right behind it)
+                return StartedStream::Ended;
+            }
+        }
+    }
+
+    /// The wait between two attempts: false when a connection is up meanwhile
+    /// (a click, or the window's own), the setting was turned off, or a scan
+    /// that came meanwhile held the adapter for too long
+    fn wait_before_retry(&self) -> bool {
+        let started = Instant::now();
+        while started.elapsed() < CONNECT_ON_START_RETRY_WAIT {
+            if self.service.is_running() {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        // A scan started meanwhile (Scan in the window) would be ended by
+        // the start: wait for it, a minute at most
+        let limit = CONNECT_ON_START_RETRY_WAIT + Duration::from_secs(60);
+        while self.service.is_scanning() {
+            if self.service.is_running() || started.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        self.service.settings().connect_on_start && !self.service.is_running()
     }
 
     /// Starts streaming a profile (tray and UI)
