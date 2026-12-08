@@ -156,8 +156,11 @@ pub use driver_files::{LoadedFirmware, loaded_firmware, package_version as drive
 pub use events::{addr_str, parse_addr};
 pub use hid::{HidConfig, HidCounters, HidEvent, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
-pub use le::api::{LE_NO_ANSWER, LE_NO_LINK};
-pub use le::bap::{CigOverrides, set_buffer_margin, set_cig_overrides, set_realign_off};
+pub use le::api::{LE_NO_ANSWER, LE_NO_LINK, LE_SECURING_CUT};
+pub use le::bap::{
+    CigOverrides, GAME_FLUSH_TIMEOUT_DEFAULT, set_buffer_margin, set_cig_overrides, set_game_flush_timeout,
+    set_game_mode, set_realign_off,
+};
 pub use le::core::LeLinkParams;
 pub use le::gatt_cache as le_gatt_cache;
 pub use le::gatt_client::{GattChar as LeGattChar, GattService as LeGattService};

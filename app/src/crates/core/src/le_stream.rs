@@ -947,7 +947,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             inner.mic_rates(plan.source.as_ref().map(|s| s.rates.clone()).unwrap_or_default());
             inner.stream_info(StreamInfo {
                 codec: CODEC_NAME.into(),
-                bitrate_kbps: plan.preset.kbps_per_channel() * channels,
+                bitrate_kbps: plan.sink_kbps(),
                 sample_rate: rate,
                 channels,
                 bits: 0,
@@ -2367,6 +2367,12 @@ fn connect_devices(
                     tracing::debug!("le connect: {target} failed after {} ms: {e}", t.elapsed().as_millis());
                     // At another address by now: looked for again
                     if e == bt_host::LE_NO_LINK && seen && attempt < LINK_TRIES && !stopped() {
+                        continue;
+                    }
+                    // Cut while the stored key secured it (the device busy
+                    // closing its classic link, a lost link): the key is
+                    // fine, once more
+                    if e.starts_with(bt_host::LE_SECURING_CUT) && attempt < LINK_TRIES && !stopped() {
                         continue;
                     }
                     // The device does not take the saved keys (paired with

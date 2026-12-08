@@ -467,6 +467,13 @@ pub struct DevDebug {
     /// A stream with the microphone that failed is retried without it on
     /// the same link instead of a new one
     pub le_mic_retry_same_link: bool,
+    /// Game Mode (vendor codec, experimental) is offered to headphones that
+    /// list it, as their own preset; only in a build with the le-game-codec
+    /// feature (the setting does nothing otherwise)
+    pub le_game_mode: bool,
+    /// Game Mode's flush timeout C->P: the ISO intervals an SDU may be sent
+    /// in (1..=8); 0: the default (bt_host::GAME_FLUSH_TIMEOUT_DEFAULT)
+    pub le_game_flush_timeout: u8,
 }
 
 impl DevDebug {

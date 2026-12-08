@@ -115,6 +115,7 @@ unsafe extern "C" {
     pub fn bluecaster_cmd_read_failed_contact_counter(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_clock(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_link_quality(con_handle: u16) -> u8;
+    pub fn bluecaster_cmd_le_read_iso_link_quality(cis_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_remote_version(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_link_supervision_timeout(con_handle: u16) -> u8;
     pub fn bluecaster_usable_acl_packet_types() -> u16;
@@ -287,6 +288,7 @@ unsafe extern "C" {
     pub fn bluecaster_att_server_request_to_send(con: u16, indication: c_int) -> u8;
 
     // ---- shim.c: CIG / ISO ----
+    pub fn bluecaster_set_cig_test(nse: u8, ft: u8);
     #[allow(clippy::too_many_arguments)]
     pub fn bluecaster_cig_create(
         cig_id: u8,

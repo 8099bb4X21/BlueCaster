@@ -1621,6 +1621,14 @@ pub struct DevDebug {
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,
+    /// Game Mode (vendor codec, experimental) offered to headphones that
+    /// list it (a build with the le-game-codec feature only)
+    #[serde(default)]
+    pub le_game_mode: bool,
+    /// Game Mode's flush timeout C->P in ISO intervals (1..=8); 0: the
+    /// default
+    #[serde(default)]
+    pub le_game_flush_timeout: u8,
 }
 
 /// Developer mode's logging (bluecaster_core::settings::DevLog), in force while

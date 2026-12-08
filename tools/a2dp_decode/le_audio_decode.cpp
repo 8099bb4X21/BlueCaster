@@ -29,6 +29,11 @@
  * its own labels (Mic config / Mic SDUs / Mic frames / Mic audio / Mic PCM
  * file, a mono <prefix>.mic.<n>.lc3.wav), one per CIS.
  *
+ * With BLUECASTER_LE_GAME_CODEC (CMake option, on by default), Game Mode
+ * streams (vendor codec FF 0A00 0200: one 205-octet frame per 5 ms SDU
+ * carrying both channels) are decoded too, with le_game_codec.h (a port of
+ * the le-game-codec crate's decoder), into the same <prefix>.<n>.lc3.wav.
+ *
  * Like the A2DP part it does not link BTstack, only liblc3 (Apache-2.0).
  *
  * SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -48,6 +53,9 @@
 
 extern "C" {
 #include "lc3.h"
+#ifdef BLUECASTER_LE_GAME_CODEC
+#include "le_game_codec.h"
+#endif
 }
 
 namespace {
@@ -81,6 +89,8 @@ const uint32_t MIC_KEY = 0x40000000u;
 
 struct AseConfig {
     bool codec = false;
+    /* Game Mode (vendor codec): one joint-stereo frame per SDU */
+    bool game = false;
     uint32_t sample_rate = 0;
     uint16_t frame_us = 10000;
     uint32_t allocation = 0;
@@ -97,7 +107,18 @@ struct AseConfig {
         return n ? n : 1;
     }
     std::string desc() const {
+        if (game) return strf("Game Mode %u Hz 5 ms %u octets", sample_rate, octets);
         return strf("LC3 %u Hz %s ms %u octets", sample_rate, frame_us == 7500 ? "7.5" : "10", octets);
+    }
+    /* PCM samples per channel of a frame */
+    int frame_samples() const {
+        if (game) return (int)(octets / 41) * 48;
+        return lc3_frame_samples(frame_us, (int)sample_rate);
+    }
+    /* Bytes of one SDU */
+    size_t sdu_bytes() const {
+        if (game) return octets;
+        return (size_t)channels() * octets * blocks;
     }
 };
 
@@ -155,6 +176,9 @@ struct CisStream {
     bool have_ts = false;
     std::vector<std::vector<uint8_t>> decoder_mem;
     std::vector<lc3_decoder_t> decoders;
+#ifdef BLUECASTER_LE_GAME_CODEC
+    le_game_codec::Decoder game;
+#endif
     /* decoded PCM per SDU sequence number (unwrapped), per channel */
     std::map<int64_t, std::vector<std::vector<int16_t>>> pcm;
     int64_t seq_base = 0;            /* unwrapping of the 16-bit sequence numbers */
@@ -300,8 +324,15 @@ private:
             const uint8_t *codec_id = v + pos + 3;
             uint8_t cfg_len = v[pos + 8];
             if (pos + 9 + cfg_len > len) return;
-            if (codec_id[0] != 0x06) return;                    /* LC3 only */
+            static const uint8_t GAME_ID[5] = {0xFF, 0x0A, 0x00, 0x02, 0x00};
+            bool game = memcmp(codec_id, GAME_ID, 5) == 0;
+#ifndef BLUECASTER_LE_GAME_CODEC
+            game = false;
+#endif
+            if (codec_id[0] != 0x06 && !game) return;          /* LC3 (and Game Mode) only */
             AseConfig c;
+            c.game = game;
+            if (game) c.frame_us = 5000;
             const uint8_t *l = v + pos + 9;
             for (size_t o = 0; o < cfg_len;) {
                 uint8_t ll = l[o];
@@ -313,6 +344,9 @@ private:
                 else if (type == 0x03 && ll >= 5) { c.allocation = le32(val); c.has_allocation = true; }
                 else if (type == 0x04 && ll >= 3) c.octets = le16(val);
                 else if (type == 0x05 && ll >= 2) c.blocks = val[0];
+                /* Game Mode's vendor LTVs: sampling frequency, allocation */
+                else if (game && type == 0x81 && ll >= 2) c.sample_rate = sf_code_to_hz(val[0]);
+                else if (game && type == 0x83 && ll >= 5) { c.allocation = le32(val); c.has_allocation = true; }
                 o += 1u + ll;
             }
             if (!c.sample_rate || !c.octets) return;
@@ -384,7 +418,7 @@ private:
             s->ase = std::get<2>(a.first);
             s->cfg = c;
             s->mic = mic;
-            for (int ch = 0; ch < c.channels(); ch++) {
+            for (int ch = 0; ch < c.channels() && !c.game; ch++) {
                 s->decoder_mem.emplace_back(lc3_decoder_size(c.frame_us, (int)c.sample_rate));
                 s->decoders.push_back(lc3_setup_decoder(c.frame_us, (int)c.sample_rate, 0,
                                                         s->decoder_mem.back().data()));
@@ -450,10 +484,21 @@ private:
         s->sdus++;
 
         int channels = s->cfg.channels();
-        size_t expected = (size_t)channels * s->cfg.octets * s->cfg.blocks;
-        if (dl != expected) { s->bad_len++; return; }
-        int samples = lc3_frame_samples(s->cfg.frame_us, (int)s->cfg.sample_rate);
+        if (dl != s->cfg.sdu_bytes()) { s->bad_len++; return; }
+        int samples = s->cfg.frame_samples();
         std::vector<std::vector<int16_t>> pcm(channels, std::vector<int16_t>(samples * s->cfg.blocks));
+#ifdef BLUECASTER_LE_GAME_CODEC
+        if (s->cfg.game) {
+            /* One frame, both channels: left, then right (a one-sided
+             * allocation gets the left side) */
+            std::vector<int16_t> right(samples);
+            if (s->game.decode(d, dl, pcm[0].data(), right.data())) s->decode_err++;
+            if (channels > 1) pcm[1] = std::move(right);
+            s->frames++;
+            if (wav_) s->pcm[s->seq_base + seq] = std::move(pcm);
+            return;
+        }
+#endif
         for (int b = 0; b < s->cfg.blocks; b++)
             for (int ch = 0; ch < channels; ch++) {
                 const uint8_t *frame = d + ((size_t)b * channels + ch) * s->cfg.octets;
@@ -562,7 +607,7 @@ int LeAnalyzer::finish() {
         printf("  Frames        : %llu (LC3 frames, all channels)\n", (unsigned long long)frames);
         printf("  Audio         : %.3f s of audio at %u Hz\n", audio_s, cfg.sample_rate);
         if (wav_ && lo <= hi) {
-            int samples = lc3_frame_samples(cfg.frame_us, (int)cfg.sample_rate) * cfg.blocks;
+            int samples = cfg.frame_samples() * cfg.blocks;
             WavOut w;
             w.path = strf("%s.%d.lc3.wav", prefix_.c_str(), index);
             w.samples.assign((size_t)(hi - lo + 1) * samples * 2, 0);
@@ -628,7 +673,7 @@ int LeAnalyzer::finish() {
         if (s->decode_err) issues.push_back(strf("mic CIS 0x%03X: %llu LC3 decoding error(s)", s->handle,
                                                  (unsigned long long)s->decode_err));
         if (wav_ && !s->pcm.empty()) {
-            int samples = lc3_frame_samples(cfg.frame_us, (int)cfg.sample_rate) * cfg.blocks;
+            int samples = cfg.frame_samples() * cfg.blocks;
             int64_t lo = s->pcm.begin()->first, hi = s->pcm.rbegin()->first;
             std::vector<int16_t> mono((size_t)(hi - lo + 1) * samples, 0);
             for (auto &e : s->pcm) {

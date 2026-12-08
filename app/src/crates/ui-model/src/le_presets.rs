@@ -1,5 +1,6 @@
 //! LE Audio's LC3 presets as the LC3 manual card offers them (BAP 1.0
-//! Table 5.2, GMAP 1.0 Table 3.16; le-audio's PresetTable has the rest)
+//! Table 5.2, GMAP 1.0 Table 3.16; le-audio's PresetTable has the rest),
+//! and Game Mode (vendor codec, experimental) for headphones that listed it
 
 use ipc::{Device, Profile};
 
@@ -16,8 +17,13 @@ const fn p(name: &'static str, hz: u32, frame_us: u32, octets: u32) -> LePreset 
     LePreset { name, hz, frame_us, octets }
 }
 
-/// Every unicast preset, in le-audio's table order
-pub const PRESETS: [LePreset; 28] = [
+/// The Game Mode preset (le-audio's game_48: 205 octets per 5 ms
+/// carry both channels). Experimental: offered only to headphones that
+/// listed it at their last stream, never planned on its own.
+pub const GAME: &str = "game_48";
+
+/// Every unicast preset, in le-audio's table order, then Game Mode
+pub const PRESETS: [LePreset; 29] = [
     p("16_1_1", 16000, 7500, 30),
     p("16_2_1", 16000, 10000, 40),
     p("24_1_1", 24000, 7500, 45),
@@ -46,6 +52,7 @@ pub const PRESETS: [LePreset; 28] = [
     p("32_2_gs", 32000, 10000, 80),
     p("48_1_gs", 48000, 7500, 75),
     p("48_2_gs", 48000, 10000, 100),
+    p(GAME, 48000, 5000, 205),
 ];
 
 pub fn find(name: &str) -> Option<LePreset> {
@@ -68,7 +75,9 @@ impl LePreset {
     /// What the preset is for (a translation key): BAP's high reliability
     /// ("_2", music), BAP's low latency ("_1"), GMAP's game presets
     pub fn kind_key(&self) -> &'static str {
-        if self.name.ends_with("_2") {
+        if self.name == GAME {
+            "ui.codecs.le_kind_vendor_game"
+        } else if self.name.ends_with("_2") {
             "ui.codecs.le_kind_music"
         } else if self.name.ends_with("_gr") || self.name.ends_with("_gs") {
             "ui.codecs.le_kind_game"
@@ -76,10 +85,21 @@ impl LePreset {
             "ui.codecs.le_kind_low_latency"
         }
     }
+
+    /// A note shown after the preset's name (a translation key): Game
+    /// Mode's "vendor codec, experimental"
+    pub fn note_key(&self) -> Option<&'static str> {
+        (self.name == GAME).then_some("ui.codecs.le_vendor_experimental")
+    }
 }
 
 fn sink(name: &str) -> bool {
     !name.ends_with("_gs")
+}
+
+/// Offered only when the headphones listed it
+fn experimental(name: &str) -> bool {
+    name == GAME
 }
 
 fn mic(name: &str) -> bool {
@@ -88,7 +108,9 @@ fn mic(name: &str) -> bool {
 
 /// Every preset for the music and for the microphone
 pub fn all() -> (Vec<&'static str>, Vec<&'static str>) {
-    let pick = |keep: fn(&str) -> bool| PRESETS.iter().filter(|p| keep(p.name)).map(|p| p.name).collect();
+    let pick = |keep: fn(&str) -> bool| {
+        PRESETS.iter().filter(|p| keep(p.name) && !experimental(p.name)).map(|p| p.name).collect()
+    };
     (pick(sink), pick(mic))
 }
 
@@ -99,7 +121,7 @@ pub fn choices(device: &Device) -> (Vec<&'static str>, Vec<&'static str>, bool) 
     let pick = |list: &[String], keep: fn(&str) -> bool| -> Vec<&'static str> {
         PRESETS
             .iter()
-            .filter(|p| keep(p.name) && (!known || list.iter().any(|n| n == p.name)))
+            .filter(|p| keep(p.name) && if known { list.iter().any(|n| n == p.name) } else { !experimental(p.name) })
             .map(|p| p.name)
             .collect()
     };
@@ -141,6 +163,10 @@ mod tests {
         assert_eq!(find("48_6_2").unwrap().kind_key(), "ui.codecs.le_kind_music");
         assert_eq!(find("48_3_gr").unwrap().kind_key(), "ui.codecs.le_kind_game");
         assert_eq!(find("16_2_1").unwrap().kind_key(), "ui.codecs.le_kind_low_latency");
+        assert_eq!(find(GAME).unwrap().label(), "48 kHz \u{b7} 5 ms \u{b7} 328 kbps");
+        assert_eq!(find(GAME).unwrap().kind_key(), "ui.codecs.le_kind_vendor_game");
+        assert_eq!(find(GAME).unwrap().note_key(), Some("ui.codecs.le_vendor_experimental"));
+        assert_eq!(find("48_3_gr").unwrap().note_key(), None);
     }
 
     #[test]
@@ -156,6 +182,10 @@ mod tests {
         assert!(known);
         assert_eq!(sinks, ["48_4_1", "48_2_2"]);
         assert_eq!(mics, ["16_2_1"]);
+        // Game Mode (experimental): only when the headphones listed it
+        assert!(!all().0.contains(&GAME));
+        d.le_presets.push(GAME.into());
+        assert!(choices(&d).0.contains(&GAME));
     }
 
     #[test]

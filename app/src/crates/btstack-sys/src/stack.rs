@@ -808,6 +808,14 @@ impl Stack {
         status
     }
 
+    /// LE Read ISO Link Quality of a CIS (answered by Command Complete)
+    pub fn cmd_le_read_iso_link_quality(&self, cis_handle: u16) -> u8 {
+        // SAFETY: on the BTstack thread.
+        let status = unsafe { ffi::bluecaster_cmd_le_read_iso_link_quality(cis_handle) };
+        tracing::trace!(target: "btstack", "LE read ISO link quality 0x{cis_handle:04X}: 0x{status:02X}");
+        status
+    }
+
     /// Answered by a Read Remote Version Information Complete event
     pub fn cmd_read_remote_version(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.

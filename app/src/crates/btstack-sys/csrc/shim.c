@@ -1088,6 +1088,14 @@ uint8_t bluecaster_cmd_read_link_quality(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_link_quality, con_handle);
 }
 
+/* HCI LE Read ISO Link Quality (not in BTstack's table): the controller's
+   counters of a CIS (unacked, flushed, retransmitted packets and more) */
+static const hci_cmd_t cmd_le_read_iso_link_quality = {0x2075, "H"};
+
+uint8_t bluecaster_cmd_le_read_iso_link_quality(uint16_t cis_handle) {
+    return hci_send_cmd(&cmd_le_read_iso_link_quality, cis_handle);
+}
+
 uint8_t bluecaster_cmd_read_remote_version(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_remote_version_information, con_handle);
 }
@@ -1719,6 +1727,16 @@ typedef struct {
     uint16_t max_sdu_c_to_p;
     uint16_t max_sdu_p_to_c;
 } bluecaster_cis_params_t;
+
+/* hci.c (BlueCaster's change): LE Set CIG Parameters Test for a Game Mode
+   CIG with this NSE and FT C->P; 0 and 0: LE Set CIG Parameters */
+extern uint8_t bluecaster_cig_test_nse;
+extern uint8_t bluecaster_cig_test_ft;
+
+void bluecaster_set_cig_test(uint8_t nse, uint8_t ft) {
+    bluecaster_cig_test_nse = nse;
+    bluecaster_cig_test_ft = ft;
+}
 
 uint8_t bluecaster_cig_create(uint8_t cig_id, uint32_t sdu_interval_c_to_p, uint32_t sdu_interval_p_to_c,
                           uint8_t worst_case_sca, uint8_t packing, uint8_t framing,
