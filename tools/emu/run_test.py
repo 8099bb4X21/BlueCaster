@@ -1607,6 +1607,15 @@ LINK_CASES = {
         ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),
     ]),
+    # ...and every authentication of BlueCaster's on that link collides
+    # with the device's own (EDIFIER W830NB, issue #775): a new link of
+    # BlueCaster's connects on the first attempt
+    'device-link-collision': (['--turn-off-after', '4', '--ssp-host', '--auth-collision'],
+                              ['--duration', '16', '--wait-off'], [
+        ('sink.log', r'turned on.*collision \(0x2A\)', True),
+        ('bluecaster.log', r'authentication collided with ours \(0x2A\): reconnecting over a new link'
+                           r'.*reconnected on attempt 1', True),
+    ]),
     'device-a2dp': (['--turn-off-after', '4', '--opens-a2dp'], ['--duration', '16', '--wait-off'], [
         ('bluecaster.log', r'connected A2DP itself.*reconnected on attempt 1', True),
         ('bluecaster.log', r'closing a leftover AVDTP', False),
