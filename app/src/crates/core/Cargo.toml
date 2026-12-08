@@ -9,6 +9,11 @@ publish.workspace = true
 [lib]
 name = "bluecaster_core"
 
+[features]
+default = ["le-game-codec"]
+# Game Mode (vendor codec, experimental): see bluecaster-core-exe
+le-game-codec = ["pipeline/le-game-codec"]
+
 [dependencies]
 bt-host.workspace = true
 # LE Audio (experimental): plans, SDU sets, --le-sim-volume, the MCP backend

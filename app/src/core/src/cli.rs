@@ -104,6 +104,17 @@ LE Audio (experimental, LC3 over LE isochronous channels):
   --le-audio            stream to the LE Audio device -d (BAP unicast, LC3)
   --le-device <address> another device of the group (e.g. the second earbud)
   --le-preset <name>    use only this BAP configuration (e.g. 48_2_2, 16_2_1)
+  --le-replay <file>    developer: Game Mode without an encoder: send
+                        the frames of a lea_probe capture (sdus-*-rx.bin:
+                        one file of joint-stereo frames, or one per earbud,
+                        left first) with the reference dongle's
+                        configuration (preset game_48, Game context)
+  --le-game-mode        developer: Game Mode (vendor codec, experimental) with
+                        its encoder, as the reference dongle configures it (a build
+                        with the le-game-codec feature only)
+  --le-replay-lead <s>  with --le-replay: empty SDUs this long first, as the
+                        the reference dongle sends them until audio plays (a long one:
+                        empty SDUs only)
   --le-low-latency      GMAP low latency (7.5 / 10 ms frames) for a gaming headset
   --le-game-mic <name>  with --le-preset and the microphone: the Game context
                         for playback next to this microphone preset (e.g.
@@ -416,6 +427,13 @@ struct LeArgs {
     /// --le-device: more devices of the group (after -d)
     devices: Vec<String>,
     preset: Option<String>,
+    /// --le-replay: captured vendor-codec SDU files (left first) sent in
+    /// place of an encoder (Game Mode)
+    replay: Vec<String>,
+    /// --le-replay-lead: milliseconds of empty SDUs before the replay
+    replay_lead_ms: u32,
+    /// --le-game-mode: Game Mode with its encoder (le-game-codec feature)
+    game_mode: bool,
     /// --le-game-mic: the microphone preset of LC3 manual's Game context
     game_mic: Option<String>,
     sim_volume: Option<String>,
@@ -461,6 +479,16 @@ impl LeArgs {
     /// preset wins: the message to print then.
     fn request(&self) -> (bt_host::LeStreamRequest, bool, Option<&'static str>) {
         let mut request = bt_host::LeStreamRequest::default();
+        if !self.replay.is_empty() || self.game_mode {
+            // Game Mode as the reference dongle asks for it: its preset, the Game
+            // context (--le-preset may still name another)
+            request.preset_order = vec![le_audio::presets::game_preset().name];
+            request.sinks_follow_microphone = false;
+            request.contexts = le_audio::defs::CONTEXT_GAME;
+            // Earbuds of one channel each: one ASE and CIS per channel (a
+            // stereo device takes the joint-stereo frame in one ASE)
+            request.prefer_two_channel_ase = false;
+        }
         if let Some(p) = &self.preset {
             request.preset_order = vec![p.clone()];
             // An explicit preset is the sinks' one, microphone or not
@@ -735,6 +763,20 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 a.le.devices.push(value(&mut it, "--le-device")?);
             }
             "--le-preset" => a.le.preset = Some(value(&mut it, "--le-preset")?),
+            "--le-replay-lead" => {
+                let v = value(&mut it, "--le-replay-lead")?;
+                let s: f64 =
+                    v.parse().ok().filter(|s: &f64| *s >= 0.0).ok_or("--le-replay-lead takes seconds (e.g. 1.5)")?;
+                a.le.replay_lead_ms = (s * 1000.0).min(f64::from(u32::MAX)) as u32;
+            }
+            "--le-replay" => {
+                a.le.on = true;
+                a.le.replay.push(value(&mut it, "--le-replay")?);
+            }
+            "--le-game-mode" => {
+                a.le.on = true;
+                a.le.game_mode = true;
+            }
             "--le-game-mic" => a.le.game_mic = Some(value(&mut it, "--le-game-mic")?),
             "--le-sim-volume" => a.le.sim_volume = Some(value(&mut it, "--le-sim-volume")?),
             "--le-low-latency" => a.le.low_latency = true,
@@ -2285,6 +2327,40 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
             None
         }
     };
+    if le.game_mode && !cfg!(feature = "le-game-codec") {
+        eoutln!("--le-game-mode: this build has no Game Mode encoder (build with the le-game-codec feature)");
+        return 1;
+    }
+    // Game Mode may be planned for --le-game-mode and a replay only
+    bt_host::set_game_mode(le.game_mode || !le.replay.is_empty());
+    if !le.replay.is_empty() {
+        let paths: Vec<&std::path::Path> = le.replay.iter().map(std::path::Path::new).collect();
+        // Either form of Game Mode, as the capture's frames say: joint
+        // stereo (one file), or one channel per earbud (a file each)
+        match le_audio::replay::load_game(&paths) {
+            Ok((r, p)) => {
+                outln!(
+                    "Replay: {} ({} octets per {} ms), {} frames ({:.1} s) per channel, {} channel(s)",
+                    p.name,
+                    p.octets,
+                    p.frame_ms(),
+                    r.channels[0].len(),
+                    r.channels[0].len() as f64 * f64::from(p.sdu_interval_us()) / 1e6,
+                    r.channels.len()
+                );
+                le_audio::replay::set(Some(r));
+                let lead = (u64::from(le.replay_lead_ms) * 1000 / u64::from(p.sdu_interval_us())) as usize;
+                le_audio::replay::set_lead(lead);
+                if lead > 0 {
+                    outln!("Replay: {lead} empty SDU(s) ({} ms) first", le.replay_lead_ms);
+                }
+            }
+            Err(e) => {
+                eoutln!("--le-replay: {e}");
+                return 1;
+            }
+        }
+    }
     let (mut request, low_latency, note) = le.request();
     request.conversational = mic_target.is_some();
     request.source_rate = a.mic_rate;
@@ -2857,6 +2933,17 @@ mod tests {
                 Some("--auracast-mono and --auracast-split cannot be used together")
             );
         }
+    }
+
+    #[test]
+    fn le_replay_asks_for_game_mode_in_the_game_context() {
+        let a = parse(&args("--cli -d 00:11:22:33:44:55 --le-replay l.bin --le-replay r.bin")).unwrap();
+        assert!(a.le.on);
+        assert_eq!(a.le.replay, ["l.bin", "r.bin"]);
+        let (request, _, _) = a.le.request();
+        assert_eq!(request.preset_order, ["game_48"]);
+        assert_eq!(request.contexts, le_audio::defs::CONTEXT_GAME);
+        assert!(!request.sinks_follow_microphone && !request.prefer_two_channel_ase);
     }
 
     #[test]

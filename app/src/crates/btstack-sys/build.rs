@@ -316,9 +316,82 @@ fn patched_hci(btstack: &Path) -> PathBuf {
         ),
     );
     patch_hci_media_flush(&mut source);
+    patch_hci_cig_test(&mut source);
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path
+}
+
+/// Game Mode CIG, part of [`patched_hci`]: a CIG of 5 or 6.25 ms SDUs
+/// (the game codec) goes with LE Set CIG Parameters Test while the shim's
+/// `bluecaster_set_cig_test` set an NSE or a flush timeout (0 and 0: LE Set
+/// CIG Parameters, as BTstack sends it). NSE n (default 2), FT f C->P
+/// (default 1), BN 1, max PDU = max SDU, as the CIS of the reference dongle;
+/// its Command Complete is taken as Set CIG Parameters' own.
+///
+/// The controller picks FT 1 from LE Set CIG Parameters for a 5 ms latency;
+/// a Realtek adapter then lost about one SDU a second to a BNC500 (one
+/// retransmission in the interval), FT 3 none (the flush timeout setting
+/// of Game Mode, bt-host bap.rs).
+fn patch_hci_cig_test(source: &mut String) {
+    const FILE: &str = "hci.c";
+    let case = "        case HCI_OPCODE_HCI_LE_SET_CIG_PARAMETERS:\n            // lookup CIG\n";
+    replace_once(
+        source,
+        FILE,
+        case,
+        "        case HCI_OPCODE_HCI_LE_SET_CIG_PARAMETERS:\n        case HCI_OPCODE_HCI_LE_SET_CIG_PARAMETERS_TEST: /* BlueCaster: \
+         patched by btstack-sys build.rs (patch_hci_cig_test) */\n            // lookup CIG\n",
+    );
+    let run = "static bool hci_run_iso_tasks(void){\n";
+    replace_once(
+        source,
+        FILE,
+        run,
+        &format!(
+            "/* BlueCaster: patched by btstack-sys build.rs (patch_hci_cig_test); set by the shim's \
+             bluecaster_set_cig_test */\nuint8_t bluecaster_cig_test_nse = 0;\nuint8_t bluecaster_cig_test_ft = \
+             0;\n\n{run}"
+        ),
+    );
+    let send = "                hci_send_cmd(&hci_le_set_cig_parameters,\n";
+    let test = r#"                /* BlueCaster: patched by btstack-sys build.rs (patch_hci_cig_test) */
+                if (((bluecaster_cig_test_nse > 0u) || (bluecaster_cig_test_ft > 0u)) &&
+                    ((params->sdu_interval_c_to_p == 6250u) || (params->sdu_interval_c_to_p == 5000u))){
+                    uint8_t bluecaster_nse[MAX_NR_CIS];
+                    uint8_t bluecaster_bn_c_to_p[MAX_NR_CIS];
+                    uint8_t bluecaster_bn_p_to_c[MAX_NR_CIS];
+                    uint8_t bluecaster_ft = (bluecaster_cig_test_ft > 0u) ? bluecaster_cig_test_ft : 1u;
+                    for (i = 0; i < params->num_cis; i++){
+                        bluecaster_nse[i] = (bluecaster_cig_test_nse > 0u) ? bluecaster_cig_test_nse : 2u;
+                        bluecaster_bn_c_to_p[i] = (max_sdu_c_to_p[i] > 0u) ? 1u : 0u;
+                        bluecaster_bn_p_to_c[i] = (max_sdu_p_to_c[i] > 0u) ? 1u : 0u;
+                    }
+                    log_info("BlueCaster: Set CIG Parameters Test, NSE %u, FT %u", bluecaster_nse[0], bluecaster_ft);
+                    hci_send_cmd(&hci_le_set_cig_parameters_test,
+                                 cig->cig_id,
+                                 params->sdu_interval_c_to_p,
+                                 params->sdu_interval_p_to_c,
+                                 bluecaster_ft, 1,
+                                 (uint16_t) (params->sdu_interval_c_to_p / 1250u),
+                                 params->worst_case_sca,
+                                 params->packing,
+                                 params->framing,
+                                 params->num_cis,
+                                 cis_id,
+                                 bluecaster_nse,
+                                 max_sdu_c_to_p,
+                                 max_sdu_p_to_c,
+                                 max_sdu_c_to_p,
+                                 max_sdu_p_to_c,
+                                 phy_c_to_p,
+                                 phy_p_to_c,
+                                 bluecaster_bn_c_to_p,
+                                 bluecaster_bn_p_to_c);
+                    return true;
+                }
+"#;
+    replace_once(source, FILE, send, &format!("{test}{send}"));
 }
 
 /// Media flush, part of [`patched_hci`]: `bluecaster_enable_media_flush`

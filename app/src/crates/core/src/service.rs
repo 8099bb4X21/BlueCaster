@@ -1973,6 +1973,13 @@ fn apply_dev_overrides(settings: &Settings) {
     });
     bt_host::set_buffer_margin(debug.le_buffer_margin);
     bt_host::set_realign_off(debug.le_realign_off);
+    // Game Mode (vendor codec, experimental): only with its encoder built in
+    bt_host::set_game_mode(cfg!(feature = "le-game-codec") && debug.le_game_mode);
+    bt_host::set_game_flush_timeout(debug.le_game_flush_timeout);
+    // and its developer A/B file (game_codec.json), watched from then on
+    if cfg!(feature = "le-game-codec") && debug.le_game_mode {
+        crate::game_tuning::start();
+    }
     crate::le_stream::set_debug(crate::le_stream::LeDebug {
         mic_preset: debug.le_mic_preset.clone(),
         media_preset: debug.le_media_preset.clone(),

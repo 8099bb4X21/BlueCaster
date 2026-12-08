@@ -42,7 +42,9 @@ bluecaster_decode --le-audio on both sides:
     allocation within the PACS locations of the sink it goes to; mic.py: the
     headset microphone of the mic-* cases, run with --headset-mic
     --mic-output <out>/le-<case>/mic.wav)
-Outputs go to tools/emu/out/le-<case>/.
+Outputs go to tools/emu/out/le-<case>/. The case game-mode (Game Mode, vendor
+codec, experimental; le_audio_tests/game_mode.py) also checks the encoder's
+SNR through the decoder.
 
     python tools/emu/run_test.py --asha [case ...]
 

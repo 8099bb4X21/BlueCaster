@@ -52,6 +52,7 @@ pub use voice::{HeadsetMic, MicOutput, MicTarget, apply_mic_processing, mic_conf
 pub use voice_link::{MicDsp, VoiceCodec};
 pub mod diag;
 pub mod firmware;
+mod game_tuning;
 pub mod mute_output;
 pub mod probe_report;
 pub mod receiver;

@@ -538,6 +538,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
             le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_game_context: s.dev_debug.le_game_context,
+            le_game_mode: s.dev_debug.le_game_mode,
+            le_game_flush_timeout: s.dev_debug.le_game_flush_timeout,
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -625,6 +627,8 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_mic_preset.clone_from(&b.le_mic_preset);
     d.le_media_preset.clone_from(&b.le_media_preset);
     d.le_game_context = b.le_game_context;
+    d.le_game_mode = b.le_game_mode;
+    d.le_game_flush_timeout = b.le_game_flush_timeout;
     d.le_mic_retry_same_link = b.le_mic_retry_same_link;
     let (f, b) = (&mut m.dev_features, &base.dev_features);
     f.crossfeed = b.crossfeed;
@@ -797,6 +801,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
         le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_game_context: s.dev_debug.le_game_context,
+        le_game_mode: s.dev_debug.le_game_mode,
+        le_game_flush_timeout: s.dev_debug.le_game_flush_timeout.min(8),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -1357,6 +1363,15 @@ fn split_scan(found: &[ScannedDevice]) -> (Vec<Device>, Vec<Device>) {
 
 /// The codec the UI shows for an LE Audio (experimental) stream
 const LE_CODEC: &str = "LC3";
+
+// The window names Game Mode's default flush timeout from the protocol's copy
+const _: () = assert!(ipc::LE_GAME_FLUSH_TIMEOUT_DEFAULT == bt_host::GAME_FLUSH_TIMEOUT_DEFAULT);
+
+/// The codec the UI shows for the core's LE Audio codec name: "LC3" for
+/// "LC3 (LE Audio)", a vendor codec's own name ("Game Mode")
+fn le_codec(core_name: &str) -> String {
+    core_name.strip_suffix(" (LE Audio)").unwrap_or(LE_CODEC).to_owned()
+}
 
 /// The service's state message while a scan's LE Audio part runs
 const LE_SCANNING_KEY: &str = "status.le_scanning";
@@ -3222,7 +3237,7 @@ impl CoreState {
                 // LE Audio (experimental): what the stream was set up with
                 let le = self.service.le_stream().map(|d| to_ipc_le_stream(&d));
                 stream.info = Some(ipc::StreamInfo {
-                    codec: if le.is_some() { LE_CODEC.into() } else { i.codec },
+                    codec: if le.is_some() { le_codec(&i.codec) } else { i.codec },
                     bitrate_kbps: i.bitrate_kbps,
                     sample_rate: i.sample_rate,
                     channels: i.channels,
@@ -8484,6 +8499,8 @@ mod tests {
         assert!(le.low_latency);
         assert_eq!(le.summary, d.summary);
         assert_eq!(LE_CODEC, "LC3");
+        assert_eq!(le_codec("LC3 (LE Audio)"), "LC3");
+        assert_eq!(le_codec("Game Mode (LE Audio)"), "Game Mode");
         assert_eq!(bluecaster_core::Msg::new(LE_SCANNING_KEY).key, "status.le_scanning");
     }
 
