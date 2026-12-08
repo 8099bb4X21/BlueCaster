@@ -20,6 +20,9 @@ Cases:
                 the audio 100 ms later (one pause of 100 ms in its stream)
   sink-tool     as same, with the A2DP sink tool on and a phone streaming
                 AAC to it at the same time
+  relay         a phone streams SBC to the A2DP sink tool, and the stream
+                sends what it receives (-m bluetooth) to both headsets: the
+                added headphones' capture tap with Received over Bluetooth
 """
 
 import copy
@@ -45,7 +48,10 @@ CASES = {
     'align-first': (['-c', 'sbcxq'], ['--delay-report', '50'],
                     ['--second-codecs', 'sbc', '--second-delay-report', '150'], 'sbcxq', 'sbcxq'),
     'sink-tool': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbcxq'),
+    'relay': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbcxq'),
 }
+# The phone's start in the relay case: once both headsets play
+RELAY_DELAY_S = 4.0
 CONFIGS = {
     'sbc': r'SBC 48000 Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-53$',
     'sbc-44k': r'SBC 44100 Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-53$',
@@ -69,9 +75,10 @@ def decode(rt, args, capture, out, name):
     return rt.parse_report(text)
 
 
-def check_headset(rt, args, out, capture, name, expected, min_audio_s, start_gap=None):
+def check_headset(rt, args, out, capture, name, expected, min_audio_s, relayed_s=None):
     """One headset's received stream: its configuration, no problem, the
-    tone over all of it. `start_gap`: the silence its stream starts with."""
+    tone over all of it (`relayed_s`: over the phone's stream, as long as
+    that, which the relay sends after silence)"""
     failures = []
     if not os.path.exists(capture):
         return [f'{name}: no capture'], '', None
@@ -87,6 +94,11 @@ def check_headset(rt, args, out, capture, name, expected, min_audio_s, start_gap
     detail = f'{name}: {r["config"]}, {r["packets"]} packets, {r["audio_s"]} s'
     if not r['wav']:
         return failures + [f'{name}: no decoded WAV'], detail, r
+    if relayed_s is not None:
+        more, notes = sink_tests.tone_while_sent(rt, r['wav'], relayed_s)
+        detail += f' | {notes}'
+        failures += [f'{name}: {f}' for f in more]
+        return failures, detail, r
     ok, notes = rt.tone_check_stream(r['wav'], tuple((t,) for t in rt.TONES), max_end_gap=sink_tests.MAX_END_GAP_S)
     detail += f' | {notes}'
     if not ok:
@@ -137,19 +149,27 @@ def run_multi_case(rt, args, case, port):
     core_args, first_args, second_args, first_cfg, second_cfg = CASES[case]
     capture1, capture2 = os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink2.pklg')
     extra = ['--second-sink', '--second-capture', capture2] + first_args + second_args
-    tool_wav, tool_packets = None, None
-    if case == 'sink-tool':
+    tool_wav, tool_packets, relayed_s = None, None, None
+    duration = DURATION
+    if case in ('sink-tool', 'relay'):
         # A phone streams to the A2DP sink tool once both headsets play
         replay_args = copy.copy(args)
         replay_args.out = os.path.join(args.out, 'multi-src')
-        replay, failures = sink_tests.replay_for(rt, replay_args, 'aac', port)
+        codec_case = 'aac' if case == 'sink-tool' else 'sbc'
+        replay, failures = sink_tests.replay_for(rt, replay_args, 'multi-' + case, codec_case, port)
         if failures:
             return failures, ''
-        _, tool_packets = sink_tests.replay_seconds(replay)
+        seconds, tool_packets = sink_tests.replay_seconds(replay)
         tool_wav = os.path.join(out, 'sink-out.wav')
-        extra += ['--phone', replay, '--phone-delay', '3', '--phone-capture', os.path.join(out, 'phone.pklg')]
+        delay = 3 if case == 'sink-tool' else RELAY_DELAY_S
+        extra += ['--phone', replay, '--phone-delay', str(delay), '--phone-capture', os.path.join(out, 'phone.pklg')]
         core_args = core_args + ['--a2dp-sink', '--sink-output', tool_wav]
-    duration = DURATION + (4 if case == 'sink-tool' else 0)
+        duration = DURATION + 4
+        if case == 'relay':
+            # The stream sends what the tool receives
+            core_args += ['-m', 'bluetooth']
+            relayed_s = seconds
+            duration = int(RELAY_DELAY_S + seconds + 3)
     port = rt.free_port(port)
     sink = rt.start_sink(port, capture1, os.path.join(out, 'sink.log'), extra=extra)
     try:
@@ -172,9 +192,9 @@ def run_multi_case(rt, args, case, port):
     sink_log = rt.read_text(os.path.join(out, 'sink.log'))
     if 'More headphones: 00:A2:D0:00:00:05 playing' not in log_text:
         failures.append('the second headset never played')
-    f1, d1, r1 = check_headset(rt, args, out, capture1, 'first', first_cfg, 0.9 * duration)
+    f1, d1, r1 = check_headset(rt, args, out, capture1, 'first', first_cfg, 0.9 * duration, relayed_s)
     joined = 4 if case == 'join-leave' else duration - 1.5
-    f2, d2, r2 = check_headset(rt, args, out, capture2, 'second', second_cfg, 0.85 * joined)
+    f2, d2, r2 = check_headset(rt, args, out, capture2, 'second', second_cfg, 0.85 * joined, relayed_s)
     failures += f1 + f2
     detail = f'{d1} || {d2}'
     if case == 'join-leave':
@@ -207,6 +227,12 @@ def run_multi_case(rt, args, case, port):
             detail += f' | first: longest pause {pause:.3f} s'
             if abs(pause - 0.1) > ALIGN_TOLERANCE_S:
                 failures.append(f'first: longest pause {pause:.3f} s, expected one of 0.1 s')
+    if case == 'relay':
+        more, tool_detail = sink_tests.relay_checks(rt, log_text, sink_log, 'SBC, ', tool_packets)
+        if tool_wav and os.path.exists(tool_wav) and os.path.getsize(tool_wav) > 1000:
+            more.append('the tool wrote its output WAV while relaying')
+        failures += [f'phone: {f}' for f in more]
+        detail += f' || phone: {tool_detail}'
     if case == 'sink-tool':
         more, tool_detail = sink_tests.check_sink(rt, out, log_text, sink_log, 'AAC, ', tool_packets, tool_wav)
         failures += [f'phone: {f}' for f in more]
