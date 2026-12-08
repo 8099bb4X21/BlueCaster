@@ -126,7 +126,7 @@ fn update_header(file: &mut BufWriter<File>, rate: u32, channels: u16, samples: 
 
 /// The 44-byte RIFF header of 16-bit PCM with `samples` samples (all
 /// channels)
-fn header(rate: u32, channels: u16, samples: u64) -> [u8; 44] {
+pub(crate) fn header(rate: u32, channels: u16, samples: u64) -> [u8; 44] {
     let data = (samples * 2).min(u64::from(u32::MAX - 36)) as u32;
     let align = 2 * channels;
     let mut h = [0u8; 44];

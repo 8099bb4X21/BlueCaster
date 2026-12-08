@@ -89,6 +89,9 @@ pub struct RenderStats {
     pub duplicated: u64,
     /// Frames waiting in the queue now
     pub queued: u64,
+    /// The stereo render's clock correction in effect (ppm; positive: the
+    /// input is read faster than real time); 0 for the microphone's
+    pub ratio_ppm: i32,
 }
 
 #[derive(Debug, Default)]
@@ -103,6 +106,7 @@ struct Shared {
     dropped: AtomicU64,
     duplicated: AtomicU64,
     queued: AtomicU64,
+    ratio_ppm: std::sync::atomic::AtomicI32,
     handoff: Handoff,
 }
 
@@ -116,6 +120,7 @@ impl Shared {
             dropped: self.dropped.load(Ordering::Relaxed),
             duplicated: self.duplicated.load(Ordering::Relaxed),
             queued: self.queued.load(Ordering::Relaxed),
+            ratio_ppm: self.ratio_ppm.load(Ordering::Relaxed),
         }
     }
 }
@@ -783,6 +788,27 @@ impl StereoRenderer {
         Ok(StereoRenderer { rate, shared, producer: Mutex::new(Some(producer)), thread: Some(thread) })
     }
 
+    /// As [`open`](Self::open), but to a stereo WAV file written as a
+    /// device would play it: paced by the system clock, through the same
+    /// playout (prefill, clock correction). For tests of the playout with a
+    /// source whose clock is off (the emulator).
+    pub fn open_paced_wav(path: &std::path::Path, rate: u32, prefill_ms: u32) -> std::io::Result<StereoRenderer> {
+        assert!(rate > 0);
+        let prefill = (rate as usize * prefill_ms as usize / 1000).max(1);
+        let capacity = (prefill * 4).max(rate as usize / 2);
+        let (producer, consumer) = rtrb::RingBuffer::<StereoFrame>::new(capacity);
+        let shared = Arc::new(Shared::default());
+        let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        std::io::Write::write_all(&mut file, &crate::wav::header(rate, 2, 0))?;
+        let thread_shared = shared.clone();
+        let thread = thread::Builder::new()
+            .name("sink-render-wav".into())
+            .spawn(move || paced_wav_thread(file, rate, prefill, consumer, thread_shared))?;
+        tracing::info!("sink render: paced WAV file {} ({rate} Hz stereo)", path.display());
+        let producer = StereoProducer { queue: producer, shared: shared.clone(), frames: Vec::new() };
+        Ok(StereoRenderer { rate, shared, producer: Mutex::new(Some(producer)), thread: Some(thread) })
+    }
+
     /// The producer (once; later calls get None)
     pub fn producer(&self) -> Option<StereoProducer> {
         self.producer.lock().unwrap_or_else(|e| e.into_inner()).take()
@@ -818,6 +844,144 @@ impl Drop for StereoRenderer {
 impl std::fmt::Debug for StereoRenderer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StereoRenderer").field("rate", &self.rate).field("stats", &self.stats()).finish()
+    }
+}
+
+/// Most the stereo playout corrects a clock offset by (a phone's crystal is
+/// some tens of ppm off; 3000 ppm is 5 cents of pitch)
+pub(crate) const STEREO_MAX_PPM: f64 = 3000.0;
+
+/// What one [`StereoPlayout::pull`] did
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Played {
+    /// Output frames made from the queue
+    pub got: usize,
+    /// Silence in the output (priming, or an underrun's rest)
+    pub zeros: usize,
+    /// The queue ran dry after it had been primed
+    pub underrun: bool,
+    /// Queued frames dropped while playing: the queue was far over its
+    /// target
+    pub dropped: usize,
+}
+
+/// The A2DP sink tool's playout: silence until `prefill` frames are queued,
+/// then the queue through a [`dsp::drift::FractionalResampler`] whose step
+/// a [`dsp::drift::LevelControl`] takes from the queue level, so that the
+/// level holds the prefill over a clock offset without dropping or
+/// repeating a sample (each of which is an audible click). A burst over the
+/// prefill when it primes is cut before anything plays (not counted). Only
+/// far off does it still cut: an underrun primes again; a queue three
+/// prefills full drops back to the prefill (both counted).
+pub(crate) struct StereoPlayout {
+    prefill: usize,
+    primed: bool,
+    resampler: dsp::drift::FractionalResampler<2>,
+    control: dsp::drift::LevelControl,
+}
+
+impl StereoPlayout {
+    pub fn new(rate: u32, prefill: usize) -> StereoPlayout {
+        let prefill = prefill.max(1);
+        StereoPlayout {
+            prefill,
+            primed: false,
+            resampler: dsp::drift::FractionalResampler::new(),
+            control: dsp::drift::LevelControl::new(rate, prefill, STEREO_MAX_PPM),
+        }
+    }
+
+    /// Fills all of `out`
+    pub fn pull(&mut self, queue: &mut rtrb::Consumer<StereoFrame>, out: &mut [StereoFrame]) -> Played {
+        let mut r = Played::default();
+        let mut level = queue.slots();
+        if !self.primed {
+            if level < self.prefill.max(out.len()) {
+                out.fill([0, 0]);
+                r.zeros = out.len();
+                return r;
+            }
+            self.primed = true;
+            self.resampler.reset();
+            // A burst over the prefill (the first packets often come at
+            // once) is cut while nothing plays yet: the playout starts at
+            // its target instead of correcting the excess slowly
+            if level > self.prefill {
+                if let Ok(chunk) = queue.read_chunk(level - self.prefill) {
+                    chunk.commit_all();
+                }
+                level = self.prefill;
+            }
+            self.control.restart(level);
+        }
+        if level > 3 * self.prefill {
+            let n = level - self.prefill;
+            if let Ok(chunk) = queue.read_chunk(n) {
+                chunk.commit_all();
+            }
+            r.dropped = n;
+            level = self.prefill;
+            self.control.restart(level);
+        }
+        let step = self.control.update(level + self.resampler.held(), out.len());
+        r.got = self.resampler.process(step, out, || queue.pop().ok());
+        if r.got < out.len() {
+            out[r.got..].fill([0, 0]);
+            r.zeros = out.len() - r.got;
+            r.underrun = true;
+            self.primed = false;
+        }
+        r
+    }
+
+    /// The clock correction in effect
+    pub fn ppm(&self) -> f64 {
+        self.control.ppm()
+    }
+}
+
+/// [`StereoRenderer::open_paced_wav`]'s thread: every few ms, the frames the
+/// system clock says are due go through the playout into the file
+fn paced_wav_thread(
+    mut file: std::io::BufWriter<std::fs::File>,
+    rate: u32,
+    prefill: usize,
+    mut queue: rtrb::Consumer<StereoFrame>,
+    shared: Arc<Shared>,
+) {
+    use std::io::{Seek, SeekFrom, Write};
+    const PERIOD: usize = 480;
+    let mut playout = StereoPlayout::new(rate, prefill);
+    let mut out = vec![[0i16; 2]; PERIOD];
+    let mut bytes = Vec::with_capacity(PERIOD * 4);
+    let start = std::time::Instant::now();
+    let mut written = 0u64;
+    let result = (|| -> std::io::Result<()> {
+        while !shared.stop.load(Ordering::Acquire) {
+            let due = (start.elapsed().as_secs_f64() * f64::from(rate)) as u64;
+            while written + PERIOD as u64 <= due {
+                let r = playout.pull(&mut queue, &mut out);
+                bytes.clear();
+                bytes.extend(out.iter().flat_map(|f| f.iter().flat_map(|s| s.to_le_bytes())));
+                file.write_all(&bytes)?;
+                written += PERIOD as u64;
+                shared.frames_written.fetch_add(r.got as u64, Ordering::Relaxed);
+                shared.silence_frames.fetch_add(r.zeros as u64, Ordering::Relaxed);
+                shared.underruns.fetch_add(u64::from(r.underrun), Ordering::Relaxed);
+                shared.dropped.fetch_add(r.dropped as u64, Ordering::Relaxed);
+                shared.queued.store(queue.slots() as u64, Ordering::Relaxed);
+                shared.ratio_ppm.store(playout.ppm().round() as i32, Ordering::Relaxed);
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        file.seek(SeekFrom::Start(0))?;
+        file.write_all(&crate::wav::header(rate, 2, written * 2))?;
+        file.flush()
+    })();
+    if let Err(e) = result {
+        tracing::warn!("sink render: the paced WAV file failed: {e}");
+        let _ = shared.end_error.set(e.to_string());
+        shared.ended.store(true, Ordering::Release);
     }
 }
 
@@ -866,7 +1030,7 @@ fn stereo_thread(
         "sink render: playing to \u{201C}{name}\u{201D}, {rate} Hz stereo, prefill {} ms",
         prefill * 1000 / rate as usize
     );
-    let mut primed: Primed<StereoFrame> = Primed::new(rate, prefill, period_frames);
+    let mut playout = StereoPlayout::new(rate, prefill);
     let mut buf: Vec<StereoFrame> = vec![[0, 0]; (rate as usize / 10).max(period_frames * 2)];
     let result = loop {
         if shared.stop.load(Ordering::Acquire) {
@@ -881,16 +1045,16 @@ fn stereo_thread(
             buf.resize(space, [0, 0]);
         }
         let out = &mut buf[..space];
-        let r = primed.pull(&mut queue, out);
+        let r = playout.pull(&mut queue, out);
         if let Err(e) = stream.write_stereo(out) {
             break Err(e);
         }
         shared.frames_written.fetch_add(r.got as u64, Ordering::Relaxed);
         shared.silence_frames.fetch_add(r.zeros as u64, Ordering::Relaxed);
-        shared.underruns.fetch_add(u64::from(r.underrun || r.reprimed), Ordering::Relaxed);
+        shared.underruns.fetch_add(u64::from(r.underrun), Ordering::Relaxed);
         shared.dropped.fetch_add(r.dropped as u64, Ordering::Relaxed);
-        shared.duplicated.fetch_add(r.duplicated as u64, Ordering::Relaxed);
         shared.queued.store(queue.slots() as u64, Ordering::Relaxed);
+        shared.ratio_ppm.store(playout.ppm().round() as i32, Ordering::Relaxed);
     };
     let _ = stream.client.stop_stream();
     match result {
@@ -1046,6 +1210,148 @@ mod tests {
         let mut out = Vec::new();
         upmix(&[7], &layout, &mut out);
         assert_eq!(frames(&out, 8), vec![vec![7, 7, 0, 0, 0, 0, 0, 0]]);
+    }
+
+    /// What a playout run made of a 1 kHz tone (amplitude 0.5) arriving at
+    /// `ppm` off the device's clock, in bursts as from a radio link and the
+    /// agent's ring (20 ms, every 9th one late by 40 ms), for `secs`
+    #[derive(Debug)]
+    struct DriftRun {
+        /// Largest |x[n+1] - 2 x[n] + x[n-1]| from the first sound on (a
+        /// click is a step far above the tone's own curvature)
+        max_curvature: f64,
+        /// Clicks: places where it is over the bound
+        clicks: usize,
+        /// Silent output frames after the first sound (underruns)
+        gaps: usize,
+        /// Mean queue level over the last third, and the prefill
+        mean_level: f64,
+        prefill: usize,
+        dropped: usize,
+        duplicated: usize,
+    }
+
+    const DRIFT_RATE: u32 = 48_000;
+    const DRIFT_PREFILL: usize = 7200; // 150 ms, as the sink tool
+    const DRIFT_PERIOD: usize = 480; // a 10 ms device period
+    const TONE_AMP: f64 = 16_384.0;
+
+    /// One run: `old` the drop / repeat control (Primed), else StereoPlayout
+    fn drift_run(ppm: f64, secs: usize, old: bool) -> DriftRun {
+        let (mut prod, mut cons) = rtrb::RingBuffer::<StereoFrame>::new(DRIFT_PREFILL * 6);
+        let mut primed: Primed<StereoFrame> = Primed::new(DRIFT_RATE, DRIFT_PREFILL, DRIFT_PERIOD);
+        let mut playout = StereoPlayout::new(DRIFT_RATE, DRIFT_PREFILL);
+        let w = std::f64::consts::TAU * 1000.0 / f64::from(DRIFT_RATE);
+        let (mut phase_n, mut owed, mut held) = (0u64, 0.0f64, 0usize);
+        let mut out = vec![[0i16; 2]; DRIFT_PERIOD];
+        let (mut prev, mut prev2) = (None::<f64>, None::<f64>);
+        let (mut max_curvature, mut clicks, mut gaps, mut dropped, mut duplicated) = (0.0f64, 0, 0usize, 0, 0);
+        // Samples since the first sound: the step from silence into the
+        // tone (the same for both controls) is not a click of theirs
+        let mut sounding = false;
+        let mut since_sound = 0usize;
+        let (mut level_sum, mut level_n) = (0.0, 0usize);
+        let events = secs * 100;
+        for e in 0..events {
+            // Every 20 ms (two device periods) the frames the producer made
+            // meanwhile arrive, every 9th delivery 40 ms late
+            if e % 2 == 0 {
+                // The first delivery brings 60 ms more at once, as the first
+                // packets of a stream do
+                owed += 2.0 * DRIFT_PERIOD as f64 * (1.0 + ppm * 1e-6) + if e == 0 { 2880.0 } else { 0.0 };
+                let n = owed as usize;
+                owed -= n as f64;
+                held += n;
+                if (e / 2) % 9 != 4 && (e / 2) % 9 != 5 {
+                    for _ in 0..held {
+                        let v = (TONE_AMP * (w * phase_n as f64).sin()) as i16;
+                        phase_n += 1;
+                        assert!(prod.push([v, v]).is_ok(), "the test queue is full");
+                    }
+                    held = 0;
+                }
+            }
+            if e >= events * 2 / 3 {
+                level_sum += cons.slots() as f64;
+                level_n += 1;
+            }
+            if old {
+                let r = primed.pull(&mut cons, &mut out);
+                dropped += r.dropped;
+                duplicated += r.duplicated;
+            } else {
+                dropped += playout.pull(&mut cons, &mut out).dropped;
+            }
+            for f in &out {
+                let x = f64::from(f[0]);
+                if sounding && f[0] == 0 && f[1] == 0 && prev == Some(0.0) {
+                    gaps += 1;
+                }
+                if let (true, Some(p), Some(p2)) = (since_sound >= 2, prev, prev2) {
+                    let c = (x - 2.0 * p + p2).abs();
+                    max_curvature = max_curvature.max(c);
+                    clicks += usize::from(c > curvature_bound());
+                }
+                sounding |= f[0] != 0;
+                since_sound += usize::from(sounding);
+                prev2 = prev;
+                prev = Some(x);
+            }
+        }
+        DriftRun {
+            max_curvature,
+            clicks,
+            gaps,
+            mean_level: level_sum / level_n as f64,
+            prefill: DRIFT_PREFILL,
+            dropped,
+            duplicated,
+        }
+    }
+
+    /// The tone's own largest curvature, with room for rounding and the
+    /// interpolation's error
+    fn curvature_bound() -> f64 {
+        let w = std::f64::consts::TAU * 1000.0 / f64::from(DRIFT_RATE);
+        TONE_AMP * w * w * 1.1 + 4.0
+    }
+
+    #[test]
+    fn the_stereo_playout_follows_a_clock_offset_without_clicks() {
+        for ppm in [100.0, -100.0, 1000.0, -1000.0] {
+            let r = drift_run(ppm, 300, false);
+            eprintln!("new, {ppm:+} ppm: {r:?} (bound {:.0})", curvature_bound());
+            assert!(r.clicks == 0 && r.max_curvature <= curvature_bound(), "{ppm:+} ppm: a click: {r:?}");
+            assert_eq!((r.gaps, r.dropped, r.duplicated), (0, 0, 0), "{ppm:+} ppm: {r:?}");
+            // The level holds its target (the bursts move it by tens of ms;
+            // its mean stays within 10 ms)
+            assert!((r.mean_level - r.prefill as f64).abs() < 480.0, "{ppm:+} ppm: {r:?}");
+        }
+    }
+
+    #[test]
+    fn the_old_drop_and_repeat_control_clicks_on_the_same_input() {
+        for ppm in [100.0, -100.0, 1000.0, -1000.0] {
+            let r = drift_run(ppm, 300, true);
+            eprintln!("old, {ppm:+} ppm: {r:?} (bound {:.0})", curvature_bound());
+            assert!(r.clicks > 0, "{ppm:+} ppm: no click: {r:?}");
+        }
+    }
+
+    #[test]
+    fn the_stereo_playout_passes_the_input_unchanged_at_no_offset() {
+        let (mut prod, mut cons) = rtrb::RingBuffer::<StereoFrame>::new(20_000);
+        // Exactly the prefill queued
+        let input: Vec<StereoFrame> = (0..7200).map(|i| [i as i16, -(i as i16)]).collect();
+        for f in &input {
+            prod.push(*f).unwrap();
+        }
+        let mut p = StereoPlayout::new(48_000, 7200);
+        let mut out = vec![[0i16; 2]; 480];
+        p.pull(&mut cons, &mut out);
+        // Primed at the level of the prefill: no correction, the input as is
+        assert_eq!(out, input[..480]);
+        assert_eq!(p.ppm(), 0.0);
     }
 
     #[test]
