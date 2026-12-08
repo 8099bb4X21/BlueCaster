@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "Velocidad de bits",
   "ui.dev.sink_late": "Búfer vacío",
   "ui.dev.sink_errors": "Errores de descodificación",
+  "ui.dev.sink_drift": "Corrección de reloj",
   "ui.dev.sink_output_stopped": "El dispositivo de salida ha dejado de reproducir audio. Elija otra salida.",
   "ui.dev.tws_mix": "Mezclador matricial TWS",
   "ui.dev.tws_mix_enabled": "Usar la matriz",

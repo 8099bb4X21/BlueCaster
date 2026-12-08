@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "Débit binaire",
   "ui.dev.sink_late": "Tampon vide",
   "ui.dev.sink_errors": "Erreurs de décodage",
+  "ui.dev.sink_drift": "Correction d'horloge",
   "ui.dev.sink_output_stopped": "Le périphérique de sortie a arrêté la lecture. Choisissez une autre sortie.",
   "ui.dev.tws_mix": "Mixeur matriciel TWS",
   "ui.dev.tws_mix_enabled": "Utiliser la matrice",

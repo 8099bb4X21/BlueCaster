@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "Bitrate",
   "ui.dev.sink_late": "Pufferunterläufe",
   "ui.dev.sink_errors": "Decoderfehler",
+  "ui.dev.sink_drift": "Taktkorrektur",
   "ui.dev.sink_output_stopped": "Die Wiedergabe auf dem Ausgabegerät wurde gestoppt. Ein anderes Ausgabegerät wählen.",
   "ui.dev.tws_mix": "TWS-Matrixmischer",
   "ui.dev.tws_mix_enabled": "Matrix verwenden",

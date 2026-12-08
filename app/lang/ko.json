@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "비트 전송률",
   "ui.dev.sink_late": "버퍼 부족",
   "ui.dev.sink_errors": "디코더 오류",
+  "ui.dev.sink_drift": "클럭 보정",
   "ui.dev.sink_output_stopped": "출력 장치의 재생이 중지되었습니다. 다른 출력 장치를 선택하세요.",
   "ui.dev.tws_mix": "TWS 매트릭스 믹서",
   "ui.dev.tws_mix_enabled": "매트릭스 사용",

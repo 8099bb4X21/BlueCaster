@@ -208,6 +208,18 @@ fn output_for(target: &RenderTarget, format: Format) -> Result<Box<dyn Output>, 
             let producer = renderer.producer().ok_or_else(|| OpenError::both("the output has no queue".into()))?;
             Ok(Box::new(StereoEndpointOut { producer, renderer, pcm: Vec::new() }))
         }
+        RenderTarget::PacedWav { path, prefill_ms } => {
+            if format.channels != 2 || format.sample_format != SampleFormat::I16 || format.sample_rate == 0 {
+                return Err(OpenError::both("a paced WAV file takes stereo 16-bit PCM".into()));
+            }
+            let renderer = voice_link::StereoRenderer::open_paced_wav(path, format.sample_rate, *prefill_ms)
+                .map_err(|e| OpenError {
+                    message: format!("the WAV file was not created ({:?})", e.kind()),
+                    full: format!("{}: {e}", path.display()),
+                })?;
+            let producer = renderer.producer().ok_or_else(|| OpenError::both("the output has no queue".into()))?;
+            Ok(Box::new(StereoEndpointOut { producer, renderer, pcm: Vec::new() }))
+        }
         RenderTarget::Endpoint { device_id, prefill_ms } => {
             let rate = voice("an endpoint")?;
             let renderer = voice_link::Renderer::open(device_id, rate, *prefill_ms)

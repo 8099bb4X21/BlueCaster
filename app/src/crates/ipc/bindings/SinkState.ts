@@ -49,4 +49,14 @@ buffer_ms?: number | null,
  * The Windows output: its id ("" the default one), and why it stopped
  * playing, if it did
  */
-output: string, output_error?: string | null, };
+output: string, output_error?: string | null, 
+/**
+ * The playback's clock correction in effect (ppm; positive: the
+ * device's clock runs fast, so its audio is played a little faster),
+ * while a Windows output plays it
+ */
+drift_ppm?: number | null, 
+/**
+ * Audio dropped because far too much was queued (frames)
+ */
+dropped_frames: number, };

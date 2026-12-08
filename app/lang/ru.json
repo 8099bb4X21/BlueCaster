@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "Битрейт",
   "ui.dev.sink_late": "Опустошения буфера",
   "ui.dev.sink_errors": "Ошибки декодирования",
+  "ui.dev.sink_drift": "Коррекция тактовой частоты",
   "ui.dev.sink_output_stopped": "Устройство вывода перестало воспроизводить звук. Выберите другое устройство вывода.",
   "ui.dev.tws_mix": "Матричный микшер TWS",
   "ui.dev.tws_mix_enabled": "Использовать матрицу",

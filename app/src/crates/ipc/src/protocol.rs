@@ -3600,6 +3600,16 @@ pub struct SinkState {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub output_error: Option<String>,
+    /// The playback's clock correction in effect (ppm; positive: the
+    /// device's clock runs fast, so its audio is played a little faster),
+    /// while a Windows output plays it
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub drift_ppm: Option<i32>,
+    /// Audio dropped because far too much was queued (frames)
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub dropped_frames: u64,
 }
 
 // ---------------------------------------------------------------------------

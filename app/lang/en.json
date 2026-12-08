@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "Bit rate",
   "ui.dev.sink_late": "Underruns",
   "ui.dev.sink_errors": "Decoder errors",
+  "ui.dev.sink_drift": "Clock correction",
   "ui.dev.sink_output_stopped": "The output device stopped playing. Choose another output device.",
   "ui.dev.tws_mix": "TWS matrix mixer",
   "ui.dev.tws_mix_enabled": "Use the matrix",

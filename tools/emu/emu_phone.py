@@ -138,12 +138,15 @@ def pick_endpoint(endpoints, codec):
     return None, None
 
 
-async def run_phone(device, target, replay, delay=0.0, volume_at=None, volume=64, hold=1.0, lead_byte=False):
+async def run_phone(device, target, replay, delay=0.0, volume_at=None, volume=64, hold=1.0, lead_byte=False,
+                    clock_ppm=0.0):
     """Connects to `target`, pairs, streams the replay to its sink endpoint
     and closes the stream. `volume_at`: seconds into the stream when an
     absolute volume (0..127) is set over AVRCP. `lead_byte`: a 0x00 byte
     between the RTP header and the frames of every packet, as a USB aptX HD
-    dongle sends it. Prints 'phone: ...' lines."""
+    dongle sends it. `clock_ppm`: the phone's clock is that far off (it
+    sends that much faster than real time, slower when negative). Prints
+    'phone: ...' lines."""
     await asyncio.sleep(delay)
     codec = bytes.fromhex(replay['codec'])
     # As a phone: an inquiry finds BlueCaster first (only while the tool
@@ -184,7 +187,7 @@ async def run_phone(device, target, replay, delay=0.0, volume_at=None, volume=64
     start = loop.time()
     sent = 0
     for t, hexdata in replay['packets']:
-        wait = start + t - loop.time()
+        wait = start + t / (1 + clock_ppm * 1e-6) - loop.time()
         if wait > 0:
             await asyncio.sleep(wait)
         packet = bytes.fromhex(hexdata)
@@ -234,7 +237,7 @@ def make_phone(link, controller_class, capture=None, snooper_class=None):
 
 
 async def start_phone(link, controller_class, replay_path, target, delay, capture=None, snooper_class=None,
-                      volume_at=None, lead_byte=False):
+                      volume_at=None, lead_byte=False, clock_ppm=0.0):
     """The phone on `link`, streaming to `target` after `delay` seconds (a
     task; prints 'phone: done' or 'phone: failed ...')"""
     device = make_phone(link, controller_class, capture, snooper_class)
@@ -243,7 +246,7 @@ async def start_phone(link, controller_class, replay_path, target, delay, captur
 
     async def run():
         try:
-            ok = await run_phone(device, target, replay, delay, volume_at, lead_byte=lead_byte)
+            ok = await run_phone(device, target, replay, delay, volume_at, lead_byte=lead_byte, clock_ppm=clock_ppm)
             print('phone: done' if ok else 'phone: failed', flush=True)
         except Exception as e:
             print(f'phone: failed {e!r}', flush=True)

@@ -1679,6 +1679,20 @@ fn print_sink_totals(s: Option<&ipc::SinkState>) {
         ),
         None => outln!("sink: totals: the tool was not on"),
     }
+    if let Some(s) = s {
+        outln!("sink: {}", sink_drift_text(s));
+    }
+}
+
+/// The playback's figures beside the counts: the clock correction in
+/// effect, the buffer, and audio dropped or played as silence
+fn sink_drift_text(s: &ipc::SinkState) -> String {
+    format!(
+        "drift {}, buffer {}, {} dropped frames",
+        s.drift_ppm.map_or_else(|| "-".to_string(), |p| format!("{p:+} ppm")),
+        s.buffer_ms.map_or_else(|| "-".to_string(), |b| format!("{b} ms")),
+        s.dropped_frames
+    )
 }
 
 fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
@@ -1689,6 +1703,7 @@ fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
     outln!("sink: on, discoverable");
     let mut last = String::new();
     let mut since: Option<Instant> = None;
+    let mut last_stats: Option<Instant> = None;
     let mut status = None;
     while running.load(Ordering::Acquire) {
         std::thread::sleep(Duration::from_millis(100));
@@ -1710,6 +1725,18 @@ fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
         }
         if since.is_none() && s.packets > 0 {
             since = Some(Instant::now());
+        }
+        // Once a second while a stream runs: the counts and the drift
+        if s.streaming && last_stats.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(1)) {
+            last_stats = Some(Instant::now());
+            outln!(
+                "sink: stats: {} packets, {} lost, {} errors, {} late, {}",
+                s.packets,
+                s.lost,
+                s.errors,
+                s.late,
+                sink_drift_text(s)
+            );
         }
         if let (Some(t), Some(d)) = (since, a.duration)
             && t.elapsed() >= Duration::from_secs(d)

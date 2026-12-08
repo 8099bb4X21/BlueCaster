@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "Bit hızı",
   "ui.dev.sink_late": "Arabellek boşalmaları",
   "ui.dev.sink_errors": "Kod çözücü hataları",
+  "ui.dev.sink_drift": "Saat düzeltmesi",
   "ui.dev.sink_output_stopped": "Çıkış cihazı ses çalmayı durdurdu. Başka bir çıkış seçin.",
   "ui.dev.tws_mix": "TWS matris karıştırıcı",
   "ui.dev.tws_mix_enabled": "Matrisi kullan",

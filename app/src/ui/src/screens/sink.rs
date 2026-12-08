@@ -93,6 +93,7 @@ impl Sink {
             (t("receiver.row_loss"), s.lost.to_string()),
             (t("ui.dev.sink_late"), s.late.to_string()),
             (t("ui.dev.sink_errors"), s.errors.to_string()),
+            (t("ui.dev.sink_drift"), s.drift_ppm.map_or_else(dash, |p| format!("{p:+} ppm"))),
         ];
         div()
             .flex()

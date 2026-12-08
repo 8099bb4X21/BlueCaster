@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "ビットレート",
   "ui.dev.sink_late": "アンダーラン",
   "ui.dev.sink_errors": "デコード エラー",
+  "ui.dev.sink_drift": "クロック補正",
   "ui.dev.sink_output_stopped": "出力デバイスの再生が停止しました。別の出力デバイスを選択してください。",
   "ui.dev.tws_mix": "TWS マトリクスミキサー",
   "ui.dev.tws_mix_enabled": "マトリクスを使用",

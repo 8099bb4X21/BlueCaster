@@ -74,6 +74,11 @@ impl SinkOutput {
     fn target(&self) -> RenderTarget {
         match self {
             SinkOutput::Device(id) => RenderTarget::Endpoint { device_id: id.clone(), prefill_ms: PREFILL_MS },
+            // BLUECASTER_SINK_PACED_WAV (the emulator tests): the file is
+            // written as an output would play it, through the playout
+            SinkOutput::Wav(path) if std::env::var_os("BLUECASTER_SINK_PACED_WAV").is_some() => {
+                RenderTarget::PacedWav { path: path.clone(), prefill_ms: PREFILL_MS }
+            }
             SinkOutput::Wav(path) => RenderTarget::Wav { path: path.clone() },
         }
     }
@@ -368,6 +373,8 @@ impl Decode {
             r.buffer_ms = output.map(|o| (o.queued * 1000 / u64::from(rate)) as u32);
             r.output = self.output.lock().unwrap_or_else(|e| e.into_inner()).clone();
             r.output_error = output_error;
+            r.drift_ppm = output.map(|o| o.ratio_ppm);
+            r.dropped_frames = output.map_or(0, |o| o.dropped);
             if !r.connected {
                 r.remote_name = None;
             }

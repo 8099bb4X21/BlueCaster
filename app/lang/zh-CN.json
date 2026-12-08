@@ -833,6 +833,7 @@
   "ui.dev.sink_bitrate": "比特率",
   "ui.dev.sink_late": "缓冲不足",
   "ui.dev.sink_errors": "解码错误",
+  "ui.dev.sink_drift": "时钟校正",
   "ui.dev.sink_output_stopped": "输出设备已停止播放。请选择其他输出设备。",
   "ui.dev.tws_mix": "TWS 矩阵混音器",
   "ui.dev.tws_mix_enabled": "使用矩阵",
