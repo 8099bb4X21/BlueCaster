@@ -644,7 +644,7 @@
   "ui.dev.le_game_mode": "Game Mode (vendor codec, experimental)",
   "ui.dev.le_game_mode_hint": "Offers the game codec to headphones that list it, as their own preset. The sound may have artefacts.",
   "ui.dev.le_game_ft": "Game Mode: tries per frame",
-  "ui.dev.le_game_ft_hint": "How many ISO intervals a frame may be sent in. More: fewer frames lost on air (clicks), more latency. Applies from the next stream.",
+  "ui.dev.le_game_ft_hint": "ISO intervals a frame may be sent in. More: fewer clicks from frames lost on air, more latency. From the next stream.",
   "ui.dev.le_game_ft_n": "%s (+%s ms)",
   "ui.dev.le_game_ft_auto": "Auto: %s",
   "ui.dev.le_mic_retry_same_link": "Retry without the microphone on the same link",
