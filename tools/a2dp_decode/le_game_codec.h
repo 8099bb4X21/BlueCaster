@@ -5,12 +5,18 @@
  * app/src/crates/le-game-codec/src/decoder.rs (the same allocation and
  * synthesis table); see that crate's LEGAL.md for how the format was worked
  * out. 205-octet frames of five 41-byte blocks, 48 samples per channel each.
+ *
+ * namespace mono: the one-channel frames for earbuds of one channel each
+ * (108 octets per 6.25 ms: three 36-byte blocks of 12 or 13 steps in turn, 8
+ * samples a step), a port of that crate's mono.rs decoder.
  */
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace le_game_codec {
 
@@ -254,5 +260,255 @@ struct Decoder {
         return bad;
     }
 };
+
+namespace mono {
+
+const int BLOCK_BYTES = 36;
+const int FRAME_BYTES = 108;
+/* Samples a frame covers on average (288 and 312 in turn) */
+const int FRAME_SAMPLES = 300;
+const int BANDS = 8;
+const int TAPS = 128;
+const float GAIN = 172.0f;
+const int OFF[BANDS] = {-3, 1, 1, 1, 1, 1, 2, 3};
+const int CAP = 16;
+
+/* PROTO, FRONTEND and DCT: from the aptx-adaptive crate's tables,
+ * Copyright (c) 2026 Prateek Mittal (AKS-Logic), MIT licence (see
+ * app/src/crates/aptx-adaptive/LICENSE) */
+
+/* The prototype of the 8-band cosine-modulated filter bank (128 taps) */
+static const int32_t PROTO[TAPS] = {
+    25743, 16212, 58634, 172606, -237613, -137987, -17161, -49777,
+    -270220, -333917, -174505, -222375, -306126, -410676, -353456, -522492,
+    385152, 284853, 263198, 193456, 36660, -288679, -704658, -1547597,
+    -2346437, -3296165, -4704533, -6288511, -8266559, -10087236, -11792264, -12964578,
+    13460406, 12905146, 10747750, 6756165, 618678, -7799605, -18425671, -31031210,
+    -45057512, -59704379, -73943587, -86427484, -95597641, -99834347, -97422102, -86745540,
+    66418803, 35376872, -7030774, -60866567, -125600473, -200043418, -282360823, -370140784,
+    -460456299, -550037577, -635416540, -713112759, -779838882, -832685635, -869303484, -888037318,
+    888037318, 869303484, 832685635, 779838882, 713112759, 635416540, 550037577, 460456299,
+    370140784, 282360823, 200043418, 125600473, 60866567, 7030774, -35376872, -66418803,
+    86745540, 97422102, 99834347, 95597641, 86427484, 73943587, 59704379, 45057512,
+    31031210, 18425671, 7799605, -618678, -6756165, -10747750, -12905146, -13460406,
+    12964578, 11792264, 10087236, 8266559, 6288511, 4704533, 3296165, 2346437,
+    1547597, 704658, 288679, -36660, -193456, -263198, -284853, -385152,
+    522492, 353456, 410676, 306126, 222375, 174505, 333917, 270220,
+    49777, 17161, 137987, 237613, -172606, -58634, -16212, -25743,
+};
+
+/* The bank's input butterflies: add pair, sub pair, diff output and
+ * constant, sum output and constant (Q31) */
+struct Butterfly {
+    int add[2], sub[2], diff_out;
+    int64_t diff_const;
+    int sum_out;
+    int64_t sum_const;
+};
+static const Butterfly FRONTEND[4] = {
+    {{8, 15}, {7, 0}, 4, 297678104LL, 0, 3022376512LL},
+    {{9, 14}, {6, 1}, 3, 881594710LL, 7, 2906228278LL},
+    {{10, 13}, {5, 2}, 5, 1431632125LL, 1, 2678395321LL},
+    {{11, 12}, {4, 3}, 2, 1926652721LL, 6, 2347633133LL},
+};
+/* The bank's DCT constants K1..K7 (Q31) */
+static const int64_t DCT[7] = {2106220352LL, 1193077992LL, -1785567394LL, -418953274LL,
+                               1984016189LL, -821806411LL, 1518500251LL};
+
+/* One block of the bank on its history (hist[0] newest), in float */
+inline void bank_block(const double hist[TAPS], double y[BANDS]) {
+    auto q31 = [](int64_t v) { return (double)v / 2147483648.0; };
+    double u[16];
+    for (int i = 0; i < 16; i++) {
+        double s = 0;
+        for (int m = i; m < TAPS; m += 16) s += (double)PROTO[m] * hist[m];
+        u[i] = -s / 67108864.0;
+    }
+    double o[BANDS] = {0};
+    for (const Butterfly &f : FRONTEND) {
+        double pos = u[f.add[0]] + u[f.add[1]];
+        double neg = u[f.sub[0]] - u[f.sub[1]];
+        o[f.diff_out] = (pos - neg) * q31(f.diff_const);
+        o[f.sum_out] = (pos + neg) * q31(f.sum_const);
+    }
+    double k1 = q31(DCT[0]), k2 = q31(DCT[1]), k3 = q31(DCT[2]), k4 = q31(DCT[3]);
+    double k5 = q31(DCT[4]), k6 = q31(DCT[5]), k7 = q31(DCT[6]);
+    double s04 = o[0] + o[4], s26 = o[2] + o[6], s15 = o[1] + o[5], s37 = o[3] + o[7];
+    double a = (o[0] - o[4]) * k1, b = (o[1] - o[5]) * k2, c = (o[3] - o[7]) * k3, d = (o[2] - o[6]) * k4;
+    double ad = a + d, bc = b + c, s0 = s04 + s26, s1 = s15 + s37;
+    double y0 = s0 + s1, y1 = ad + bc;
+    double g = (s04 - s26) * k5, h = (s15 - s37) * k6;
+    double y2 = g + h, y4 = (s0 - s1) * k7;
+    double e = (a - d) * k5, f = (b - c) * k6;
+    double ef = e + f;
+    double y3 = ef + (ef - y1);
+    double i = (ad - bc) * k7;
+    double y5 = i + (i - y3);
+    double l = (g - h) * k7;
+    double y6 = l + (l - y2);
+    double j = (e - f) * k7;
+    double t = j + (j - ef);
+    double y7 = t + (t - y5);
+    double v[BANDS] = {y0 / 2.0, y1, y2, y3, y4, y5, y6, y7};
+    for (int k = 1; k < BANDS; k++) v[k] -= v[k - 1];
+    for (int k = 0; k < BANDS; k++) y[k] = v[k];
+}
+
+/* The bank's impulse responses: a step's band k = sum over t of
+ * bank[k][t] * x[newest - t] */
+struct Bank {
+    float g[BANDS][TAPS];
+    Bank() {
+        for (int t = 0; t < TAPS; t++) {
+            double hist[TAPS] = {0};
+            hist[t] = 1.0;
+            double y[BANDS];
+            bank_block(hist, y);
+            for (int k = 0; k < BANDS; k++) g[k][t] = (float)y[k];
+        }
+    }
+};
+
+inline const Bank &bank() {
+    static const Bank b;
+    return b;
+}
+
+/* Steps of a block and bits of a step for a block's parity */
+inline void shape(bool lng, int &steps, int &step_bits) {
+    steps = lng ? 13 : 12;
+    step_bits = lng ? 18 : 20;
+}
+
+inline int slice_level(int pool, const int need[BANDS], int top) {
+    int level = top + 1;
+    if (top <= -12) return pool == 0 ? level - 1 : level;
+    int acc = 0, prev = 0, cnt;
+    for (;;) {
+        cnt = 0;
+        for (int i = 0; i < BANDS; i++)
+            cnt += need[i] == level ? 2 : (need[i] > level && CAP + level - 1 > need[i]) ? 1 : 0;
+        acc += prev;
+        if (cnt + acc >= pool || level <= -10) break;
+        prev = cnt;
+        level--;
+    }
+    acc += cnt;
+    return acc == pool ? level - 2 : level - 1;
+}
+
+/* Field widths of a step for the 8 scale factors; lng: a block of 13 steps */
+inline void allocate(const uint8_t sf[BANDS], bool lng, int out[BANDS]) {
+    bool silent = true;
+    for (int i = 0; i < BANDS; i++) silent &= sf[i] == 0;
+    if (silent) {
+        static const int SHORT[BANDS] = {3, 3, 3, 3, 2, 2, 2, 2}, LONG[BANDS] = {3, 3, 2, 2, 2, 2, 2, 2};
+        for (int i = 0; i < BANDS; i++) out[i] = lng ? LONG[i] : SHORT[i];
+        return;
+    }
+    int steps, pool;
+    shape(lng, steps, pool);
+    int need[BANDS], top = 0;
+    for (int i = 0; i < BANDS; i++) {
+        int d = (int)sf[i] - OFF[i];
+        need[i] = sf[i] == 0 ? -5 : d >= 1 ? (d + 1) >> 1 : d;
+        top = std::max(top, need[i]);
+    }
+    int sl = slice_level(pool, need, top);
+    int tot = 0;
+    for (int i = 0; i < BANDS; i++) {
+        out[i] = need[i] >= sl + 2 ? std::min(need[i] - sl, CAP) : 0;
+        tot += out[i];
+    }
+    /* Fill: a band already in gets a bit, one just under the slice two */
+    if (tot < pool)
+        for (int i = 0; i < BANDS; i++) {
+            if (out[i] > 1 && CAP > out[i]) { out[i]++; tot++; }
+            else if (need[i] == sl + 1 && pool > tot + 1) { out[i] = 2; tot += 2; }
+            if (tot >= pool) break;
+        }
+    /* Then round robin, bands without bits taking two (zero codes) */
+    if (tot < pool)
+        for (int n = 0; n < 32; n++) {
+            int i = n % BANDS;
+            if (out[i] > 1 && CAP > out[i]) { out[i]++; tot++; }
+            else if (out[i] == 0) { out[i] = 2; tot += 2; }
+            if (tot >= pool) break;
+        }
+    if (tot > pool)
+        for (int i = BANDS - 1; i >= 0; i--) {
+            if (out[i] > 2) { out[i]--; tot--; }
+            if (tot <= pool) break;
+        }
+}
+
+/* The band values of one block: [step][band] and the step count; 0 steps
+ * without the sync byte */
+inline int block_subbands(const uint8_t *b, float out[13][BANDS]) {
+    memset(out, 0, sizeof(float) * 13 * BANDS);
+    if (b[0] != 0xEE || (b[1] & 0xFE) != 0x04) return 0;
+    auto take = [b](int pos, int w) {
+        uint32_t v = 0;
+        for (int p = pos; p < pos + w; p++) v = v << 1 | ((b[p >> 3] >> (7 - (p & 7))) & 1u);
+        return v;
+    };
+    bool lng = (b[1] & 1) != 0;
+    int steps, step_bits;
+    shape(lng, steps, step_bits);
+    uint8_t sf[BANDS];
+    for (int i = 0; i < BANDS; i++) sf[i] = (uint8_t)take(16 + 4 * i, 4);
+    int widths[BANDS];
+    allocate(sf, lng, widths);
+    for (int s = 0; s < steps; s++) {
+        int pos = 48 + step_bits * s;
+        for (int k = 0; k < BANDS; k++) {
+            int w = widths[k];
+            if (w == 0) continue;
+            if (sf[k] > 0) {
+                float half = (float)(1u << (w - 1));
+                out[s][k] = ((float)take(pos, w) - half + 1.0f) / half * (float)(1u << sf[k]);
+            }
+            pos += w;
+        }
+    }
+    return steps;
+}
+
+/* Streaming decoder of one channel's frames */
+struct Decoder {
+    /* Output being summed: the 128 samples up to the newest step's */
+    float acc[TAPS] = {};
+
+    /* Decodes `len` bytes of blocks and appends their samples (16-bit,
+     * clipped; 288 or 312 a frame, 128 samples of delay) to `out`; a block
+     * without the sync byte decodes as 12 silent steps. Returns the count
+     * of such blocks. */
+    int decode(const uint8_t *frame, size_t len, std::vector<int16_t> &out) {
+        const Bank &g = bank();
+        int bad = 0;
+        for (size_t b = 0; b + BLOCK_BYTES <= len; b += BLOCK_BYTES) {
+            float v[13][BANDS];
+            int steps = block_subbands(frame + b, v);
+            if (steps == 0) { bad++; steps = 12; }
+            for (int s = 0; s < steps; s++) {
+                for (int i = 0; i < 8; i++) {
+                    float x = acc[i] * 32767.0f;
+                    out.push_back((int16_t)std::max(-32768.0f, std::min(32767.0f, x + (x < 0 ? -0.5f : 0.5f))));
+                }
+                memmove(acc, acc + 8, sizeof(float) * (TAPS - 8));
+                memset(acc + TAPS - 8, 0, sizeof(float) * 8);
+                /* the bank is orthogonal: synthesis = its transpose / 1024 */
+                for (int t = 0; t < TAPS; t++) {
+                    float sum = 0;
+                    for (int k = 0; k < BANDS; k++) sum += v[s][k] * g.g[k][t];
+                    acc[TAPS - 1 - t] += sum / (GAIN * 1024.0f);
+                }
+            }
+        }
+        return bad;
+    }
+};
+
+}  // namespace mono
 
 }  // namespace le_game_codec

@@ -282,7 +282,13 @@ impl Default for Encoder {
 
 impl Encoder {
     pub fn new() -> Encoder {
-        Encoder { buf: vec![0.0; TAPS - 1], long: false }
+        // Everything the encode thread needs, now: the bank's table, and
+        // room for the history, what a 12-step frame left over and a frame
+        // of input (a 13-step frame takes 312 samples)
+        bank();
+        let mut buf = Vec::with_capacity(TAPS - 1 + 2 * FRAME_BLOCKS * 13 * 8);
+        buf.resize(TAPS - 1, 0.0);
+        Encoder { buf, long: false }
     }
 
     /// Takes `x` (300 samples per frame, full scale 1.0) and writes the next

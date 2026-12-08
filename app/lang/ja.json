@@ -645,7 +645,6 @@
   "ui.dev.le_game_mode_hint": "ゲームコーデックに対応するヘッドホンに、その機器専用のプリセットとして提供します。音にノイズが出ることがあります。",
   "ui.dev.le_game_ft": "ゲームモード: フレームあたりの送信回数",
   "ui.dev.le_game_ft_hint": "1フレームを送信できるISO間隔の数。多いほど電波上の欠落（クリック音）が減り、遅延が増えます。次のストリームから適用。",
-  "ui.dev.le_game_ft_n": "%s (+%s ms)",
   "ui.dev.le_game_ft_auto": "自動: %s",
   "ui.dev.le_mic_retry_same_link": "マイクなしの再試行を同じ接続で行う",
   "ui.dev.keys_section": "ペアリングキーと Windows",

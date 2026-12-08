@@ -105,8 +105,9 @@ LE Audio (experimental, LC3 over LE isochronous channels):
   --le-device <address> another device of the group (e.g. the second earbud)
   --le-preset <name>    use only this BAP configuration (e.g. 48_2_2, 16_2_1)
   --le-replay <file>    developer: Game Mode without an encoder: send
-                        the frames of a lea_probe capture (sdus-*-rx.bin;
-                        again for the right channel) with the reference dongle's
+                        the frames of a lea_probe capture (sdus-*-rx.bin:
+                        one file of joint-stereo frames, or one per earbud,
+                        left first) with the reference dongle's
                         configuration (preset game_48, Game context)
   --le-game-mode        developer: Game Mode (vendor codec, experimental) with
                         its encoder, as the reference dongle configures it (a build
@@ -2333,12 +2334,16 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     // Game Mode may be planned for --le-game-mode and a replay only
     bt_host::set_game_mode(le.game_mode || !le.replay.is_empty());
     if !le.replay.is_empty() {
-        let p = le_audio::presets::game_preset();
         let paths: Vec<&std::path::Path> = le.replay.iter().map(std::path::Path::new).collect();
-        match le_audio::replay::load(&paths, p.sdu_interval_us(), usize::from(p.octets)) {
-            Ok(r) => {
+        // Either form of Game Mode, as the capture's frames say: joint
+        // stereo (one file), or one channel per earbud (a file each)
+        match le_audio::replay::load_game(&paths) {
+            Ok((r, p)) => {
                 outln!(
-                    "Replay: {} frames ({:.1} s) per channel, {} channel(s)",
+                    "Replay: {} ({} octets per {} ms), {} frames ({:.1} s) per channel, {} channel(s)",
+                    p.name,
+                    p.octets,
+                    p.frame_ms(),
                     r.channels[0].len(),
                     r.channels[0].len() as f64 * f64::from(p.sdu_interval_us()) / 1e6,
                     r.channels.len()

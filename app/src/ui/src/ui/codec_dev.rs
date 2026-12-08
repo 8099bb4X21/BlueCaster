@@ -73,7 +73,7 @@ pub fn tabs(
 }
 
 /// An LC3 preset as a list shows it: "48 kHz · 10 ms · 96 kbps · music
-/// (48_4_1)"; Game Mode's note last, after the name ("... · Game Mode
+/// (48_4_1)"; Game Mode's note last, after the name ("48 kHz · Game Mode
 /// (game_48) · vendor codec, experimental"): a long line is cut at its end
 pub fn preset_label(name: &str) -> String {
     match le_presets::find(name) {
@@ -264,14 +264,14 @@ pub fn panel(
     }
 }
 
-/// Game Mode's flush timeout: Auto (the default) or 1..=4 ISO intervals,
-/// each with the latency it adds at 5 ms
+/// Game Mode's flush timeout: Auto (the default) or 1..=4 ISO intervals
+/// (the latency one adds depends on the form: 5 ms, or 6.25 ms for earbuds
+/// of one channel each, so the choices name the count only)
 fn game_flush_timeout(value: u8, disabled: bool, cx: &App) -> Div {
-    let label = |ft: u8| t!("ui.dev.le_game_ft_n", ft.to_string(), (u32::from(ft - 1) * 5).to_string());
-    let choices: Vec<Choice<u8>> =
-        std::iter::once(Choice::new(0u8, t!("ui.dev.le_game_ft_auto", label(GAME_FT_DEFAULT))))
-            .chain((1..=4u8).map(|ft| Choice::new(ft, label(ft))))
-            .collect();
+    let auto = ipc::LE_GAME_FLUSH_TIMEOUT_DEFAULT.to_string();
+    let choices: Vec<Choice<u8>> = std::iter::once(Choice::new(0u8, t!("ui.dev.le_game_ft_auto", auto)))
+        .chain((1..=4u8).map(|ft| Choice::new(ft, ft.to_string())))
+        .collect();
     super::field(
         t("ui.dev.le_game_ft"),
         Some(t("ui.dev.le_game_ft_hint").into()),
@@ -283,10 +283,6 @@ fn game_flush_timeout(value: u8, disabled: bool, cx: &App) -> Div {
         cx,
     )
 }
-
-/// The core's Game Mode flush timeout when none is set
-/// (bt_host::GAME_FLUSH_TIMEOUT_DEFAULT)
-const GAME_FT_DEFAULT: u8 = 3;
 
 /// The presets of the headphones of `entry` in LC3's Developer tab, kept in
 /// their profile and taken before the ones every device takes (music, music

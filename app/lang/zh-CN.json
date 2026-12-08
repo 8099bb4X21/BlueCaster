@@ -645,7 +645,6 @@
   "ui.dev.le_game_mode_hint": "向声明支持游戏编解码器的耳机提供该编解码器，作为其专属预设。声音可能有瑕疵。",
   "ui.dev.le_game_ft": "游戏模式：每帧发送次数",
   "ui.dev.le_game_ft_hint": "一帧可在多少个 ISO 间隔内发送。越多：空中丢帧（咔哒声）越少，延迟越高。从下一次串流起生效。",
-  "ui.dev.le_game_ft_n": "%s (+%s ms)",
   "ui.dev.le_game_ft_auto": "自动：%s",
   "ui.dev.le_mic_retry_same_link": "在同一连接上不带麦克风重试",
   "ui.dev.keys_section": "配对密钥与 Windows",

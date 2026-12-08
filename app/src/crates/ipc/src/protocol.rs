@@ -1626,10 +1626,14 @@ pub struct DevDebug {
     #[serde(default)]
     pub le_game_mode: bool,
     /// Game Mode's flush timeout C->P in ISO intervals (1..=8); 0: the
-    /// default
+    /// default ([`LE_GAME_FLUSH_TIMEOUT_DEFAULT`])
     #[serde(default)]
     pub le_game_flush_timeout: u8,
 }
+
+/// Game Mode's flush timeout when [`DevDebug::le_game_flush_timeout`] is 0,
+/// for the window to name (the core's bt_host::GAME_FLUSH_TIMEOUT_DEFAULT)
+pub const LE_GAME_FLUSH_TIMEOUT_DEFAULT: u8 = 3;
 
 /// Developer mode's logging (bluecaster_core::settings::DevLog), in force while
 /// developer_mode is on

@@ -158,16 +158,39 @@ pub fn align(files: &[Vec<Sdu>], interval_us: u32, frame_len: usize) -> Result<V
     Ok(VendorReplay { channels })
 }
 
-/// Reads and aligns the capture files (left first)
-pub fn load(paths: &[&Path], interval_us: u32, frame_len: usize) -> Result<VendorReplay, String> {
-    let files = paths
+/// Reads the capture files (left first)
+fn read(paths: &[&Path]) -> Result<Vec<Vec<Sdu>>, String> {
+    paths
         .iter()
         .map(|p| {
             let data = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
             parse_sdus(&data).map_err(|e| format!("{}: {e}", p.display()))
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    align(&files, interval_us, frame_len)
+        .collect()
+}
+
+/// Reads and aligns the capture files (left first)
+pub fn load(paths: &[&Path], interval_us: u32, frame_len: usize) -> Result<VendorReplay, String> {
+    align(&read(paths)?, interval_us, frame_len)
+}
+
+/// A Game Mode capture aligned as the form its frames have, with that
+/// form's preset: joint stereo (205 octets per 5 ms, one file), else the
+/// one-channel form (108 octets per 6.25 ms, a file per earbud)
+pub fn align_game(files: &[Vec<Sdu>]) -> Result<(VendorReplay, crate::presets::StreamPreset), String> {
+    let mut why = Vec::new();
+    for p in crate::presets::game_presets() {
+        match align(files, p.sdu_interval_us(), usize::from(p.octets)) {
+            Ok(r) => return Ok((r, p)),
+            Err(e) => why.push(format!("{}: {e}", p.name)),
+        }
+    }
+    Err(why.join("; "))
+}
+
+/// Reads the capture files (left first) and aligns them with [`align_game`]
+pub fn load_game(paths: &[&Path]) -> Result<(VendorReplay, crate::presets::StreamPreset), String> {
+    align_game(&read(paths)?)
 }
 
 /// A stream's position in the replay
@@ -239,6 +262,25 @@ mod tests {
         let rep = align(&[l], 6250, 4).unwrap();
         let firsts: Vec<u8> = rep.channels[0].iter().map(|f| f[0]).collect();
         assert_eq!(firsts, [1, 2, 3, 2, 5]);
+    }
+
+    #[test]
+    fn a_game_mode_capture_is_aligned_as_the_form_its_frames_have() {
+        // One file of 205-octet frames every 5 ms: joint stereo
+        let joint = parse_sdus(&file(&[(0, 1, 205), (5000, 2, 205), (10000, 3, 205)])).unwrap();
+        let (rep, p) = align_game(&[joint]).unwrap();
+        assert_eq!((p.name.as_str(), rep.channels.len(), rep.channels[0].len()), (crate::presets::GAME, 1, 3));
+        // A file per earbud, 108-octet frames every 6.25 ms: the one-channel form
+        let l = parse_sdus(&file(&[(0, 1, 108), (6250, 2, 108), (12500, 3, 108)])).unwrap();
+        let r = parse_sdus(&file(&[(40, 11, 108), (6290, 12, 108), (12540, 13, 108)])).unwrap();
+        let (rep, p) = align_game(&[l, r]).unwrap();
+        assert_eq!((p.name.as_str(), p.sdu_interval_us(), rep.channels.len()), (crate::presets::GAME_TWS, 6250, 2));
+        // From the later first frame to the earlier last one
+        assert_eq!(rep.channels[1].iter().map(|f| f[0]).collect::<Vec<_>>(), [11, 12]);
+        // Neither: both forms' reasons
+        let other = parse_sdus(&file(&[(0, 1, 40), (10000, 2, 40)])).unwrap();
+        let why = align_game(&[other]).unwrap_err();
+        assert!(why.contains("205 bytes") && why.contains("108 bytes"), "{why}");
     }
 
     #[test]

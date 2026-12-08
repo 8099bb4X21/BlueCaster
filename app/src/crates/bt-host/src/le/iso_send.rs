@@ -1670,11 +1670,13 @@ impl IsoSender {
                 s.send_errors
             );
             // The controller's view of the same CIS: read one at a time
-            // (a reply that never came is given up here)
+            // (a reply that never came is given up here). Only while Game
+            // Mode is allowed (its Developer setting, --le-game-mode or a
+            // replay): other streams send no extra command
             if let Some(h) = self.quality_reading.take() {
                 tracing::info!("LE Audio: CIS 0x{h:04X}: no answer to the ISO link quality read in 10 s");
             }
-            if !self.quality_off {
+            if !self.quality_off && super::bap::game_mode() {
                 self.quality_todo = self.cis.iter().filter(|c| c.alive).map(|c| c.handle).collect();
             }
         }

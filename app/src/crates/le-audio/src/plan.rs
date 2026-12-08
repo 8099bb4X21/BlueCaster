@@ -682,7 +682,13 @@ fn plan_request(
     // The microphone (conversational configuration)
     let mut source = None;
     let mut source_note = String::new();
-    if request.conversational {
+    if request.conversational && preset.vendor.is_some() {
+        // Game Mode is playback only so far: its CIG (LE Set CIG Parameters
+        // Test, the sink's 5 or 6.25 ms ISO interval) has no room for the
+        // microphone's 7.5 or 10 ms SDUs
+        source_note = format!("{} has no microphone yet", preset.codec_name());
+        tracing::warn!("LE Audio plan: no microphone: {source_note}");
+    } else if request.conversational {
         match plan_source(devices, request, presets, preset, followed, iso_len, max_cis, &mut cis) {
             Ok(s) => {
                 if followed {
@@ -934,7 +940,12 @@ pub fn supported_presets(devices: &[PlanDevice], presets: &PresetTable) -> (Vec<
             .iter()
             // A vendor preset only with an encoder: Game Mode (experimental)
             .filter(|p| p.vendor.is_none_or(|v| v == crate::presets::GAME_CODEC))
-            .filter(|p| keep(&p.name) && with.iter().all(|r| pacs_support(r, p, 1)))
+            .filter(|p| {
+                // A joint-stereo frame goes to one ASE of two channels: a
+                // record that lists only that count takes it as well
+                let joint = p.vendor.is_some_and(|v| v.joint_stereo);
+                keep(&p.name) && with.iter().all(|r| pacs_support(r, p, 1) || (joint && pacs_support(r, p, 2)))
+            })
             .map(|p| p.name.clone())
             .collect()
     };
@@ -1213,9 +1224,33 @@ mod tests {
                 (1, 2, 0x41, vec![(LOCATION_FRONT_RIGHT, ChannelSource::Right)])
             ]
         );
+        // A record of two channels per ASE only: listed and planned
+        let mut two = sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03);
+        two.sink_pacs = vendor_pacs(0x02);
+        assert!(supported_presets(std::slice::from_ref(&two), &table).0.iter().any(|n| n == "game_48"));
+        assert_eq!(plan_stream(&[two], &request, &table, EMU_ISO).unwrap().preset.name, "game_48");
         // Listed once, by Game Mode's name
         let listed = supported_presets(std::slice::from_ref(&headphones), &table).0;
         assert!(!listed.iter().any(|n| n == crate::presets::GAME_TWS));
+    }
+
+    #[test]
+    fn game_mode_is_playback_only_and_the_plan_says_so() {
+        let table = with_game_codec();
+        let mut headset = with_mic(sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03), LOCATION_FRONT_LEFT);
+        headset.sink_pacs = vendor_pacs(0x03);
+        let request = StreamRequest {
+            preset_order: vec!["game_48".into()],
+            sinks_follow_microphone: false,
+            conversational: true,
+            ..StreamRequest::default()
+        };
+        let p = plan_stream(&[headset], &request, &table, EMU_ISO).unwrap();
+        assert_eq!(p.preset.name, "game_48");
+        // No source ASE and no source-only CIS: the CIG has the sink's 5 ms
+        // interval only
+        assert!(p.source.is_none() && p.cis.len() == 1 && p.cis[0].source_ase.is_none());
+        assert_eq!(p.source_note, "Game Mode has no microphone yet");
     }
 
     const FL: u32 = LOCATION_FRONT_LEFT;

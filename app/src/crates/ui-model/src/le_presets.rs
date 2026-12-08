@@ -18,7 +18,8 @@ const fn p(name: &'static str, hz: u32, frame_us: u32, octets: u32) -> LePreset 
 }
 
 /// The Game Mode preset (le-audio's game_48: 205 octets per 5 ms
-/// carry both channels). Experimental: offered only to headphones that
+/// carry both channels; earbuds of one channel each get game_48_tws, 108
+/// octets per 6.25 ms each, under the same name). Experimental: offered only to headphones that
 /// listed it at their last stream, never planned on its own.
 pub const GAME: &str = "game_48";
 
@@ -68,6 +69,11 @@ impl LePreset {
     /// "48 kHz, 10 ms, 96 kbps": rate, frame and the bit rate of one
     /// channel (each earbud's, or each side's)
     pub fn label(&self) -> String {
+        // Game Mode has two forms (5 ms for both sides in one frame, 6.25 ms
+        // per earbud) and the headphones decide which: the rate only
+        if self.name == GAME {
+            return format!("{} kHz", self.hz / 1000);
+        }
         let ms = if self.frame_us == 7500 { "7.5".to_owned() } else { (self.frame_us / 1000).to_string() };
         format!("{} kHz \u{b7} {ms} ms \u{b7} {} kbps", self.hz / 1000, self.kbps())
     }
@@ -163,7 +169,7 @@ mod tests {
         assert_eq!(find("48_6_2").unwrap().kind_key(), "ui.codecs.le_kind_music");
         assert_eq!(find("48_3_gr").unwrap().kind_key(), "ui.codecs.le_kind_game");
         assert_eq!(find("16_2_1").unwrap().kind_key(), "ui.codecs.le_kind_low_latency");
-        assert_eq!(find(GAME).unwrap().label(), "48 kHz \u{b7} 5 ms \u{b7} 328 kbps");
+        assert_eq!(find(GAME).unwrap().label(), "48 kHz");
         assert_eq!(find(GAME).unwrap().kind_key(), "ui.codecs.le_kind_vendor_game");
         assert_eq!(find(GAME).unwrap().note_key(), Some("ui.codecs.le_vendor_experimental"));
         assert_eq!(find("48_3_gr").unwrap().note_key(), None);

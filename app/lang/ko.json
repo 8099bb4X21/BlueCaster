@@ -645,7 +645,6 @@
   "ui.dev.le_game_mode_hint": "게임 코덱을 지원하는 헤드폰에 해당 기기의 프리셋으로 제공합니다. 소리에 잡음이 있을 수 있습니다.",
   "ui.dev.le_game_ft": "게임 모드: 프레임당 전송 시도",
   "ui.dev.le_game_ft_hint": "한 프레임을 보낼 수 있는 ISO 간격 수. 많을수록 무선 손실(클릭음)이 줄고 지연이 늘어납니다. 다음 스트림부터 적용.",
-  "ui.dev.le_game_ft_n": "%s (+%s ms)",
   "ui.dev.le_game_ft_auto": "자동: %s",
   "ui.dev.le_mic_retry_same_link": "마이크 없이 같은 연결에서 다시 시도",
   "ui.dev.keys_section": "페어링 키와 Windows",

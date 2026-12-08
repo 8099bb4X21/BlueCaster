@@ -24,6 +24,10 @@ struct Tuning {
     filters: Option<String>,
 }
 
+/// The file in the configuration folder (logged by this name only: the
+/// folder's path has the Windows user name in it)
+const FILE: &str = "game_codec.json";
+
 /// Starts watching game_codec.json (once per process)
 pub fn start() {
     static ONCE: Once = Once::new();
@@ -36,8 +40,8 @@ pub fn start() {
 }
 
 fn watch() {
-    let path = crate::paths::config_dir().join("game_codec.json");
-    tracing::debug!("Game Mode encoder tuning: watching {}", path.display());
+    let path = crate::paths::config_dir().join(FILE);
+    tracing::debug!("Game Mode encoder tuning: watching {FILE} in the configuration folder");
     let mut seen: Option<Option<SystemTime>> = None;
     loop {
         let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -64,7 +68,7 @@ fn apply(path: &Path, exists: bool) {
         }) {
             Ok(t) => t,
             Err(e) => {
-                tracing::warn!("Game Mode encoder tuning: {} not read ({e}); the defaults", path.display());
+                tracing::warn!("Game Mode encoder tuning: {FILE} not read ({e}); the defaults");
                 Tuning::default()
             }
         }

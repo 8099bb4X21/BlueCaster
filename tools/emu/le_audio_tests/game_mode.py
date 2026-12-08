@@ -1,10 +1,13 @@
-"""Game Mode (vendor codec, experimental): the case game-mode. It needs
+"""Game Mode (vendor codec, experimental): the cases game-mode and
+game-mode-tws. They need
 bluecaster-core.exe with the le-game-codec feature and bluecaster_decode with
 BLUECASTER_LE_GAME_CODEC (both on by default).
 
 The sink lists Game Mode's vendor codec (emu --game-codec) next to LC3;
 BlueCaster streams it with --le-game-mode: one CIS, 205-octet joint-stereo
-frames per 5 ms, the Game context. Besides the usual checks (the test tone in
+frames per 5 ms, the Game context (game-mode-tws: two sinks of one channel
+each, so a CIS per earbud with 108-octet one-channel frames per 6.25 ms).
+Besides the usual checks (the test tone in
 every 100 ms block, sent = received), check() measures the encoder's SNR
 through the decoder (le_game_codec.h, the crate's decoder ported): the
 decoded tone against a fitted sine of the same frequency, per channel, over
@@ -23,6 +26,9 @@ TONES = (1000.0, 1500.0)   # --test-tone: left, right
 
 CASES = [
     Case('game-mode', 'stereo', r'Game Mode 48000 Hz 5 ms 205 octets, 2 channel\(s\) over 1 CIS',
+         sink_args=['--game-codec'], bluecaster_args=['--le-game-mode'], tags=('game-mode',)),
+    # Earbuds of one channel each: the one-channel form, a CIS per earbud
+    Case('game-mode-tws', 'earbuds', r'Game Mode 48000 Hz 6.25 ms 108 octets, 2 channel\(s\) over 2 CIS',
          sink_args=['--game-codec'], bluecaster_args=['--le-game-mode'], tags=('game-mode',)),
 ]
 

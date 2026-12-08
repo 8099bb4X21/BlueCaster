@@ -645,7 +645,6 @@
   "ui.dev.le_game_mode_hint": "向宣告支援遊戲編解碼器的耳機提供該編解碼器，作為其專屬預設。聲音可能有瑕疵。",
   "ui.dev.le_game_ft": "遊戲模式：每幀傳送次數",
   "ui.dev.le_game_ft_hint": "一幀可在多少個 ISO 間隔內傳送。越多：無線掉幀（喀噠聲）越少，延遲越高。從下一次串流起生效。",
-  "ui.dev.le_game_ft_n": "%s (+%s ms)",
   "ui.dev.le_game_ft_auto": "自動：%s",
   "ui.dev.le_mic_retry_same_link": "在同一連線上不使用麥克風重試",
   "ui.dev.keys_section": "配對金鑰與 Windows",

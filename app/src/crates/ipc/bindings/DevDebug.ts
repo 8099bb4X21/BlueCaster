@@ -82,6 +82,6 @@ le_mic_retry_same_link: boolean,
 le_game_mode: boolean, 
 /**
  * Game Mode's flush timeout C->P in ISO intervals (1..=8); 0: the
- * default
+ * default ([`LE_GAME_FLUSH_TIMEOUT_DEFAULT`])
  */
 le_game_flush_timeout: number, };

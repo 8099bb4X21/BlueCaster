@@ -31,8 +31,9 @@
  *
  * With BLUECASTER_LE_GAME_CODEC (CMake option, on by default), Game Mode
  * streams (vendor codec FF 0A00 0200: one 205-octet frame per 5 ms SDU
- * carrying both channels) are decoded too, with le_game_codec.h (a port of
- * the le-game-codec crate's decoder), into the same <prefix>.<n>.lc3.wav.
+ * carrying both channels, or one 108-octet frame per 6.25 ms SDU and earbud)
+ * are decoded too, with le_game_codec.h (a port of the le-game-codec crate's
+ * decoders), into the same <prefix>.<n>.lc3.wav.
  *
  * Like the A2DP part it does not link BTstack, only liblc3 (Apache-2.0).
  *
@@ -53,10 +54,11 @@
 
 extern "C" {
 #include "lc3.h"
+}
+
 #ifdef BLUECASTER_LE_GAME_CODEC
 #include "le_game_codec.h"
 #endif
-}
 
 namespace {
 
@@ -89,8 +91,10 @@ const uint32_t MIC_KEY = 0x40000000u;
 
 struct AseConfig {
     bool codec = false;
-    /* Game Mode (vendor codec): one joint-stereo frame per SDU */
+    /* Game Mode (vendor codec): one joint-stereo frame per SDU, or
+     * (game_mono) one frame of one channel */
     bool game = false;
+    bool game_mono = false;
     uint32_t sample_rate = 0;
     uint16_t frame_us = 10000;
     uint32_t allocation = 0;
@@ -107,11 +111,14 @@ struct AseConfig {
         return n ? n : 1;
     }
     std::string desc() const {
-        if (game) return strf("Game Mode %u Hz 5 ms %u octets", sample_rate, octets);
+        if (game) return strf("Game Mode %u Hz %s ms %u octets", sample_rate, game_mono ? "6.25" : "5", octets);
         return strf("LC3 %u Hz %s ms %u octets", sample_rate, frame_us == 7500 ? "7.5" : "10", octets);
     }
     /* PCM samples per channel of a frame */
     int frame_samples() const {
+        /* The one-channel frames cover 288 and 312 samples in turn: 300 a
+         * frame (36-byte blocks of 100 on average) */
+        if (game_mono) return (int)(octets / 36) * 100;
         if (game) return (int)(octets / 41) * 48;
         return lc3_frame_samples(frame_us, (int)sample_rate);
     }
@@ -178,6 +185,9 @@ struct CisStream {
     std::vector<lc3_decoder_t> decoders;
 #ifdef BLUECASTER_LE_GAME_CODEC
     le_game_codec::Decoder game;
+    le_game_codec::mono::Decoder game_mono;
+    /* Decoded samples of the one-channel frames not yet in an SDU's slot */
+    std::vector<int16_t> game_fifo;
 #endif
     /* decoded PCM per SDU sequence number (unwrapped), per channel */
     std::map<int64_t, std::vector<std::vector<int16_t>>> pcm;
@@ -222,6 +232,12 @@ private:
             uint8_t count = c[14];
             for (uint8_t i = 0; i < count && 15u + 9u * (i + 1u) <= len; i++)
                 pending_cig_[file].second.push_back(c[15 + 9 * i]);
+        } else if (op == 0x2063 && len >= 15) {  /* LE Set CIG Parameters Test (a Game Mode CIG) */
+            /* The same 14 octets before the CIS count, then 14 per CIS */
+            pending_cig_[file] = {c[0], {}};
+            uint8_t count = c[14];
+            for (uint8_t i = 0; i < count && 15u + 14u * (i + 1u) <= len; i++)
+                pending_cig_[file].second.push_back(c[15 + 14 * i]);
         } else if (op == 0x2064 && len >= 1) {   /* LE Create CIS */
             uint8_t count = c[0];
             for (uint8_t i = 0; i < count && 1u + 4u * (i + 1u) <= len; i++) {
@@ -236,7 +252,8 @@ private:
         uint8_t code = p[0];
         const uint8_t *e = p + 2;
         size_t len = p[1];
-        if (code == 0x0E && len >= 4 && le16(e + 1) == 0x2062) {   /* Command Complete: Set CIG */
+        /* Command Complete: Set CIG (Test: the same return parameters) */
+        if (code == 0x0E && len >= 4 && (le16(e + 1) == 0x2062 || le16(e + 1) == 0x2063)) {
             if (e[3] != 0 || len < 6) return;
             uint8_t cig = e[4], count = e[5];
             auto it = pending_cig_.find(file);
@@ -350,6 +367,11 @@ private:
                 o += 1u + ll;
             }
             if (!c.sample_rate || !c.octets) return;
+            /* Game Mode's one-channel form: 36-byte blocks every 6.25 ms */
+            if (game && c.octets % 41 != 0 && c.octets % 36 == 0) {
+                c.game_mono = true;
+                c.frame_us = 6250;
+            }
             c.codec = true;
             found.push_back({ase, c});
             pos += 9u + cfg_len;
@@ -488,6 +510,20 @@ private:
         int samples = s->cfg.frame_samples();
         std::vector<std::vector<int16_t>> pcm(channels, std::vector<int16_t>(samples * s->cfg.blocks));
 #ifdef BLUECASTER_LE_GAME_CODEC
+        if (s->cfg.game_mono) {
+            /* 288 and 312 samples in turn, into slots of 300: 12 samples
+             * of silence first, so every slot is full */
+            if (s->frames == 0) s->game_fifo.assign(12, 0);
+            if (s->game_mono.decode(d, dl, s->game_fifo)) s->decode_err++;
+            size_t n = std::min(s->game_fifo.size(), (size_t)samples);
+            std::copy(s->game_fifo.begin(), s->game_fifo.begin() + n, pcm[0].begin());
+            s->game_fifo.erase(s->game_fifo.begin(), s->game_fifo.begin() + n);
+            /* After lost SDUs the turns may not pair up: no pile-up */
+            if (s->game_fifo.size() > (size_t)samples) s->game_fifo.resize(samples);
+            s->frames++;
+            if (wav_) s->pcm[s->seq_base + seq] = std::move(pcm);
+            return;
+        }
         if (s->cfg.game) {
             /* One frame, both channels: left, then right (a one-sided
              * allocation gets the left side) */
