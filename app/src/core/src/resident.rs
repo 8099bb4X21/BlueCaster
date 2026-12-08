@@ -576,6 +576,9 @@ pub fn run(args: &[String]) -> i32 {
     };
     // A missing Run value, v1's, or one naming a copy of the core that is gone
     state.refresh_autostart(replaces_v1);
+    // Settings > Connect on start: the last device, once the window's scan
+    // has let go of the adapter
+    state.connect_on_start();
     // Settings > Shortcut keys
     state.apply_resync_hotkey();
     {

@@ -1782,6 +1782,10 @@ pub struct Settings {
     /// Off: the session ends and the adapter is released.
     #[serde(default = "yes")]
     pub auto_reconnect: bool,
+    /// Connect the profile the app last started when the core starts (an
+    /// older core has none: on)
+    #[serde(default = "yes")]
+    pub connect_on_start: bool,
     /// The suggestion to install VB-CABLE was closed: Settings still offers it
     #[serde(default)]
     pub vb_cable_note_hidden: bool,

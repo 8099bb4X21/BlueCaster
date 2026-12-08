@@ -175,6 +175,18 @@ fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
             },
             cx,
         ))
+        .child(ui::toggle(
+            "connect-on-start",
+            t("settings.connect_on_start"),
+            Some(t("settings.connect_on_start_hint").into()),
+            s.connect_on_start,
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.connect_on_start = v, cx);
+            },
+            cx,
+        ))
 }
 
 impl Render for Devices {

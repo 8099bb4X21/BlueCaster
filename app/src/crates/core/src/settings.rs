@@ -234,6 +234,11 @@ pub struct Settings {
     /// released, so headphones turned off can go to a phone instead.
     #[serde(default = "default_true")]
     pub auto_reconnect: bool,
+    /// Connects the profile the app last started when the core starts (this
+    /// build: on by default), so the device is back without a click. The
+    /// first scan of the window is waited for: a scan holds the adapter.
+    #[serde(default = "default_true")]
+    pub connect_on_start: bool,
     /// No VB-Cable when last looked: once it is there, it is taken into use
     /// one time (issue #86; the core's watch_cables)
     pub awaiting_vb_cable: bool,
@@ -559,6 +564,7 @@ impl Default for Settings {
             include_alphas: default_alphas(),
             media_keys: true,
             auto_reconnect: true,
+            connect_on_start: true,
             awaiting_vb_cable: false,
             awaiting_hifi_cable: false,
             vb_cable_note_hidden: false,

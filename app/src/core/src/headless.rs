@@ -484,6 +484,9 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             }),
         )
     };
+    // Settings > Connect on start: the last device, once the window's scan
+    // has let go of the adapter
+    state.connect_on_start();
     // The agent's actions, off the hub's thread (starting a profile, the
     // Run values: they may wait)
     let (actions_tx, actions_rx) = mpsc::channel::<ToCore>();

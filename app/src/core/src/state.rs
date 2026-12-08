@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bluecaster_core::default_input::{DefaultInput, Want as InputWant};
 use bluecaster_core::diag::AudioRates;
@@ -462,6 +462,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         include_alphas: s.include_alphas,
         media_keys: s.media_keys,
         auto_reconnect: s.auto_reconnect,
+        connect_on_start: s.connect_on_start,
         vb_cable_note_hidden: s.vb_cable_note_hidden,
         hifi_cable_note_hidden: s.hifi_cable_note_hidden,
         cables_dialog_shown: s.cables_dialog_shown,
@@ -712,6 +713,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.include_alphas = s.include_alphas;
     c.media_keys = s.media_keys;
     c.auto_reconnect = s.auto_reconnect;
+    c.connect_on_start = s.connect_on_start;
     c.vb_cable_note_hidden = s.vb_cable_note_hidden;
     c.hifi_cable_note_hidden = s.hifi_cable_note_hidden;
     c.cables_dialog_shown = s.cables_dialog_shown;
@@ -3817,6 +3819,50 @@ impl CoreState {
                 profile: s.stream.profile,
                 ..StreamStatus::default()
             }));
+        }
+    }
+
+    /// Connects the profile the app last started, once the adapter is free
+    /// (Settings.connect_on_start): the window scans the devices when it
+    /// opens, and a scan holds the adapter, so that scan is waited for.
+    pub fn connect_on_start(self: &Arc<Self>) {
+        let settings = self.service.settings();
+        if !settings.connect_on_start {
+            return;
+        }
+        let name = settings.last_profile.clone();
+        if name.is_empty() || !profiles::load(&self.config_dir()).iter().any(|p| p.name == name) {
+            tracing::info!("connect on start: no device saved to connect");
+            return;
+        }
+        let me = self.clone();
+        let r = std::thread::Builder::new().name("connect-on-start".into()).spawn(move || {
+            let started = Instant::now();
+            let mut scanned = false;
+            loop {
+                // A click, or a profile the window started, is this one
+                if me.service.is_running() {
+                    return;
+                }
+                let scanning = me.service.is_scanning();
+                scanned |= scanning;
+                // No scan within ten seconds: the window stays closed
+                if !scanning && (scanned || started.elapsed() >= Duration::from_secs(10)) {
+                    break;
+                }
+                if started.elapsed() >= Duration::from_secs(90) {
+                    tracing::warn!("connect on start: the adapter stayed busy, not connecting");
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            tracing::info!("connect on start: {}", bluecaster_core::diag::quoted(&name));
+            if let Err(e) = me.start_profile(&name) {
+                tracing::warn!("connect on start: cannot start {}: {}", bluecaster_core::diag::quoted(&name), e.code);
+            }
+        });
+        if let Err(e) = r {
+            tracing::warn!("connect on start: cannot spawn its thread: {e}");
         }
     }
 
