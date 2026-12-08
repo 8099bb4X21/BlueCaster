@@ -999,6 +999,44 @@ async def main(args):
         bluecaster_controller.aes_ccm = sink_controller.aes_ccm = True
         bluecaster_controller.link_key_request = True
         bluecaster_controller.expected_link_key = lambda: sink_link_key['key']
+    if args.opens_a2dp_during_sdp:
+        # The PC's first SDP request (its connect asks for the A2DP record)
+        # is answered, and the sink opens A2DP itself at once; the close of
+        # that SDP channel is confirmed S seconds after the sink answered
+        # the PC's first capabilities request on its connection, as with
+        # MediaTek-based headphones (BTstack then sent that request again)
+        sdp_server = device.sdp_server
+        answer_sdp = sdp_server.on_pdu
+        crossed = []
+
+        def on_sdp_pdu(pdu):
+            answer_sdp(pdu)
+            if crossed:
+                return
+            crossed.append(True)
+            channel = sdp_server.channel
+            confirm_close = channel.on_disconnection_request
+            caps_answered = asyncio.Event()
+
+            def on_close_request(request):
+                async def later():
+                    await caps_answered.wait()
+                    await asyncio.sleep(args.opens_a2dp_during_sdp)
+                    print('SDP: channel close confirmed late, after the first capabilities', flush=True)
+                    confirm_close(request)
+                asyncio.ensure_future(later())
+            channel.on_disconnection_request = on_close_request
+
+            def on_open(protocol):
+                answer_caps = protocol.on_get_all_capabilities_command
+
+                async def first_caps(command):
+                    response = await answer_caps(command)
+                    caps_answered.set()
+                    return response
+                protocol.on_get_all_capabilities_command = first_caps
+            asyncio.ensure_future(open_a2dp(channel.connection, delay=0, on_open=on_open))
+        sdp_server.on_pdu = on_sdp_pdu
     await device.power_on()
     # SMP over BR/EDR (Bumble serves it by default): with --ctkd as from
     # --ctkd-from's connection on (none before, as a device without it),
@@ -1172,11 +1210,13 @@ async def main(args):
         if args.opens_a2dp:
             await open_a2dp(connection)
 
-    async def open_a2dp(connection):
+    async def open_a2dp(connection, delay=0.5, on_open=None):
         """A2DP signaling opened by the sink, as headphones just turned on
         open it to the PC they used last"""
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(delay)
         protocol = await Protocol.connect(connection)
+        if on_open:
+            on_open(protocol)
 
         def on_close():
             print('A2DP closed', flush=True)
@@ -1331,6 +1371,9 @@ if __name__ == '__main__':
                         help='with --opens-a2dp, also configure and open the last stream')
     parser.add_argument('--pages-after-disconnect', type=float, metavar='S',
                         help='S seconds after the PC ends the first link, page it and open A2DP')
+    parser.add_argument('--opens-a2dp-during-sdp', type=float, metavar='S',
+                        help="open A2DP after answering the PC's first SDP request, and confirm the close of "
+                             "its channel S seconds after answering the PC's first capabilities request")
     parser.add_argument('--ends-link-on-a2dp-close', action='store_true',
                         help='end the link when the PC replaces an A2DP connection the sink opened with its own')
     parser.add_argument('--ends-link-on-reopen', action='store_true',

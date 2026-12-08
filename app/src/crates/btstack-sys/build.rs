@@ -506,9 +506,55 @@ fn patched_avdtp(btstack: &Path) -> PathBuf {
         opened,
         &format!("{opened} bluecaster_l2cap_set_flushable(stream_endpoint->l2cap_media_cid, true); /* BlueCaster */"),
     );
+    patch_avdtp_late_sdp(&mut source);
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path
+}
+
+/// An SDP query that ends after the device opened AVDTP itself starts no
+/// capabilities request. Our connect queries the sink's record first; when
+/// the device opens AVDTP meanwhile, BTstack takes that connection and asks
+/// for the first SEP's capabilities. The query ending later was taken for
+/// the version query of that request and sent it again with the same label:
+/// one answer more than requests, so A2DP matched every later answer to the
+/// SEP before it and configured LDAC on an SBC endpoint, refused with
+/// INVALID_CAPABILITIES (MediaTek-based headphones, 2026-12-08).
+fn patch_avdtp_late_sdp(source: &mut String) {
+    const FILE: &str = "avdtp.c";
+    const WAITING: &str = "connection->initiator_connection_state != AVDTP_SIGNALING_CONNECTION_INITIATOR_W4_SDP_QUERY_COMPLETE_THEN_GET_ALL_CAPABILITIES";
+    let succeeded = "        case AVDTP_SIGNALING_CONNECTION_OPENED:\n\
+                     \x20           avdtp_start_sep_query_if_idle(connection, connection->avdtp_version >= 0x0103);\n";
+    replace_once(
+        source,
+        FILE,
+        succeeded,
+        &format!(
+            "        case AVDTP_SIGNALING_CONNECTION_OPENED:\n\
+             \x20           /* BlueCaster: patched by btstack-sys build.rs (patch_avdtp_late_sdp) */\n\
+             \x20           if ({WAITING}) {{\n\
+             \x20               log_info(\"BlueCaster: AVDTP: an SDP query ended after the device opened AVDTP: nothing sent again\");\n\
+             \x20               break;\n\
+             \x20           }}\n\
+             \x20           avdtp_start_sep_query_if_idle(connection, connection->avdtp_version >= 0x0103);\n"
+        ),
+    );
+    let failed = "            // SDP query failed: try query that must be supported\n\
+                  \x20           avdtp_start_sep_query_if_idle(connection, false);\n";
+    replace_once(
+        source,
+        FILE,
+        failed,
+        &format!(
+            "            // SDP query failed: try query that must be supported\n\
+             \x20           /* BlueCaster: patched by btstack-sys build.rs (patch_avdtp_late_sdp) */\n\
+             \x20           if ({WAITING}) {{\n\
+             \x20               log_info(\"BlueCaster: AVDTP: an SDP query failed after the device opened AVDTP: nothing sent again\");\n\
+             \x20               return;\n\
+             \x20           }}\n\
+             \x20           avdtp_start_sep_query_if_idle(connection, false);\n"
+        ),
+    );
 }
 
 /// l2cap.c with an outgoing SDP channel that asks for authentication and
