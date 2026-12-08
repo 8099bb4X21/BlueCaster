@@ -251,6 +251,26 @@ fn patched_a2dp(btstack: &Path) -> PathBuf {
             ),
         );
     }
+    // The A2DP sink tool (developer mode): while it is on, a connection a
+    // device opened is the tool's, and the source role does not look for
+    // sink endpoints on it (BTstack would send its DISCOVER while the device
+    // discovers ours, and drop a response it owed the device)
+    replace_once(
+        &mut source,
+        "#define AVDTP_MAX_SEP_NUM 62",
+        "#define AVDTP_MAX_SEP_NUM 62\n\
+         /* BlueCaster: patched by btstack-sys build.rs (patched_a2dp) */\n\
+         int bluecaster_sink_tool_on(void);",
+    );
+    replace_once(
+        &mut source,
+        "                if (connection->a2dp_source_config_process.outgoing_active || \
+         !connection->a2dp_sink_config_process.outgoing_active){",
+        "                if ((connection->a2dp_source_config_process.outgoing_active || \
+         !connection->a2dp_sink_config_process.outgoing_active)\n\
+         \x20                   && (connection->a2dp_source_config_process.outgoing_active || \
+         !bluecaster_sink_tool_on())){ /* BlueCaster */",
+    );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join("a2dp.c");
     std::fs::write(&path, source).unwrap();
     path
@@ -569,8 +589,20 @@ fn patched_avdtp(btstack: &Path) -> PathBuf {
         include,
         &format!(
             "{include}/* BlueCaster: patched by btstack-sys build.rs (patched_avdtp) */\n\
-             void bluecaster_l2cap_set_flushable(uint16_t local_cid, bool flushable);\n"
+             void bluecaster_l2cap_set_flushable(uint16_t local_cid, bool flushable);\n\
+             int bluecaster_avdtp_incoming_allowed(int have_connection);\n"
         ),
+    );
+    // A device's own AVDTP connection beside one that is open already only
+    // while the A2DP sink tool is on (MAX_NR_AVDTP_CONNECTIONS is 2 for it):
+    // otherwise declined, as with a pool of one
+    let incoming = "connection = avdtp_handle_incoming_connection(connection, event_addr, con_handle, local_cid);";
+    replace_once(
+        &mut source,
+        FILE,
+        incoming,
+        "connection = bluecaster_avdtp_incoming_allowed(connection != NULL) ? \
+         avdtp_handle_incoming_connection(connection, event_addr, con_handle, local_cid) : NULL; /* BlueCaster */",
     );
     let opened = "stream_endpoint->l2cap_media_cid = l2cap_event_channel_opened_get_local_cid(packet);";
     replace_once(
@@ -720,6 +752,9 @@ fn patched_avdtp_acceptor(btstack: &Path) -> PathBuf {
         FILE,
         "        command[pos++] = (stream_endpoint->sep.seid << 2) | (stream_endpoint->sep.in_use<<1);\n",
         "        if ((pos + 2) > (int) sizeof(command)) break;\n\
+         \x20       /* BlueCaster: an endpoint another AVDTP connection uses is not listed (the A2DP sink\n\
+         \x20        * tool's second connection): BTstack would never answer its GET_CAPABILITIES there */\n\
+         \x20       if ((stream_endpoint->connection != NULL) && (stream_endpoint->connection->l2cap_signaling_cid != cid)) continue;\n\
          \x20       command[pos++] = (stream_endpoint->sep.seid << 2) | (stream_endpoint->sep.in_use<<1);\n",
     );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);

@@ -218,6 +218,7 @@ impl LeAudioPath {
     pub(crate) fn capture_source(source: &SourceRequest) -> Result<Source, String> {
         match source {
             SourceRequest::TestTone => Ok(crate::measure::tone_source()),
+            SourceRequest::Received => Ok(Source::Received),
             SourceRequest::SystemLoopback => Ok(Source::SystemLoopback),
             SourceRequest::VirtualDevice { id, .. } if !id.is_empty() => Ok(Source::RenderDevice { id: id.clone() }),
             SourceRequest::VirtualDevice { .. } => Err("no virtual device selected".into()),

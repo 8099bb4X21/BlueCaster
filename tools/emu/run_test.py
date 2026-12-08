@@ -247,6 +247,7 @@ import time
 import wave
 
 import asha_tests
+import sink_tests
 import le_audio_tests
 import le_audio_tests.auracast
 
@@ -3260,6 +3261,9 @@ def main():
     parser.add_argument('--asha', nargs='*', metavar='CASE',
                         help=f'run the hearing aid cases instead ({", ".join(asha_tests.CASES)}; '
                              'default: all of them)')
+    parser.add_argument('--sink', nargs='*', metavar='CASE',
+                        help=f'run the A2DP sink tool cases instead ({", ".join(sink_tests.CASES)}; '
+                             'default: all of them)')
     parser.add_argument('--duration', type=int, default=5, help='seconds of streaming per codec')
     parser.add_argument('--max-packet', type=int, help='passed to BlueCaster --max-packet (default: its own)')
     parser.add_argument('--build-dir', default=os.path.join(REPO, 'build'),
@@ -3301,6 +3305,8 @@ def main():
         main_hid(args)
     if args.asha is not None:
         asha_tests.main(sys.modules[__name__], args)
+    if args.sink is not None:
+        sink_tests.main(sys.modules[__name__], args)
 
     def one(index, codec):
         print(f'--- {codec} ...', flush=True)

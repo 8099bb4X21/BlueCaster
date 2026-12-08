@@ -1704,6 +1704,9 @@ pub struct DevFeatures {
     pub measure: bool,
     /// The Services button of a device on Audio Devices
     pub services: bool,
+    /// Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a
+    /// phone or another PC
+    pub a2dp_sink: bool,
 }
 
 impl DevFeatures {
@@ -1720,6 +1723,7 @@ impl DevFeatures {
         tws: true,
         measure: true,
         services: true,
+        a2dp_sink: true,
     };
 }
 
@@ -2029,6 +2033,9 @@ pub struct Snapshot {
     /// to Windows; None: none ran yet
     #[serde(default)]
     pub hid_health: Option<HidHealth>,
+    /// The A2DP sink tool (developer mode), while it is on
+    #[serde(default)]
+    pub sink: Option<SinkState>,
     /// The core runs as a Windows service: its data folder is protected.
     /// `config_dir` and `log_dir` are empty, results name files in the
     /// user's folder (handed over through the session agent), and
@@ -2619,6 +2626,9 @@ pub enum Event {
     },
     /// The self-test has a new result (state, hid_health)
     HidHealth(Option<HidHealth>),
+    /// The A2DP sink tool turned on or off, or its state changed; about
+    /// once a second while on (state, sink)
+    Sink(Option<SinkState>),
     /// The core is shutting down
     Bye,
     /// Service mode: the user chose Exit (app.close, the tray). The UI
@@ -3252,6 +3262,29 @@ pub enum Method {
     /// -> ReceiverState
     #[serde(rename = "receiver.status")]
     ReceiverStatus,
+    /// Turns the A2DP sink tool on (developer mode): other devices can find
+    /// the PC for a few minutes, connect and play to `output` (a Windows
+    /// output's id, "" the default one), beside a stream to headphones.
+    /// Called again while on: plays to `output` from now on.
+    /// `adapter`: an AdapterInfo::instance_id to receive on a second
+    /// adapter, in a process of its own ("" the adapter of the stream to
+    /// headphones); another one while on starts the tool again there.
+    /// -> SinkState. Errors developer_only; sink.failed with
+    /// error.sink_adapter_unavailable or error.sink_adapter_in_use.
+    #[serde(rename = "sink.start")]
+    SinkStart {
+        #[serde(default)]
+        output: String,
+        #[serde(default)]
+        adapter: String,
+    },
+    /// Turns the A2DP sink tool off: a connected device is disconnected,
+    /// the PC can no longer be found -> null
+    #[serde(rename = "sink.stop")]
+    SinkStop,
+    /// -> SinkState | null (off)
+    #[serde(rename = "sink.status")]
+    SinkStatus,
     /// The microphone test: records the headset microphone of the classic
     /// stream (the voice link opens for it, the stream first starts again
     /// on a stack without voice) -> MicTestState. Errors
@@ -3521,6 +3554,76 @@ pub struct FlowStepView {
     #[ts(optional = nullable, type = "number | null")]
     #[serde(default)]
     pub time_ms: Option<u64>,
+}
+
+// ---------------------------------------------------------------------------
+// A2DP sink tool
+// ---------------------------------------------------------------------------
+
+/// The A2DP sink tool while it is on (sink.status, Event::Sink)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct SinkState {
+    /// Other devices can find the PC (for a few minutes after sink.start)
+    pub visible: bool,
+    /// A device is connected
+    pub connected: bool,
+    /// Its name, once known
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub remote_name: Option<String>,
+    /// The configured codec ("SBC, 44.1 kHz, stereo"), None before one is
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub codec: Option<String>,
+    /// The device is sending (started, not suspended)
+    pub streaming: bool,
+    /// Its absolute volume in percent, once it set one
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub volume: Option<u8>,
+    /// Media bit rate over the last second (kbps)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub kbps: Option<u32>,
+    /// Counted since the codec was configured: media packets, packets lost
+    /// on the way (RTP sequence gaps), decoder errors
+    #[ts(type = "number")]
+    pub packets: u64,
+    #[ts(type = "number")]
+    pub lost: u64,
+    #[ts(type = "number")]
+    pub errors: u64,
+    /// The playout buffer ran dry (audio came too late)
+    #[ts(type = "number")]
+    pub late: u64,
+    /// Audio waiting to play (ms)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub buffer_ms: Option<u32>,
+    /// The Windows output: its id ("" the default one), and why it stopped
+    /// playing, if it did
+    pub output: String,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub output_error: Option<String>,
+    /// The playback's clock correction in effect (ppm; positive: the
+    /// device's clock runs fast, so its audio is played a little faster),
+    /// while a Windows output plays it
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub drift_ppm: Option<i32>,
+    /// Audio dropped because far too much was queued (frames)
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub dropped_frames: u64,
+    /// A stream sends the audio on (its source is the received audio):
+    /// not played on the output meanwhile
+    #[serde(default)]
+    pub relaying: bool,
+    /// The adapter the tool receives on (sink.start's `adapter`): "" the
+    /// one of the stream to headphones
+    #[serde(default)]
+    pub adapter: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -4319,6 +4422,7 @@ mod tests {
             hid_checks: Vec::new(),
             hid_rolled_back: None,
             hid_health: None,
+            sink: None,
             service_mode: false,
         })
         .unwrap();

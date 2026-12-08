@@ -106,6 +106,13 @@ pub(crate) struct Setup {
     pub hid_engine: crate::hid::SharedHid,
 }
 
+/// Audio (major 0x04), Hi-Fi audio device (minor 0x28), audio service: an
+/// A2DP source (the A2DP sink tool has its own while on)
+pub(crate) const CLASS_OF_DEVICE: u32 = 0x200428;
+/// The AVRCP target's features: category 1 (player), where the headphones'
+/// buttons arrive
+pub(crate) const TARGET_FEATURES: u16 = AVRCP_FEATURE_MASK_CATEGORY_PLAYER_OR_RECORDER;
+
 /// LMP subversions Realtek chips report while running their ROM code,
 /// before a firmware download (BTstack's btstack_chipset_realtek.c)
 /// AVDTP signal identifiers (AVDTP 8.5)
@@ -170,6 +177,8 @@ pub(crate) struct HostApp {
     pub voice: crate::voice::Voice,
     /// Keyboards and mice (experimental, HostConfig::hid)
     pub hid: crate::hid::HidHost,
+    /// The A2DP sink tool (developer mode): off unless the core turns it on
+    pub sink: crate::sink::Sink,
     pub streaming: bool,
     /// Codec of the configured stream (RTP or not)
     pub stream_codec: Option<CodecKind>,
@@ -343,6 +352,7 @@ impl HostApp {
             hfp_acl: None,
             voice: Default::default(),
             hid,
+            sink: Default::default(),
             streaming: false,
             stream_codec: None,
             endpoints: HashMap::new(),
@@ -719,9 +729,8 @@ impl HostApp {
             Some(file) => stack.set_link_key_store(Some(Box::new(FileLinkKeyStore::open(file)))),
             None => stack.set_link_key_store(None),
         }
-        // Audio (major 0x04), Hi-Fi audio device (minor 0x28), A2DP source;
-        // page timeout ~20 s (0x8000 * 0.625 ms)
-        stack.gap_setup(0x200428, 0x8000, &self.setup.local_name);
+        // Page timeout ~20 s (0x8000 * 0.625 ms)
+        stack.gap_setup(CLASS_OF_DEVICE, 0x8000, &self.setup.local_name);
         // L2CAP before any profile: it registers with HCI for Connection
         // Complete events
         stack.l2cap_init();
@@ -739,10 +748,7 @@ impl HostApp {
         stack.avrcp_init();
         // Controller category 2 (monitor / amplifier): our CT sends absolute
         // volume; target category 1 (player): the headphones' buttons
-        stack.sdp_register_records(
-            AVRCP_FEATURE_MASK_CATEGORY_MONITOR_OR_AMPLIFIER,
-            AVRCP_FEATURE_MASK_CATEGORY_PLAYER_OR_RECORDER,
-        );
+        stack.sdp_register_records(AVRCP_FEATURE_MASK_CATEGORY_MONITOR_OR_AMPLIFIER, TARGET_FEATURES);
         self.register_endpoints(stack);
         // Battery level: HFP's service level connection; with voice
         // (headset microphone, developer mode) also the audio connection
@@ -3096,6 +3102,11 @@ impl App for HostApp {
             }
             return;
         }
+        // The A2DP sink tool's media packets
+        if source == Source::SinkMedia {
+            self.sink.on_media(channel as u8, packet);
+            return;
+        }
         // LE Audio's ISO data (a headset microphone) as well as its events
         if source == Source::Iso {
             if let Some(le) = self.le.as_mut() {
@@ -3131,8 +3142,29 @@ impl App for HostApp {
                     }
                 }
             }
-            Source::A2dp => self.handle_a2dp(stack, packet),
-            Source::AvdtpSink => self.handle_sep(packet),
+            Source::A2dp => {
+                // The A2DP sink tool's connections are not the source role's:
+                // every A2DP event has its cid at byte 3. While the tool is
+                // on, a connection a device opens is the tool's; the source
+                // role's is the one BlueCaster opened (establish)
+                let cid = le16(packet, 3).unwrap_or(0);
+                if self.sink.on()
+                    && subevent(packet) == Some(A2DP_SUBEVENT_SIGNALING_CONNECTION_ESTABLISHED)
+                    && cid != self.a2dp_cid
+                {
+                    self.sink.claim(cid);
+                }
+                if self.sink.owns(cid) {
+                    tracing::trace!("A2DP sink: source role event {:02X?} of its connection ignored", packet.get(2));
+                } else {
+                    self.handle_a2dp(stack, packet)
+                }
+            }
+            Source::AvdtpSink => {
+                if !self.sink.on_avdtp(stack, packet) {
+                    self.handle_sep(packet);
+                }
+            }
             Source::Hfp => {
                 if event_type(packet) == Some(HCI_EVENT_HFP_META) {
                     self.handle_hfp(stack, packet)
@@ -3145,10 +3177,14 @@ impl App for HostApp {
                     self.hid.on_event(stack, packet)
                 }
             }
-            Source::Rfcomm | Source::Sco | Source::L2capCbm | Source::L2capClassic => {}
+            Source::Rfcomm | Source::Sco | Source::L2capCbm | Source::L2capClassic | Source::SinkMedia => {}
             Source::Avrcp | Source::AvrcpController | Source::AvrcpTarget => {
                 if event_type(packet) == Some(HCI_EVENT_AVRCP_META) {
-                    self.handle_avrcp(stack, packet)
+                    if self.sink.takes_avrcp(packet, self.remote_addr) {
+                        self.sink.on_avrcp(stack, source, packet)
+                    } else {
+                        self.handle_avrcp(stack, packet)
+                    }
                 }
             }
             // LE (only after Stack::le_init)
@@ -3200,6 +3236,7 @@ impl App for HostApp {
             TIMER_LINK_COMMAND => self.link_command_timeout(stack),
             TIMER_ESCO_WATCH => self.esco_tick(stack),
             TIMER_STALL_WATCH => self.stall_tick(stack),
+            crate::sink::TIMER_SINK_VISIBLE => self.sink.visible_timeout(stack),
             TIMER_HID_LEDS => {
                 self.hid_leds_tick(stack);
                 stack.timer_start(TIMER_HID_LEDS, crate::hid::LEDS_TICK_MS);

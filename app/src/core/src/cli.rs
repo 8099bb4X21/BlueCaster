@@ -73,7 +73,8 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
                         best one it offers (as the app does), instead of an error
   --force-codec         a codec -c the device does not offer is asked for anyway
   --unlisted-options    the codec's settings beyond what the device lists
-  -m <mode>             capture: loopback (default), virtual, app
+  -m <mode>             capture: loopback (default), virtual, app, bluetooth (with
+                        --a2dp-sink: what the sink receives; in place of --test-tone)
   --audio-device <id>   render device for -m virtual
   --app <exe>           executable for -m app
   --rate <hz>           capture sample rate (default: 48 kHz, or the best the device lists)
@@ -238,6 +239,21 @@ Keyboards and mice (experimental):
                         Prints 'hid check waiting', then 'hid check
                         confirmed' or 'hid check removed <reason>'
 
+A2DP sink (developer tool):
+  --a2dp-sink           the PC as a Bluetooth speaker: discoverable for a few
+                        minutes, a phone or another PC connects and plays to
+                        the default output (or --audio-device's), until
+                        --duration or Ctrl+C. Prints 'sink: <state>' lines
+  --sink-output <path>  with --a2dp-sink: write what is played to this stereo
+                        WAV file instead
+                        With -d or --auracast and -m bluetooth, the stream sends
+                        what the sink receives (not played on the PC meanwhile)
+  --sink-adapter <id>   with --a2dp-sink: receive on this second adapter (its
+                        instance ID, as -u takes it) in a process of its own
+  --sink-hci-tcp <host:port>
+                        with --a2dp-sink: receive on a second virtual
+                        controller (tools/emu) in a process of its own
+
 Development / testing:
   --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
   --hci-capture <path>  HCI capture (.pklg) of the whole run: no audio, addresses,
@@ -382,6 +398,12 @@ struct Args {
     le: LeArgs,
     hid: HidArgs,
     asha: AshaArgs,
+    /// --a2dp-sink: the A2DP sink tool, and --sink-output's WAV file
+    sink: bool,
+    sink_output: Option<String>,
+    /// --sink-adapter / --sink-hci-tcp: the tool on a second adapter
+    sink_adapter: Option<String>,
+    sink_hci_tcp: Option<String>,
 }
 
 /// Hearing aids (ASHA, a proof of concept) options
@@ -559,6 +581,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
         le: LeArgs::default(),
         hid: HidArgs::default(),
         asha: AshaArgs::default(),
+        sink: false,
+        sink_output: None,
+        sink_adapter: None,
+        sink_hci_tcp: None,
     };
     let mut it = args.iter().peekable();
     let value = |it: &mut std::iter::Peekable<std::slice::Iter<String>>, name: &str| {
@@ -705,6 +731,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--script" => a.script = Some(value(&mut it, "--script")?.into()),
             "--allow-writes" => a.allow_writes = true,
+            "--a2dp-sink" => a.sink = true,
+            "--sink-output" => a.sink_output = Some(value(&mut it, "--sink-output")?),
+            "--sink-adapter" => a.sink_adapter = Some(value(&mut it, "--sink-adapter")?),
+            "--sink-hci-tcp" => a.sink_hci_tcp = Some(value(&mut it, "--sink-hci-tcp")?),
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
             "--hci-capture" => a.hci_capture = Some(value(&mut it, "--hci-capture")?.into()),
             "--hci-capture-keep" => {
@@ -998,6 +1028,9 @@ pub fn run(args: &[String]) -> i32 {
         },
         tx,
     ));
+    // --sink-hci-tcp: the tool's own process on the emulator's second
+    // virtual controller (also for sink.start over --ipc)
+    service.set_sink_tcp(a.sink_hci_tcp.clone());
     if a.ipc {
         serve_ipc(service.clone());
     }
@@ -1010,6 +1043,14 @@ pub fn run(args: &[String]) -> i32 {
     // a stream started in headset mode would
     if a.headset_mic_toggle.is_some() {
         service.set_voice_offered(true);
+    }
+
+    // With a broadcast, the tool runs beside it (le_broadcast)
+    if a.sink && a.device.is_none() && a.le.broadcast.is_none() {
+        let code = sink_run(&a, &service, &running);
+        service.shutdown();
+        capture.stop();
+        return code;
     }
 
     if let Some(secs) = a.hid.test {
@@ -1249,7 +1290,9 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     bluecaster_core::measure::set_signal(a.test_signal);
-    let source = if a.test_tone {
+    let source = if a.mode == "bluetooth" {
+        SourceRequest::Received
+    } else if a.test_tone {
         SourceRequest::TestTone
     } else {
         match a.mode.as_str() {
@@ -1307,6 +1350,14 @@ pub fn run(args: &[String]) -> i32 {
 
     let mut code = 0;
     let mut request = request;
+    // --a2dp-sink with -d: the sink tool beside the stream
+    if a.sink {
+        if let Err(e) = service.sink_start(sink_output(&a), sink_place(&a)) {
+            eoutln!("The A2DP sink did not start: {e}");
+            return stop(1);
+        }
+        print_sink_on(&service);
+    }
     for session in 1..=a.sessions {
         if session > 1 && a.restart {
             // Restart Bluetooth, as the Adapters page does: the session
@@ -1357,6 +1408,10 @@ pub fn run(args: &[String]) -> i32 {
         if !duration_reached || code != 0 {
             break;
         }
+    }
+    if a.sink {
+        print_sink_totals(service.sink_status().as_ref());
+        service.sink_stop();
     }
     service.shutdown();
     capture.stop();
@@ -1496,7 +1551,11 @@ fn stream_session(
             Ok(ServiceEvent::Adapter(_)) => {}
             // Keyboards and mice have their own mode (--hid-test)
             Ok(
-                ServiceEvent::HidDevices | ServiceEvent::HidPasskey | ServiceEvent::HidCheck | ServiceEvent::HidHealth,
+                ServiceEvent::HidDevices
+                | ServiceEvent::HidPasskey
+                | ServiceEvent::HidCheck
+                | ServiceEvent::HidHealth
+                | ServiceEvent::Sink,
             ) => {}
             // --ipc: the clients get the button
             Ok(ServiceEvent::Button(b)) => {
@@ -1618,6 +1677,123 @@ fn parse_hid_le_address(s: &str) -> Option<bt_host::LeAddr> {
 /// --hid-test: Bluetooth with keyboards and mice forced on and nothing
 /// streamed; a count line a second, then a final one. Counts only: nothing
 /// of what was typed or moved, and no address.
+/// --a2dp-sink: the A2DP sink tool until --duration (counted from the
+/// first packet; without one until Ctrl+C), its state printed whenever it
+/// changes, the counts at the end
+fn sink_output(a: &Args) -> bluecaster_core::sink::SinkOutput {
+    match &a.sink_output {
+        Some(path) => bluecaster_core::sink::SinkOutput::Wav(path.into()),
+        None => bluecaster_core::sink::SinkOutput::Device(a.audio_device.clone()),
+    }
+}
+
+/// The sink's counts at the end of a run (run_test.py reads this line)
+fn print_sink_totals(s: Option<&ipc::SinkState>) {
+    match s {
+        Some(s) => outln!(
+            "sink: totals: codec {}, {} packets, {} lost, {} errors, {} late",
+            s.codec.as_deref().unwrap_or("-"),
+            s.packets,
+            s.lost,
+            s.errors,
+            s.late
+        ),
+        None => outln!("sink: totals: the tool was not on"),
+    }
+    if let Some(s) = s {
+        outln!("sink: {}", sink_drift_text(s));
+    }
+}
+
+/// The playback's figures beside the counts: the clock correction in
+/// effect, the buffer, and audio dropped or played as silence
+fn sink_drift_text(s: &ipc::SinkState) -> String {
+    format!(
+        "drift {}, buffer {}, {} dropped frames",
+        s.drift_ppm.map_or_else(|| "-".to_string(), |p| format!("{p:+} ppm")),
+        s.buffer_ms.map_or_else(|| "-".to_string(), |b| format!("{b} ms")),
+        s.dropped_frames
+    )
+}
+
+/// --sink-adapter / --sink-hci-tcp: on a second adapter, else on the stack
+/// of the stream
+fn sink_place(a: &Args) -> bluecaster_core::sink::SinkPlace {
+    match (&a.sink_adapter, &a.sink_hci_tcp) {
+        (Some(id), _) => bluecaster_core::sink::SinkPlace::from_id(id),
+        // Any adapter: Service::set_sink_tcp makes it the virtual one
+        (None, Some(addr)) => bluecaster_core::sink::SinkPlace::from_id(addr),
+        (None, None) => bluecaster_core::sink::SinkPlace::Shared,
+    }
+}
+
+/// The tool is on (run_test.py waits for this line, and reads the process
+/// id of the second adapter's process)
+fn print_sink_on(service: &Service) {
+    match service.sink_child_pid() {
+        Some(pid) => outln!("sink: on, discoverable, second adapter process {pid}"),
+        None => outln!("sink: on, discoverable"),
+    }
+}
+
+fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
+    if let Err(e) = service.sink_start(sink_output(a), sink_place(a)) {
+        eoutln!("The A2DP sink did not start: {e}");
+        return 1;
+    }
+    print_sink_on(service);
+    let mut last = String::new();
+    let mut since: Option<Instant> = None;
+    let mut last_stats: Option<Instant> = None;
+    let mut status = None;
+    while running.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(100));
+        status = service.sink_status();
+        let Some(s) = status.as_ref() else {
+            eoutln!("sink: the tool ended");
+            return 1;
+        };
+        let line = format!(
+            "connected {}, codec {}, {}{}",
+            s.connected,
+            s.codec.as_deref().unwrap_or("-"),
+            if s.streaming { "streaming" } else { "not streaming" },
+            s.volume.map(|v| format!(", volume {v}%")).unwrap_or_default()
+        );
+        if line != last {
+            outln!("sink: {line}");
+            last = line;
+        }
+        if since.is_none() && s.packets > 0 {
+            since = Some(Instant::now());
+        }
+        // Once a second while a stream runs: the counts and the drift
+        if s.streaming && last_stats.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(1)) {
+            last_stats = Some(Instant::now());
+            outln!(
+                "sink: stats: {} packets, {} lost, {} errors, {} late, {}",
+                s.packets,
+                s.lost,
+                s.errors,
+                s.late,
+                sink_drift_text(s)
+            );
+        }
+        if let (Some(t), Some(d)) = (since, a.duration)
+            && t.elapsed() >= Duration::from_secs(d)
+        {
+            outln!(
+                "
+--duration {d} s reached"
+            );
+            break;
+        }
+    }
+    print_sink_totals(status.as_ref());
+    service.sink_stop();
+    0
+}
+
 fn hid_test(a: &Args, service: &Service, secs: u64, running: &AtomicBool) -> i32 {
     let devices: Vec<[u8; 6]> = a.hid.devices.iter().filter_map(|d| parse_device_address(d)).collect();
     let le_devices: Vec<bt_host::LeAddr> = a.hid.le_devices.iter().filter_map(|d| parse_hid_le_address(d)).collect();
@@ -2164,7 +2340,9 @@ fn le_source(a: &Args) -> SourceRequest {
         bluecaster_core::matrix_mix::handle(bluecaster_core::matrix_mix::Target::Auracast).set(Default::default());
         println!("Auracast mixer: auto (for --test-tone-quad; the saved one is left as it is)");
     }
-    if a.test_tone {
+    if a.mode == "bluetooth" {
+        SourceRequest::Received
+    } else if a.test_tone {
         SourceRequest::TestTone
     } else if a.mode == "virtual" && !a.audio_device.is_empty() {
         SourceRequest::VirtualDevice { id: a.audio_device.clone(), name: a.audio_device.clone(), auto_switch: false }
@@ -2240,10 +2418,27 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
             }
         }
     }
+    // --a2dp-sink: the sink tool beside the broadcast, once its stack runs
+    if a.sink {
+        let until = Instant::now() + Duration::from_secs(15);
+        while service.host().is_none() && Instant::now() < until && running.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if let Err(e) = service.sink_start(sink_output(a), sink_place(a)) {
+            eoutln!("The A2DP sink did not start: {e}");
+            code = 1;
+        } else {
+            print_sink_on(service);
+        }
+    }
     let receiver = bluecaster_core::receiver::ReceiverClient::new();
     stream_session(a, service, rx, running, &receiver, None, &mut code);
     if let Some(a) = assistants {
         a.stop();
+    }
+    if a.sink {
+        print_sink_totals(service.sink_status().as_ref());
+        service.sink_stop();
     }
     if let Some(host) = service.host() {
         le_print_stats(&host);

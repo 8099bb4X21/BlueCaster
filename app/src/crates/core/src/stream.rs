@@ -161,10 +161,11 @@ impl StreamRequest {
     }
 
     /// Whether a session capturing `source` mutes the default output device
-    /// (not for the test tone or a recording device: nothing it plays is
-    /// the stream's)
+    /// (not for the test tone, a recording device or the received audio:
+    /// nothing it plays is the stream's)
     pub fn mutes_output(&self, source: &SourceRequest) -> bool {
-        self.mute_output && !matches!(source, SourceRequest::TestTone | SourceRequest::InputDevice { .. })
+        self.mute_output
+            && !matches!(source, SourceRequest::TestTone | SourceRequest::InputDevice { .. } | SourceRequest::Received)
     }
 }
 
@@ -172,7 +173,8 @@ impl StreamRequest {
 /// device (issue #193). A virtual or output device with auto_switch is made
 /// the Windows default output while the session runs (issue #86).
 /// InputDevice: a recording device (microphone, line in), recorded as it is
-/// (developer mode, the Auracast tab).
+/// (developer mode, the Auracast tab). Received: what the A2DP sink tool
+/// receives from a phone or another PC (developer mode).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceRequest {
     SystemLoopback,
@@ -181,6 +183,7 @@ pub enum SourceRequest {
     InputDevice { id: String, name: String },
     Application { exe: String },
     TestTone,
+    Received,
 }
 
 impl SourceRequest {
@@ -212,6 +215,7 @@ impl SourceRequest {
             SourceRequest::InputDevice { name, .. } => ("input", name.clone()),
             SourceRequest::Application { exe } => ("app", exe.clone()),
             SourceRequest::TestTone => ("tone", String::new()),
+            SourceRequest::Received => ("bluetooth", String::new()),
         };
         SourceInfo { kind, name, waiting: false }
     }
@@ -226,6 +230,7 @@ impl std::fmt::Display for SourceRequest {
             SourceRequest::InputDevice { name, .. } => write!(f, "recording device {}", crate::diag::quoted(name)),
             SourceRequest::Application { exe } => write!(f, "app {exe}"),
             SourceRequest::TestTone => f.write_str("test tone"),
+            SourceRequest::Received => f.write_str("Bluetooth receive"),
         }
     }
 }
@@ -839,6 +844,7 @@ impl ActiveSource {
 fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSource, Capture)>, Msg> {
     let source = match request {
         SourceRequest::TestTone => crate::measure::tone_source(),
+        SourceRequest::Received => Source::Received,
         SourceRequest::SystemLoopback => Source::SystemLoopback,
         SourceRequest::VirtualDevice { id, .. } => {
             if id.is_empty() {

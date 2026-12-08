@@ -636,6 +636,9 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     f.tws = b.tws;
     f.measure = b.measure;
     f.services = b.services;
+    // Only shows the screen; turning the tool on needs an administrator
+    // (sink.start)
+    f.a2dp_sink = b.a2dp_sink;
     m
 }
 
@@ -1612,7 +1615,8 @@ pub struct BroadcastStream {
 
 /// The source of a broadcast (stream.start_broadcast, auracast.set_source):
 /// "tone", "loopback" (also empty), "output" / "virtual" (the loopback of
-/// the output device `id`) or "input" (the recording device `id`). None:
+/// the output device `id`), "input" (the recording device `id`) or
+/// "bluetooth" (what the A2DP sink tool receives). None:
 /// "app", which the broadcast refuses itself (error.le_audio_capture).
 pub fn broadcast_source(
     kind: &str,
@@ -1632,6 +1636,7 @@ pub fn broadcast_source(
     };
     Ok(Some(match kind.as_str() {
         "tone" => SourceRequest::TestTone,
+        "bluetooth" => SourceRequest::Received,
         "" | "loopback" => SourceRequest::SystemLoopback,
         "output" | "virtual" => {
             device("output device")?;
@@ -2711,6 +2716,7 @@ impl CoreState {
             // Where main.rs has the log files written
             log_dir: if service_mode { String::new() } else { paths::log_dir(&dir).display().to_string() },
             service_mode,
+            sink: None,
             capture: None,
             // Set by logging::init, first thing in main
             clock_ms: crate::logging::hub().clock(),
@@ -2853,6 +2859,7 @@ impl CoreState {
                     s.hid_rolled_back = rolled_back.clone();
                 }
                 Event::HidHealth(h) => s.hid_health = h.clone(),
+                Event::Sink(v) => s.sink = v.clone(),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -3326,6 +3333,14 @@ impl CoreState {
                 let h = to_ipc_hid_health(&self.service);
                 if h != s.hid_health {
                     self.publish(Event::HidHealth(h));
+                }
+                return;
+            }
+            // The A2DP sink tool (developer mode)
+            ServiceEvent::Sink => {
+                let v = self.service.sink_status();
+                if v != s.sink {
+                    self.publish(Event::Sink(v));
                 }
                 return;
             }
@@ -5827,6 +5842,28 @@ impl CoreState {
                 }))
                 .await
             }
+            Method::SinkStart { output, adapter } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| {
+                    // Beside a stream to headphones: on the same stack, or on
+                    // a second adapter in a process of its own
+                    let output = bluecaster_core::sink::SinkOutput::Device(output);
+                    let place = bluecaster_core::sink::SinkPlace::from_id(&adapter);
+                    me.service
+                        .sink_start(output, place)
+                        .map_err(|m| ErrorInfo { code: "sink.failed".into(), message: msg(&m) })?;
+                    Ok(json(&me.service.sink_status()))
+                }))
+                .await
+            }
+            Method::SinkStop => {
+                blocking(Box::new(move |me| {
+                    me.service.sink_stop();
+                    Ok(Value::Null)
+                }))
+                .await
+            }
+            Method::SinkStatus => Ok(json(&self.service.sink_status())),
             Method::ReceiverConnect { target } => {
                 let target = if target.trim().is_empty() { receiver::AUTO.to_string() } else { target.trim().into() };
                 if receiver::split_target(&target).is_none() {
@@ -6270,6 +6307,7 @@ mod tests {
         assert_eq!(source("tone", None, None).unwrap(), SourceRequest::TestTone);
         assert_eq!(source("loopback", None, None).unwrap(), SourceRequest::SystemLoopback);
         assert_eq!(source("", None, None).unwrap(), SourceRequest::SystemLoopback);
+        assert_eq!(source("bluetooth", None, None).unwrap(), SourceRequest::Received);
         let output = SourceRequest::OutputDevice { id: "{spk}".into(), name: "Speakers".into(), auto_switch: false };
         assert_eq!(source("output", Some("{spk}"), Some("Speakers")).unwrap(), output);
         // An older client's virtual device: the same loopback, the default output left alone

@@ -562,6 +562,9 @@ pub enum ServiceEvent {
     /// The self-test of the path to Windows has a new result
     /// ([`Service::hid_health`])
     HidHealth,
+    /// The A2DP sink tool's state changed, or a second passed while it is
+    /// on ([`Service::sink_status`])
+    Sink,
 }
 
 /// Headset mode switched for the running classic stream
@@ -827,6 +830,11 @@ pub(crate) struct Inner {
     /// options it supports" off / on ([`Service::change_unlisted`]); None
     /// while none is set up
     unlisted_keeps: Mutex<Option<[bool; 2]>>,
+    /// The A2DP sink tool (developer mode)
+    pub(crate) sink: crate::sink::SinkTool,
+    /// The emulator's second virtual controller for the tool's own process
+    /// (--sink-hci-tcp)
+    sink_tcp: Mutex<Option<String>>,
 }
 
 impl Inner {
@@ -1208,8 +1216,16 @@ impl Inner {
         let transport = match (&self.opts.hci_tcp, sharing) {
             (Some(addr), _) => TransportConfig::Tcp(addr.clone()),
             (None, Some((adapter, peers))) => TransportConfig::SharedRadio { adapter, peers },
-            // bt-host adds the adapters it knows to `known`
-            (None, None) => TransportConfig::Usb(self.opts.usb.clone()),
+            // bt-host adds the adapters it knows to `known`; never the A2DP
+            // sink tool's own adapter (developer mode)
+            (None, None) => {
+                let mut usb = self.opts.usb.clone();
+                if let Some(own) = self.sink.own_adapter() {
+                    tracing::info!("adapter: the A2DP sink tool's own adapter is left to it");
+                    usb.excluded.push(own);
+                }
+                TransportConfig::Usb(usb)
+            }
         };
         let mut c = HostConfig::new(transport);
         c.link_key_file = Some(crate::paths::link_keys_file(&self.opts.config_dir));
@@ -1451,6 +1467,13 @@ impl Inner {
                     HostEvent::ConnectionLost | HostEvent::TransportFailed => {
                         tracing::debug!("host event: {e:?}");
                     }
+                    // The A2DP sink tool (developer mode): its decode thread
+                    // reports the state it changed to
+                    HostEvent::Sink => {
+                        if let Some(inner) = weak.upgrade() {
+                            inner.send_event(ServiceEvent::Sink);
+                        }
+                    }
                     // The headset microphone: the session acts on it
                     HostEvent::Voice(v) => {
                         tracing::debug!("host event: voice {v:?}");
@@ -1555,6 +1578,10 @@ impl Inner {
                 tracing::info!("keeping BTstack: {} connected to the PC by itself on it", bt_host::addr_str(&device));
             } else if streamed && link_is_fresh(h.link_age(device)) {
                 tracing::info!("keeping BTstack: the link to {} just came up", bt_host::addr_str(&device));
+            } else if streamed && self.sink.runs_on(&h) {
+                // The A2DP sink tool (developer mode) receives on it: a new
+                // stack would end it
+                tracing::info!("keeping BTstack: the A2DP sink tool runs on it");
             } else if streamed && self.hid_links_up() {
                 // Untested on hardware: the stutter of issue #84 may come
                 // back on this kept stack (docs/hid-host-dev.md)
@@ -2038,6 +2065,8 @@ impl Service {
             scanning: AtomicBool::new(false),
             le_stream: Mutex::new(None),
             apple: Mutex::new(None),
+            sink: Default::default(),
+            sink_tcp: Mutex::new(None),
             le_support: Mutex::new(None),
             streamed: AtomicBool::new(false),
             waiting: AtomicBool::new(false),
@@ -2249,6 +2278,76 @@ impl Service {
     /// needed: the command line's LE Audio flow
     pub fn ensure_host(&self) -> Result<Arc<BtHost>, Msg> {
         self.inner.ensure_host()
+    }
+
+    /// Turns the A2DP sink tool on (developer mode; [`crate::sink`]), or
+    /// plays to `output` from now on. It runs beside a stream to
+    /// headphones, on the same stack; a new stack ends it.
+    /// `place`: on a second adapter the tool runs in a process of its own
+    /// ([`crate::sink_child`]), and this core's stack keeps off that
+    /// adapter meanwhile.
+    pub fn sink_start(&self, output: crate::sink::SinkOutput, place: crate::sink::SinkPlace) -> Result<(), Msg> {
+        let r = match place {
+            crate::sink::SinkPlace::Shared => {
+                let host = self.inner.ensure_host()?;
+                self.inner
+                    .sink
+                    .start(host, output, self.inner.event_sender())
+                    .map_err(|e| Msg::with("ipc.error.failed", &[&e]))
+            }
+            crate::sink::SinkPlace::Adapter(id) => {
+                let spec = self.sink_child_spec(&id)?;
+                self.inner.sink.start_child(spec, output, self.inner.event_sender())
+            }
+        };
+        self.inner.send_event(ServiceEvent::Sink);
+        r
+    }
+
+    /// The tool's own process for the adapter `id`: the emulator's second
+    /// virtual controller ([`Service::set_sink_tcp`]), else the USB adapter
+    /// unless this core's stack uses it
+    fn sink_child_spec(&self, id: &str) -> Result<crate::sink_child::ChildSpec, Msg> {
+        use crate::sink_child::{ChildSpec, ChildTransport};
+        let config_dir = self.inner.opts.config_dir.clone();
+        if let Some(addr) = self.inner.sink_tcp.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Ok(ChildSpec { transport: ChildTransport::Tcp(addr), config_dir });
+        }
+        // A virtual controller of the emulator: no USB adapter beside it
+        if self.inner.opts.hci_tcp.is_some() {
+            return Err(Msg::new("error.sink_adapter_unavailable"));
+        }
+        let headphones = self.settings().adapter_id;
+        // The adapter this core's stack has open (the process's last open)
+        let running = self.host().and_then(|_| hci_transport::usb::last_opened_instance());
+        if headphones.trim().eq_ignore_ascii_case(id) || running.is_some_and(|r| r.eq_ignore_ascii_case(id)) {
+            return Err(Msg::new("error.sink_adapter_in_use"));
+        }
+        Ok(ChildSpec { transport: ChildTransport::Usb(id.to_string()), config_dir })
+    }
+
+    /// The emulator's second virtual controller for the tool's own process
+    /// (the command line's --sink-hci-tcp): any adapter asked for is it
+    pub fn set_sink_tcp(&self, addr: Option<String>) {
+        *self.inner.sink_tcp.lock().unwrap_or_else(|e| e.into_inner()) = addr;
+    }
+
+    /// The process id of the tool's own process, while it runs
+    pub fn sink_child_pid(&self) -> Option<u32> {
+        self.inner.sink.child_pid()
+    }
+
+    /// Turns the A2DP sink tool off (nothing when it is off)
+    pub fn sink_stop(&self) {
+        if self.inner.sink.on() {
+            self.inner.sink.stop();
+            self.inner.send_event(ServiceEvent::Sink);
+        }
+    }
+
+    /// The A2DP sink tool's state; None while it is off
+    pub fn sink_status(&self) -> Option<ipc::SinkState> {
+        self.inner.sink.status()
     }
 
     /// Stops the stack, releasing the adapter (e.g. before its driver is
@@ -3164,6 +3263,8 @@ impl Service {
     /// Stops streaming and the stack (the adapter is released)
     pub fn shutdown(&self) {
         self.inner.hid.hold();
+        // The A2DP sink tool's own process ends with the core
+        self.inner.sink.stop();
         self.stop_streaming();
         self.inner.shutdown_host();
     }
