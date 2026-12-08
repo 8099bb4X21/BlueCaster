@@ -753,6 +753,12 @@ impl Settings {
         self.debug_mode && self.dev_features.developer_codecs
     }
 
+    /// More headphones (Developer > Tools): further headphones may be added
+    /// to a stream
+    pub fn multi_output(&self) -> bool {
+        self.debug_mode && self.dev_features.multi_output
+    }
+
     /// The experimental AFH blend modes run (else they run as Auto)
     pub fn afh_blend(&self) -> bool {
         self.debug_mode && self.dev_features.afh_blend

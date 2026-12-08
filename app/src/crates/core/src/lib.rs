@@ -28,6 +28,7 @@ pub mod media_eq;
 pub mod messages;
 mod mic_test;
 pub mod migrate;
+pub mod multi_out;
 pub mod paths;
 pub mod profiles;
 mod service;

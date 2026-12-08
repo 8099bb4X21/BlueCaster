@@ -179,6 +179,8 @@ pub(crate) struct HostApp {
     pub hid: crate::hid::HidHost,
     /// The A2DP sink tool (developer mode): off unless the core turns it on
     pub sink: crate::sink::Sink,
+    /// More headphones (developer mode): further A2DP source connections
+    pub outputs: crate::outputs::Outputs,
     pub streaming: bool,
     /// Codec of the configured stream (RTP or not)
     pub stream_codec: Option<CodecKind>,
@@ -259,11 +261,66 @@ pub(crate) struct HostApp {
     stall: crate::stall_watch::StallWatch,
 }
 
+/// The SET_CONFIGURATION of `config` from the local endpoint `local` on the
+/// A2DP connection `cid` (the stream's, or a further headphone's,
+/// [`crate::outputs`]); BTstack's request status
+pub(crate) fn send_config(stack: &Stack, cid: u16, local: u8, config: &Configuration) -> u8 {
+    match &config.request {
+        ConfigRequest::Sbc {
+            sampling_frequency,
+            channel_mode,
+            blocks,
+            subbands,
+            allocation,
+            min_bitpool,
+            max_bitpool,
+        } => stack.a2dp_set_config_sbc(
+            cid,
+            local,
+            config.remote_seid,
+            *sampling_frequency,
+            match channel_mode {
+                ChannelMode::Mono => AVDTP_CHANNEL_MODE_MONO,
+                ChannelMode::DualChannel => AVDTP_CHANNEL_MODE_DUAL_CHANNEL,
+                ChannelMode::Stereo => AVDTP_CHANNEL_MODE_STEREO,
+                ChannelMode::JointStereo => AVDTP_CHANNEL_MODE_JOINT_STEREO,
+            },
+            match blocks {
+                4 => AVDTP_SBC_BLOCK_LENGTH_4,
+                8 => AVDTP_SBC_BLOCK_LENGTH_8,
+                12 => AVDTP_SBC_BLOCK_LENGTH_12,
+                _ => AVDTP_SBC_BLOCK_LENGTH_16,
+            },
+            if *subbands == 4 { AVDTP_SBC_SUBBANDS_4 } else { AVDTP_SBC_SUBBANDS_8 },
+            match allocation {
+                Allocation::Loudness => AVDTP_SBC_ALLOCATION_METHOD_LOUDNESS,
+                Allocation::Snr => AVDTP_SBC_ALLOCATION_METHOD_SNR,
+            },
+            *min_bitpool,
+            *max_bitpool,
+        ),
+        ConfigRequest::Aac { object_type, sampling_frequency, channels, bit_rate, vbr } => stack.a2dp_set_config_aac(
+            cid,
+            local,
+            config.remote_seid,
+            match object_type {
+                AacObjectType::Mpeg2Lc => AVDTP_AAC_MPEG2_LC,
+                AacObjectType::Mpeg4Lc => AVDTP_AAC_MPEG4_LC,
+            },
+            *sampling_frequency,
+            *channels,
+            *bit_rate,
+            *vbr,
+        ),
+        ConfigRequest::Vendor(info) => stack.a2dp_set_config_other(cid, local, config.remote_seid, info),
+    }
+}
+
 /// Why the signaling connection failed. Page timeout, or a device that never
 /// took the connection: no answer. Connection / L2CAP RTX timeout, a
 /// connection BTstack gave up on, or an SDP query cut off: the link came up
 /// and then carried nothing.
-fn signaling_failure(status: u8) -> ConnectFailure {
+pub(crate) fn signaling_failure(status: u8) -> ConnectFailure {
     match status {
         ERROR_CODE_PAGE_TIMEOUT | ERROR_CODE_CONNECTION_ACCEPT_TIMEOUT_EXCEEDED => ConnectFailure::NoAnswer,
         L2CAP_CONNECTION_RESPONSE_RESULT_REFUSED_SECURITY
@@ -353,6 +410,7 @@ impl HostApp {
             voice: Default::default(),
             hid,
             sink: Default::default(),
+            outputs: Default::default(),
             streaming: false,
             stream_codec: None,
             endpoints: HashMap::new(),
@@ -1019,6 +1077,9 @@ impl HostApp {
         self.local_seid = local;
         self.remote_seid = config.remote_seid;
         self.stream_codec = Some(config.kind);
+        // A sink's delay report, if any, follows the configuration: it can
+        // come before the stream is open (STREAM_ESTABLISHED)
+        self.stats.set_sink_delay(None);
         self.esco.reconfigured();
         // Another stream setting (chosen by hand): the bit rate asked for
         // again, lowered only after the next voice link
@@ -1033,56 +1094,7 @@ impl HostApp {
             config.kind,
             config.request
         );
-        let status = match &config.request {
-            ConfigRequest::Sbc {
-                sampling_frequency,
-                channel_mode,
-                blocks,
-                subbands,
-                allocation,
-                min_bitpool,
-                max_bitpool,
-            } => stack.a2dp_set_config_sbc(
-                cid,
-                local,
-                config.remote_seid,
-                *sampling_frequency,
-                match channel_mode {
-                    ChannelMode::Mono => AVDTP_CHANNEL_MODE_MONO,
-                    ChannelMode::DualChannel => AVDTP_CHANNEL_MODE_DUAL_CHANNEL,
-                    ChannelMode::Stereo => AVDTP_CHANNEL_MODE_STEREO,
-                    ChannelMode::JointStereo => AVDTP_CHANNEL_MODE_JOINT_STEREO,
-                },
-                match blocks {
-                    4 => AVDTP_SBC_BLOCK_LENGTH_4,
-                    8 => AVDTP_SBC_BLOCK_LENGTH_8,
-                    12 => AVDTP_SBC_BLOCK_LENGTH_12,
-                    _ => AVDTP_SBC_BLOCK_LENGTH_16,
-                },
-                if *subbands == 4 { AVDTP_SBC_SUBBANDS_4 } else { AVDTP_SBC_SUBBANDS_8 },
-                match allocation {
-                    Allocation::Loudness => AVDTP_SBC_ALLOCATION_METHOD_LOUDNESS,
-                    Allocation::Snr => AVDTP_SBC_ALLOCATION_METHOD_SNR,
-                },
-                *min_bitpool,
-                *max_bitpool,
-            ),
-            ConfigRequest::Aac { object_type, sampling_frequency, channels, bit_rate, vbr } => stack
-                .a2dp_set_config_aac(
-                    cid,
-                    local,
-                    config.remote_seid,
-                    match object_type {
-                        AacObjectType::Mpeg2Lc => AVDTP_AAC_MPEG2_LC,
-                        AacObjectType::Mpeg4Lc => AVDTP_AAC_MPEG4_LC,
-                    },
-                    *sampling_frequency,
-                    *channels,
-                    *bit_rate,
-                    *vbr,
-                ),
-            ConfigRequest::Vendor(info) => stack.a2dp_set_config_other(cid, local, config.remote_seid, info),
-        };
+        let status = send_config(stack, cid, local, config);
         tracing::debug!("set configuration: request status 0x{status:02X}");
         status
     }
@@ -1881,7 +1893,7 @@ impl HostApp {
                     let _ = self.events.send(HostEvent::ConnectionLost);
                 }
             }
-            HCI_EVENT_A2DP_META => self.handle_a2dp(stack, p),
+            HCI_EVENT_A2DP_META if !self.outputs.owns(le16(p, 3).unwrap_or(0)) => self.handle_a2dp(stack, p),
             HCI_EVENT_AVRCP_META => self.handle_avrcp(stack, p),
             _ => {}
         }
@@ -2399,8 +2411,6 @@ impl HostApp {
                     self.local_seid,
                     self.remote_seid
                 );
-                // A sink's delay report, if any, follows the configuration
-                self.stats.set_sink_delay(None);
                 self.shared.update(|s| {
                     s.media_mtu = mtu;
                     s.stream_done = Some(true);
@@ -3143,6 +3153,12 @@ impl App for HostApp {
                 }
             }
             Source::A2dp => {
+                // A further headphone's connection (more headphones,
+                // developer mode): its own handling
+                let limit = self.controls.media_payload_limit.load(Ordering::Acquire) as u16;
+                if self.outputs.on_a2dp(stack, packet, limit) {
+                    return;
+                }
                 // The A2DP sink tool's connections are not the source role's:
                 // every A2DP event has its cid at byte 3. While the tool is
                 // on, a connection a device opens is the tool's; the source
@@ -3161,12 +3177,16 @@ impl App for HostApp {
                 }
             }
             Source::AvdtpSink => {
-                if !self.sink.on_avdtp(stack, packet) {
+                if !self.outputs.on_avdtp(packet) && !self.sink.on_avdtp(stack, packet) {
                     self.handle_sep(packet);
                 }
             }
             Source::Hfp => {
-                if event_type(packet) == Some(HCI_EVENT_HFP_META) {
+                // A further headphone's HFP (acl handle at byte 3): the
+                // stream's headphones keep battery and voice
+                if self.outputs.owns_acl(le16(packet, 3).unwrap_or(0)) {
+                    tracing::debug!("more headphones: HFP event {:02X?} of a further headphone ignored", packet.get(2));
+                } else if event_type(packet) == Some(HCI_EVENT_HFP_META) {
                     self.handle_hfp(stack, packet)
                 }
             }
@@ -3180,7 +3200,9 @@ impl App for HostApp {
             Source::Rfcomm | Source::Sco | Source::L2capCbm | Source::L2capClassic | Source::SinkMedia => {}
             Source::Avrcp | Source::AvrcpController | Source::AvrcpTarget => {
                 if event_type(packet) == Some(HCI_EVENT_AVRCP_META) {
-                    if self.sink.takes_avrcp(packet, self.remote_addr) {
+                    if self.outputs.on_avrcp(stack, packet) {
+                        // A further headphone's, closed
+                    } else if self.sink.takes_avrcp(packet, self.remote_addr) {
                         self.sink.on_avrcp(stack, source, packet)
                     } else {
                         self.handle_avrcp(stack, packet)
@@ -3220,6 +3242,8 @@ impl App for HostApp {
         }
         self.drop_stale_media(Instant::now());
         self.kick_media(stack);
+        self.outputs.drop_stale(Instant::now());
+        self.outputs.kick_all(stack);
     }
 
     fn on_timer(&mut self, stack: &Stack, id: u32) {
@@ -3275,6 +3299,7 @@ impl App for HostApp {
     fn on_exit(&mut self, stack: &Stack) {
         tracing::debug!("run loop exit (a2dp cid 0x{:04X}, avrcp cid 0x{:04X})", self.a2dp_cid, self.avrcp_cid);
         self.set_streaming(false);
+        self.outputs.stop();
         self.rfcomm.stop();
         self.l2cap.stop();
         // Nothing may stay pressed in Windows

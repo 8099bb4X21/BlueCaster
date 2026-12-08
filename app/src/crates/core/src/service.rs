@@ -565,6 +565,9 @@ pub enum ServiceEvent {
     /// The A2DP sink tool's state changed, or a second passed while it is
     /// on ([`Service::sink_status`])
     Sink,
+    /// More headphones (developer mode): one was added or removed, or its
+    /// state changed ([`Service::outputs_status`])
+    Outputs,
 }
 
 /// Headset mode switched for the running classic stream
@@ -832,6 +835,8 @@ pub(crate) struct Inner {
     unlisted_keeps: Mutex<Option<[bool; 2]>>,
     /// The A2DP sink tool (developer mode)
     pub(crate) sink: crate::sink::SinkTool,
+    /// More headphones (developer mode)
+    pub(crate) multi_out: crate::multi_out::MultiOut,
     /// The emulator's second virtual controller for the tool's own process
     /// (--sink-hci-tcp)
     sink_tcp: Mutex<Option<String>>,
@@ -1085,6 +1090,11 @@ impl Inner {
     pub fn le_wanted(&self) -> bool {
         self.le_cli.lock().unwrap_or_else(|e| e.into_inner()).is_some()
             || self.settings.lock().unwrap_or_else(|e| e.into_inner()).le_audio()
+    }
+
+    /// More headphones may be added to a stream (developer mode, its tool on)
+    pub fn multi_output(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).multi_output()
     }
 
     /// Developer mode is on
@@ -2066,6 +2076,7 @@ impl Service {
             le_stream: Mutex::new(None),
             apple: Mutex::new(None),
             sink: Default::default(),
+            multi_out: Default::default(),
             sink_tcp: Mutex::new(None),
             le_support: Mutex::new(None),
             streamed: AtomicBool::new(false),
@@ -2348,6 +2359,39 @@ impl Service {
     /// The A2DP sink tool's state; None while it is off
     pub fn sink_status(&self) -> Option<ipc::SinkState> {
         self.inner.sink.status()
+    }
+
+    /// More headphones (developer mode, [`crate::multi_out`]): `addr` plays
+    /// beside the stream from now on, connected while a stream runs. Err
+    /// "full" when the most are added already.
+    pub fn outputs_add(&self, addr: [u8; 6], name: String) -> Result<(), &'static str> {
+        let r = self.inner.multi_out.add(addr, name);
+        self.inner.send_event(ServiceEvent::Outputs);
+        r
+    }
+
+    /// Streams are set up for further headphones from now on, also before
+    /// one is added (the command line)
+    pub fn outputs_allow(&self) {
+        self.inner.multi_out.allow();
+    }
+
+    /// A further headphone no longer plays (its connection closes)
+    pub fn outputs_remove(&self, addr: [u8; 6]) {
+        self.inner.multi_out.remove(addr);
+        self.inner.send_event(ServiceEvent::Outputs);
+    }
+
+    /// A further headphone's developer offset (ms, -500 to 500)
+    pub fn outputs_offset(&self, addr: [u8; 6], ms: i32) -> bool {
+        let r = self.inner.multi_out.set_offset(addr, ms);
+        self.inner.send_event(ServiceEvent::Outputs);
+        r
+    }
+
+    /// The further headphones added, in order
+    pub fn outputs_status(&self) -> Vec<crate::multi_out::OutputStatus> {
+        self.inner.multi_out.status()
     }
 
     /// Stops the stack, releasing the adapter (e.g. before its driver is

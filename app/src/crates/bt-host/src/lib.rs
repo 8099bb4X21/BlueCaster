@@ -34,6 +34,7 @@ pub mod link_keys;
 pub mod media;
 pub mod mediatek;
 mod mtk_debug_steps;
+pub mod outputs;
 pub mod probe;
 pub mod qualcomm;
 pub mod realtek_btnic;
@@ -676,6 +677,8 @@ pub struct BtHost {
     hid_sink: Option<Arc<dyn hid_input::sink::InputSink>>,
     /// What the LE worker API reads without a round trip
     le: Arc<le::core::LeShared>,
+    /// More headphones (developer mode): the further headphones' slots
+    outputs: Arc<outputs::OutputsShared>,
 }
 
 /// The transport; `voice` (HostConfig::voice): USB carries SCO over
@@ -786,6 +789,7 @@ impl BtHost {
             None => (None, None),
         };
         let shared = Arc::new(Shared::default());
+        let outputs_shared = Arc::new(outputs::OutputsShared::default());
         let controls = Arc::new(Controls {
             volume: AtomicI32::new(-1),
             volume_request: AtomicI32::new(-1),
@@ -841,6 +845,7 @@ impl BtHost {
         let thread = {
             let (shared, controls, stats) = (shared.clone(), controls.clone(), stats.clone());
             let (le_shared, le_jobs) = (le_shared.clone(), jobs_tx.clone());
+            let outputs_app = outputs_shared.clone();
             let le_events = events_tx.clone();
             let hid_events = events_tx.clone();
             std::thread::Builder::new()
@@ -969,6 +974,7 @@ impl BtHost {
                             afh,
                             le,
                         );
+                        app.outputs = outputs::Outputs::new(outputs_app);
                         // What this start's loader reads (the Adapters page)
                         driver_files::reset_loaded();
                         let backend = backend(&transport, voice, on_shared_radio);
@@ -1062,6 +1068,7 @@ impl BtHost {
             hid_counters,
             hid_sink,
             le: le_shared,
+            outputs: outputs_shared,
         };
         Ok(host)
     }
