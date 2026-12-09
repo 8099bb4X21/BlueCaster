@@ -802,10 +802,12 @@ fn convert_round(
             }
         }
     }
-    // Windows' volume of the output source, last
+    // Windows' volume of the output source, last; the ramp moves per frame
     if let Some(g) = gain {
         g.refresh();
-        g.apply(buf);
+        for frame in buf.chunks_exact_mut(out_ch) {
+            g.apply(frame);
+        }
     }
     match fmt {
         PcmFormat::I16 => convert::append_f32_as_i16(buf, pcm16),

@@ -2568,6 +2568,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         crate::windows_volume::WindowsVolumeWatch::start(
             gain,
             crate::volume_sync::EndpointChoice::for_stream(&VolumeSync::Auto, &source),
+            req.mutes_output(&source),
         )
     });
     let (pipeline, input) = start_pipeline(encoder, format, mask, channels, mtu, sink, &host, windows_gain.clone());
@@ -2713,9 +2714,14 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             current_source = next;
             if let Some(gain) = windows_gain.clone() {
                 _windows_volume = crate::windows_volume::WindowsVolumeWatch::start(
-                    gain,
+                    gain.clone(),
                     crate::volume_sync::EndpointChoice::for_stream(&VolumeSync::Auto, &current_source),
+                    req.mutes_output(&current_source),
                 );
+                if _windows_volume.is_none() {
+                    // A source without a Windows volume: no stale gain
+                    gain.set(1.0);
+                }
             }
         } else if let Some(next) = inner.take_source_change() {
             tracing::info!("audio source: {current_source} -> {next}");
@@ -2777,9 +2783,14 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             current_source = next;
             if let Some(gain) = windows_gain.clone() {
                 _windows_volume = crate::windows_volume::WindowsVolumeWatch::start(
-                    gain,
+                    gain.clone(),
                     crate::volume_sync::EndpointChoice::for_stream(&VolumeSync::Auto, &current_source),
+                    req.mutes_output(&current_source),
                 );
+                if _windows_volume.is_none() {
+                    // A source without a Windows volume: no stale gain
+                    gain.set(1.0);
+                }
             }
         }
 

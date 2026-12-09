@@ -163,8 +163,9 @@ fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
             t("capture.volume_mode"),
             Some(t("capture.volume_mode_note").into()),
             None,
-            ui::select(
+            ui::select_labelled(
                 "volume-mode",
+                t("capture.volume_mode"),
                 &volume_mode(s),
                 vec![
                     Choice::new(VolumeMode::Linked, t("capture.volume_mode_linked")),
