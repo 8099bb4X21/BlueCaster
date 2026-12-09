@@ -159,39 +159,32 @@ fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
                 .text_color(p.text_2)
                 .child(t("ui.devices.all_title")),
         )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme::S2)
-                .child(
-                    div()
-                        .text_size(theme::FS_SMALL)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text_2)
-                        .child(t("capture.volume_mode")),
-                )
-                .child(ui::segmented(
-                    "volume-mode",
-                    &volume_mode(s),
-                    vec![
-                        Choice::new(VolumeMode::Linked, t("capture.volume_mode_linked")),
-                        Choice::new(VolumeMode::TwoStage, t("capture.volume_mode_two_stage")),
-                        Choice::new(VolumeMode::Device, t("capture.volume_mode_device")),
-                    ],
-                    |v: &VolumeMode, _, cx| {
-                        let mode = *v;
-                        app::save_settings(
-                            move |s| {
-                                s.volume_sync = mode == VolumeMode::Linked;
-                                s.windows_volume = mode == VolumeMode::TwoStage;
-                            },
-                            cx,
-                        );
-                    },
-                ))
-                .child(ui::hint(t("capture.volume_mode_note"), cx)),
-        )
+        .child(ui::field(
+            t("capture.volume_mode"),
+            Some(t("capture.volume_mode_note").into()),
+            None,
+            ui::select(
+                "volume-mode",
+                &volume_mode(s),
+                vec![
+                    Choice::new(VolumeMode::Linked, t("capture.volume_mode_linked")),
+                    Choice::new(VolumeMode::TwoStage, t("capture.volume_mode_two_stage")),
+                    Choice::new(VolumeMode::Device, t("capture.volume_mode_device")),
+                ],
+                false,
+                |v: &VolumeMode, _, cx| {
+                    let mode = *v;
+                    app::save_settings(
+                        move |s| {
+                            s.volume_sync = mode == VolumeMode::Linked;
+                            s.windows_volume = mode == VolumeMode::TwoStage;
+                        },
+                        cx,
+                    );
+                },
+            ),
+            cx,
+        ))
         .child(ui::toggle(
             "media-keys",
             t("settings.media_keys"),

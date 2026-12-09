@@ -446,7 +446,7 @@
   "capture.volume_mode_linked": "聯動",
   "capture.volume_mode_two_stage": "兩級",
   "capture.volume_mode_device": "僅耳機",
-  "capture.volume_mode_note": "聯動：Windows 音量就是耳機音量。兩級：Windows 音量與耳機音量疊加，Windows 靜音時耳機也靜音。僅耳機：Windows 音量不影響輸出。",
+  "capture.volume_mode_note": "聯動：同一音量。兩級：兩者疊加。僅耳機：不使用 Windows 音量。",
   "capture.volume_sync_hint": "音訊裝置與 Windows 的音量會連動。",
   "capture.volume_sync_missing": "%s (未連線)",
   "capture.no_virtual_device": "找不到虛擬音訊裝置",
