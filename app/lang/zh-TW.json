@@ -197,6 +197,8 @@
   "settings.check_updates_on_startup": "啟動時檢查更新",
   "settings.include_prereleases": "檢查更新時包含搶先版",
   "settings.media_keys": "用音訊裝置的按鈕控制播放",
+  "settings.never_switch_default": "絕不變更 Windows 預設輸出裝置",
+  "settings.never_switch_default_hint": "BlueCaster 不會把任何裝置設為預設輸出，也不會還原它。",
   "settings.auto_reconnect": "自動重新連線",
   "settings.connect_on_start": "啟動時連線上次裝置",
   "settings.connect_on_start_hint": "BlueCaster 啟動後自動連線上次連線的裝置",

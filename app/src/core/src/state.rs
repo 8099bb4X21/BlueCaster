@@ -486,6 +486,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         unlisted_options_warned: s.unlisted_options_warned,
         volume_sync: s.volume_sync,
         windows_volume: s.windows_volume,
+        never_switch_default: s.never_switch_default,
         mute_output: s.mute_output,
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
@@ -738,6 +739,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.unlisted_options_warned = s.unlisted_options_warned;
     c.volume_sync = s.volume_sync;
     c.windows_volume = s.windows_volume;
+    c.never_switch_default = s.never_switch_default;
     c.mute_output = s.mute_output;
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;

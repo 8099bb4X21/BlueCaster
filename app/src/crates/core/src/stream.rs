@@ -3,6 +3,7 @@
 //! A2dpService::streaming_thread_func_inner, on the session thread of
 //! [`crate::Service`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,30 @@ use crate::messages::{CodecStopKind, Msg};
 use crate::mute_output::OutputMute;
 use crate::service::Inner;
 use crate::vendor;
+
+/// The global "never change the Windows default output" setting
+/// (`Settings::never_switch_default`): no switch and no restore, whatever a
+/// profile's auto switch says. Set by the service when settings are loaded
+/// or applied.
+static NEVER_SWITCH_DEFAULT: AtomicBool = AtomicBool::new(false);
+
+/// [`NEVER_SWITCH_DEFAULT`] from the settings; turning it on drops a restore
+/// a session left for the next one, and lets a live guard leave the default
+/// as it is when it ends
+pub fn set_never_switch_default(on: bool) {
+    NEVER_SWITCH_DEFAULT.store(on, Ordering::Release);
+    if on {
+        let mut h = handover();
+        h.next = None;
+        h.restore = None;
+        drop(h);
+        let _ = session_host::default_device::take_lost_restore();
+    }
+}
+
+fn never_switch_default() -> bool {
+    NEVER_SWITCH_DEFAULT.load(Ordering::Acquire)
+}
 
 /// What to stream (from a profile, or the command line)
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,6 +220,9 @@ impl SourceRequest {
 
     /// As [`SourceRequest::default_switch`], with the device's name
     pub fn default_switch_device(&self) -> Option<(&str, &str)> {
+        if never_switch_default() {
+            return None;
+        }
         match self {
             SourceRequest::VirtualDevice { id, name, auto_switch: true }
             | SourceRequest::OutputDevice { id, name, auto_switch: true }
@@ -1035,6 +1063,11 @@ impl DefaultDeviceGuard {
     /// it is a device to restore already. The device to restore is held by
     /// the session agent too (restored if the core goes away).
     fn switch_keeping(id: &str, name: &str, keep: Option<String>) -> DefaultDeviceGuard {
+        if never_switch_default() {
+            // The setting: leave the default alone, no switch and no restore
+            let _ = handover().restore.take();
+            return DefaultDeviceGuard(None);
+        }
         // The session before kept it switched for this one: its device to
         // restore is this one's. So is a restore the session agent did not
         // get (it was lost).
@@ -1106,12 +1139,16 @@ impl DefaultHandover {
 /// The session about to start switches to `next` (None: it does not, or no
 /// session starts): set while the running one stops
 pub(crate) fn expect_default_switch(next: Option<&str>) {
-    handover().next = next.map(str::to_string);
+    handover().next = if never_switch_default() { None } else { next.map(str::to_string) };
 }
 
 /// After a session ended: restores the device a stopped session left to
 /// one that never switched
 pub(crate) fn restore_unclaimed_default() {
+    if never_switch_default() {
+        let _ = handover().restore.take();
+        return;
+    }
     let unclaimed = handover().unclaimed();
     if let Some(id) = unclaimed {
         restore_default(&id);
@@ -1164,6 +1201,14 @@ impl DiscontinuityLog {
 impl Drop for DefaultDeviceGuard {
     fn drop(&mut self) {
         if let Some(id) = self.0.take() {
+            if never_switch_default() {
+                // The setting: leave the default as it is now; the user sets it
+                tracing::debug!("default output: left as it is (never change the default output)");
+                let mut h = handover();
+                h.next = None;
+                h.restore = None;
+                return;
+            }
             let mut h = handover();
             let current = h.next.is_some().then(session_host::devices::default_render_device).flatten();
             let now = h.end(current.as_deref(), id);

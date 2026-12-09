@@ -199,6 +199,18 @@ fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
             cx,
         ))
         .child(ui::toggle(
+            "never-switch-default",
+            t("settings.never_switch_default"),
+            Some(t("settings.never_switch_default_hint").into()),
+            s.never_switch_default,
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.never_switch_default = v, cx);
+            },
+            cx,
+        ))
+        .child(ui::toggle(
             "auto-reconnect",
             t("settings.auto_reconnect"),
             None,

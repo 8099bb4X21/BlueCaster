@@ -282,6 +282,11 @@ pub struct Settings {
     /// own volume stays the second stage. In force with volume_sync off.
     #[serde(default)]
     pub windows_volume: bool,
+    /// Never change the Windows default output (off by default): no switch
+    /// when a profile's auto switch is on, and no restore when a session
+    /// ends; the user sets the default themselves.
+    #[serde(default)]
+    pub never_switch_default: bool,
     /// The default output device is muted while streaming, while debug_mode
     /// is on too (issues #86, #223). A key of its own: the `mute_output` of
     /// earlier versions was on by default.
@@ -581,6 +586,7 @@ impl Default for Settings {
             device_options: None,
             volume_sync: true,
             windows_volume: false,
+            never_switch_default: false,
             mute_output: false,
             volume_mixer: false,
             all_audio_devices: false,

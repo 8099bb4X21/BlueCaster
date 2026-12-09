@@ -1994,6 +1994,7 @@ impl Service {
         crate::migrate::prepare(&opts.config_dir);
         crate::asha::load_known(&crate::paths::pairing_dir(&opts.config_dir).join(crate::asha::KNOWN_FILE));
         let settings = Settings::load(&opts.config_dir);
+        stream::set_never_switch_default(settings.never_switch_default);
         if settings.debug_mode {
             tracing::debug!("service: developer overrides {:?}", settings.dev_overrides);
         }
@@ -2125,6 +2126,7 @@ impl Service {
             settings.debug_mode
         );
         apply_dev_overrides(&settings);
+        stream::set_never_switch_default(settings.never_switch_default);
         let media_keys = settings.media_keys;
         let afh = self.inner.opts.afh.clone().unwrap_or_else(|| afh_policy(&settings).to_owned());
         let old = std::mem::replace(&mut *self.inner.settings.lock().unwrap_or_else(|e| e.into_inner()), settings);

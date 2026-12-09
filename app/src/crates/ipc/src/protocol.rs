@@ -1810,6 +1810,9 @@ pub struct Settings {
     /// two-stage volume; an older core has none: off)
     #[serde(default)]
     pub windows_volume: bool,
+    /// Never change the Windows default output (an older core has none: off)
+    #[serde(default)]
+    pub never_switch_default: bool,
     /// The default output device is muted while streaming, so only the
     /// audio device plays (developer mode; off by default). A change
     /// starts the profile in use again.

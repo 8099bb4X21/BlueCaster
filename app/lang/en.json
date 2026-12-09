@@ -197,6 +197,8 @@
   "settings.check_updates_on_startup": "Check for Updates on Startup",
   "settings.include_prereleases": "Include Pre-releases in Update Checks",
   "settings.media_keys": "Control playback with the audio device's buttons",
+  "settings.never_switch_default": "Never change the Windows default output",
+  "settings.never_switch_default_hint": "BlueCaster never makes a device the default output, nor restores one.",
   "settings.auto_reconnect": "Reconnect automatically",
   "settings.connect_on_start": "Connect the last device on start",
   "settings.connect_on_start_hint": "The device connected last reconnects when BlueCaster starts",
