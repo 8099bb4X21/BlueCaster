@@ -1806,6 +1806,10 @@ pub struct Settings {
     /// again.
     #[serde(default = "yes")]
     pub volume_sync: bool,
+    /// Windows' volume of the output source applied to the stream (the
+    /// two-stage volume; an older core has none: off)
+    #[serde(default)]
+    pub windows_volume: bool,
     /// The default output device is muted while streaming, so only the
     /// audio device plays (developer mode; off by default). A change
     /// starts the profile in use again.

@@ -73,6 +73,10 @@ pub struct StreamRequest {
     /// The default output device is muted while streaming
     /// (`Settings::mutes_output`)
     pub mute_output: bool,
+    /// Windows' volume of the output source is applied to the stream
+    /// (`Settings::windows_volume`, the two-stage volume): its mute silences
+    /// the headphones too
+    pub windows_volume: bool,
     pub max_media_payload: u16,
     /// LE Audio (experimental) instead of A2DP: the le_stream session
     /// streams to `device` and these extra devices. None: A2DP.
@@ -980,6 +984,7 @@ fn restart_pipeline(
     channels: u32,
     input: &SharedInput,
     host: &BtHost,
+    gain: Option<pipeline::gain::GainHandle>,
 ) -> Result<(), Msg> {
     let Some(p) = pipeline.take() else { return Ok(()) };
     let Some(sink) = p.stop() else { return Err(Msg::new("error.encode_thread")) };
@@ -991,7 +996,7 @@ fn restart_pipeline(
             return Err(Msg::new("error.encoder_init"));
         }
     };
-    let (p, new_input) = start_pipeline(encoder, format, mask, channels, encoder_config.mtu, sink, host);
+    let (p, new_input) = start_pipeline(encoder, format, mask, channels, encoder_config.mtu, sink, host, gain);
     if let Ok(mut i) = input.0.lock() {
         *i = new_input;
     }
@@ -1734,6 +1739,7 @@ fn start_pipeline(
     mtu: u16,
     sink: MediaSink,
     host: &BtHost,
+    gain: Option<pipeline::gain::GainHandle>,
 ) -> (Pipeline, CaptureInput) {
     // The queue guard takes the queue depth as ABR does
     let abr = encoder.abr_active() || encoder.queue_guard_active();
@@ -1767,6 +1773,7 @@ fn start_pipeline(
                 let zero = host.volume_is_zero();
                 move || zero() || crate::mute_output::key_silenced()
             })),
+            gain,
             media_eq: Some(crate::media_eq::handle()),
             crossfeed: Some(crate::crossfeed::handle()),
             // The profile's Swap L/R, as on LE Audio (one stream at a time)
@@ -1795,6 +1802,8 @@ struct A2dpSide<'a> {
     encoder_config: &'a EncoderConfig,
     channels: u32,
     rate: u32,
+    /// Windows' volume of the source (the two-stage volume)
+    gain: Option<pipeline::gain::GainHandle>,
 }
 
 impl crate::voice::A2dp for A2dpSide<'_> {
@@ -1827,8 +1836,16 @@ impl crate::voice::A2dp for A2dpSide<'_> {
             }
         };
         self.info.bitrate_kbps = encoder.bitrate_kbps();
-        let (p, new_input) =
-            start_pipeline(encoder, format, mask, self.channels, self.encoder_config.mtu, sink, self.host);
+        let (p, new_input) = start_pipeline(
+            encoder,
+            format,
+            mask,
+            self.channels,
+            self.encoder_config.mtu,
+            sink,
+            self.host,
+            self.gain.clone(),
+        );
         if let Ok(mut i) = self.input.0.lock() {
             *i = new_input;
         }
@@ -2543,7 +2560,17 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // goes when the stream does
     crate::matrix_mix::set_developer(inner.developer());
     let _tws_live = TwsLive;
-    let (pipeline, input) = start_pipeline(encoder, format, mask, channels, mtu, sink, &host);
+    // Windows' volume of the output source (the two-stage volume): its
+    // slider and mute scale the audio, before encoding; the headphones' own
+    // volume is the second stage (Settings::windows_volume)
+    let windows_gain = req.windows_volume.then(pipeline::gain::GainHandle::default);
+    let mut _windows_volume = windows_gain.clone().and_then(|gain| {
+        crate::windows_volume::WindowsVolumeWatch::start(
+            gain,
+            crate::volume_sync::EndpointChoice::for_stream(&VolumeSync::Auto, &source),
+        )
+    });
+    let (pipeline, input) = start_pipeline(encoder, format, mask, channels, mtu, sink, &host, windows_gain.clone());
     let input = SharedInput(Arc::new(Mutex::new(input)));
     let Some(mut active) = start_source(opened, &source, preferred, &input) else {
         if let Some(s) = pipeline.stop() {
@@ -2684,6 +2711,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             info.source = next.info();
             inner.stream_info(info.clone());
             current_source = next;
+            if let Some(gain) = windows_gain.clone() {
+                _windows_volume = crate::windows_volume::WindowsVolumeWatch::start(
+                    gain,
+                    crate::volume_sync::EndpointChoice::for_stream(&VolumeSync::Auto, &current_source),
+                );
+            }
         } else if let Some(next) = inner.take_source_change() {
             tracing::info!("audio source: {current_source} -> {next}");
             // Stopped first: a driver's endpoints may not capture side by side
@@ -2715,6 +2748,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                     channels,
                     &input,
                     &host,
+                    windows_gain.clone(),
                 );
                 if let Err(m) = renewed {
                     inner.notify(StreamState::Error, m);
@@ -2741,6 +2775,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             info.source.waiting = active.waiting();
             inner.stream_info(info.clone());
             current_source = next;
+            if let Some(gain) = windows_gain.clone() {
+                _windows_volume = crate::windows_volume::WindowsVolumeWatch::start(
+                    gain,
+                    crate::volume_sync::EndpointChoice::for_stream(&VolumeSync::Auto, &current_source),
+                );
+            }
         }
 
         // Other bitpools chosen: the link allows the whole range, so only
@@ -2780,8 +2820,16 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 encoder_config.mtu,
                 format.sample_rate,
             )));
-            let (p, new_input) =
-                start_pipeline(encoder, input_format, input_mask, channels, encoder_config.mtu, sink, &host);
+            let (p, new_input) = start_pipeline(
+                encoder,
+                input_format,
+                input_mask,
+                channels,
+                encoder_config.mtu,
+                sink,
+                &host,
+                windows_gain.clone(),
+            );
             if let Ok(mut i) = input.0.lock() {
                 *i = new_input;
             }
@@ -2859,6 +2907,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                         channels,
                         &input,
                         &host,
+                        windows_gain.clone(),
                     );
                     if let Err(m) = renewed {
                         inner.notify(StreamState::Error, m);
@@ -2897,6 +2946,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 encoder_config: &encoder_config,
                 channels,
                 rate: format.sample_rate,
+                gain: windows_gain.clone(),
             };
             if let Err(m) = headset.tick(inner, &host, &current_source, &mut side) {
                 inner.notify(StreamState::Error, m);
@@ -3216,7 +3266,8 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             set_queue_max_wait(&host, &encoder_config.peer);
             info.details =
                 Some(Box::new(codec_details(kind, &config, &r.remote, &*encoder, r.mtu, format.sample_rate)));
-            let (p, new_input) = start_pipeline(encoder, input_format, input_mask, channels, r.mtu, sink, &host);
+            let (p, new_input) =
+                start_pipeline(encoder, input_format, input_mask, channels, r.mtu, sink, &host, windows_gain.clone());
             if let Ok(mut i) = input.0.lock() {
                 *i = new_input;
             }

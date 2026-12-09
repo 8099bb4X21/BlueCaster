@@ -88,6 +88,9 @@ pub struct PipelineConfig {
     /// True while the audio is to be sent as silence (the headphones'
     /// volume is 0, [`bt_host::BtHost::volume_is_zero`]); None: never
     pub mute: Option<Box<dyn Fn() -> bool + Send>>,
+    /// Windows' volume of the output source (the two-stage volume),
+    /// applied to the audio before encoding; None: 1.0
+    pub gain: Option<gain::GainHandle>,
     /// The playback EQ, applied before encoding while it is on; None: none
     pub media_eq: Option<eq::EqHandle>,
     /// Crossfeed, before the EQ, while it is on and the stream is stereo;
@@ -414,6 +417,7 @@ fn encode_thread(
         abr,
         hold,
         mute,
+        gain,
         media_eq,
         crossfeed,
         swap,
@@ -448,8 +452,14 @@ fn encode_thread(
         tracing::info!("encode thread: matrix mixer: {in_ch} ch (mask 0x{channel_mask:x}), 2 outputs");
         mix::Mixer::new(h, in_ch, channel_mask, mix::Outputs::Front, input.sample_rate)
     });
-    let mut eq_buf =
-        if eq.is_some() || xf.is_some() || mixer.is_some() { vec![0f32; round_frames * out_ch] } else { Vec::new() };
+    // Windows' volume of the output source: the two-stage volume's first
+    // stage, after the mixer and the EQ
+    let mut gain = gain.map(|h| gain::GainRamp::new(h, input.sample_rate));
+    let mut eq_buf = if eq.is_some() || xf.is_some() || mixer.is_some() || gain.is_some() {
+        vec![0f32; round_frames * out_ch]
+    } else {
+        Vec::new()
+    };
     let mut eq_was_on = false;
     let mut xf_was_on = false;
     let mut packetizer = Packetizer::new(kind, mtu, input.sample_rate);
@@ -638,7 +648,7 @@ fn encode_thread(
             m.refresh();
             (!(out_ch == 2 && m.transparent())).then_some(m)
         });
-        let stages = Stages { mixer: mixer_now, xf: xf_now, eq: eq_now };
+        let stages = Stages { mixer: mixer_now, xf: xf_now, eq: eq_now, gain: gain.as_mut() };
         let (from16, from32) = (pcm16.len(), pcm32.len());
         convert_round(raw, input.sample, in_ch, out_ch, fmt, stages, &mut eq_buf, &mut pcm16, &mut pcm32);
         // Left and right swapped: the frames this round appended
@@ -725,6 +735,8 @@ struct Stages<'a> {
     mixer: Option<&'a mut mix::Mixer>,
     xf: Option<&'a mut crossfeed::CrossfeedProcessor>,
     eq: Option<&'a mut eq::EqProcessor>,
+    /// Windows' volume of the output source (the two-stage volume)
+    gain: Option<&'a mut gain::GainRamp>,
 }
 
 /// One round's captured audio converted to what the encoder takes and
@@ -743,8 +755,8 @@ fn convert_round(
     pcm16: &mut Vec<i16>,
     pcm32: &mut Vec<i32>,
 ) {
-    let Stages { mut mixer, xf, eq } = stages;
-    if mixer.is_none() && xf.is_none() && eq.is_none() {
+    let Stages { mut mixer, xf, eq, gain } = stages;
+    if mixer.is_none() && xf.is_none() && eq.is_none() && gain.is_none() {
         match fmt {
             PcmFormat::I16 => convert::append_i16(raw, sample, in_ch, out_ch, pcm16),
             PcmFormat::I32 => convert::append_i32(raw, sample, in_ch, out_ch, pcm32),
@@ -789,6 +801,11 @@ fn convert_round(
                 out[0] = 0.5 * (all[0] + all[1]);
             }
         }
+    }
+    // Windows' volume of the output source, last
+    if let Some(g) = gain {
+        g.refresh();
+        g.apply(buf);
     }
     match fmt {
         PcmFormat::I16 => convert::append_f32_as_i16(buf, pcm16),
@@ -1028,6 +1045,7 @@ mod tests {
             buffer: BufferPreset::Standard,
             hold: false,
             mute: None,
+            gain: None,
             media_eq: None,
             crossfeed: None,
             swap: None,
@@ -1093,6 +1111,7 @@ mod tests {
             buffer: BufferPreset::Standard,
             hold: false,
             mute: None,
+            gain: None,
             media_eq: None,
             crossfeed: None,
             swap: None,
@@ -1118,6 +1137,7 @@ mod tests {
             buffer: BufferPreset::Standard,
             hold: false,
             mute: None,
+            gain: None,
             media_eq: None,
             crossfeed: None,
             swap: None,
@@ -1193,6 +1213,7 @@ mod tests {
             buffer: BufferPreset::Standard,
             hold: true,
             mute: None,
+            gain: None,
             media_eq: None,
             crossfeed: None,
             swap: None,
@@ -1279,6 +1300,7 @@ mod tests {
                 let zero = zero.clone();
                 move || zero.load(Ordering::Acquire)
             })),
+            gain: None,
             media_eq: None,
             crossfeed: None,
             swap: None,
@@ -1384,6 +1406,7 @@ mod tests {
             buffer: BufferPreset::Stable,
             hold: false,
             mute: None,
+            gain: None,
             media_eq,
             crossfeed,
             swap,

@@ -485,6 +485,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         cables_dialog_shown: s.cables_dialog_shown,
         unlisted_options_warned: s.unlisted_options_warned,
         volume_sync: s.volume_sync,
+        windows_volume: s.windows_volume,
         mute_output: s.mute_output,
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
@@ -736,6 +737,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.cables_dialog_shown = s.cables_dialog_shown;
     c.unlisted_options_warned = s.unlisted_options_warned;
     c.volume_sync = s.volume_sync;
+    c.windows_volume = s.windows_volume;
     c.mute_output = s.mute_output;
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
@@ -4025,6 +4027,9 @@ impl CoreState {
         req.developer_codecs = settings.developer_codecs();
         req.source = settings.source_in_force(req.source);
         req.volume_sync = effective_volume_sync(settings.volume_sync, req.volume_sync);
+        // The two-stage volume: Windows' volume of the source, second to the
+        // headphones' own; never with the sync (it would attenuate twice)
+        req.windows_volume = settings.windows_volume && !settings.volume_sync;
         req.mute_output = settings.mutes_output();
         req.sbc = settings.sbc_frame(req.sbc);
         if auto.is_some() && settings.debug_mode {
@@ -4059,6 +4064,7 @@ impl CoreState {
         let mut req = custom_request(c, settings.legacy_max_media_payload())?;
         req.developer_codecs = settings.developer_codecs();
         req.mute_output = settings.mutes_output();
+        req.windows_volume = settings.windows_volume && !settings.volume_sync;
         tracing::info!("custom stream to {}: codec {}, source {}", c.device, c.codec, req.source);
         self.begin_stream(req, None);
         Ok(())
@@ -5459,8 +5465,9 @@ impl CoreState {
                     let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
                     let developer_off = base.developer_codecs() && !merged.developer_codecs();
                     let developer_toggled = base.debug_mode != merged.debug_mode;
-                    let sync_toggled =
-                        base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
+                    let sync_toggled = base.volume_sync != merged.volume_sync
+                        || base.windows_volume != merged.windows_volume
+                        || base.mutes_output() != merged.mutes_output();
                     // A device's equalizers switched off or on: the stream's
                     // as it should be now
                     let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged

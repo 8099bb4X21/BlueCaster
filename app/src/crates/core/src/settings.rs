@@ -276,6 +276,12 @@ pub struct Settings {
     /// another device, set in developer mode); off for every stream
     #[serde(default = "default_true")]
     pub volume_sync: bool,
+    /// Windows' volume of the output source is applied to the stream (the
+    /// two-stage volume; off by default): the Windows slider attenuates the
+    /// audio and its mute silences the headphones, while the headphones'
+    /// own volume stays the second stage. In force with volume_sync off.
+    #[serde(default)]
+    pub windows_volume: bool,
     /// The default output device is muted while streaming, while debug_mode
     /// is on too (issues #86, #223). A key of its own: the `mute_output` of
     /// earlier versions was on by default.
@@ -574,6 +580,7 @@ impl Default for Settings {
             saved_volumes: BTreeMap::new(),
             device_options: None,
             volume_sync: true,
+            windows_volume: false,
             mute_output: false,
             volume_mixer: false,
             all_audio_devices: false,

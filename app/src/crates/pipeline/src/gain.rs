@@ -57,7 +57,7 @@ impl GainRamp {
     pub fn refresh(&mut self) {
         let target = self.handle.get();
         if target != self.target {
-            tracing::debug!("broadcast volume: gain {:.3} -> {target:.3}", self.target);
+            tracing::debug!("gain {:.3} -> {target:.3}", self.target);
             self.target = target;
         }
     }

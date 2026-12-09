@@ -16,7 +16,7 @@ use crate::core::Core;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::cable_notes::cable_notes;
 use crate::ui::device_picker::{DevicePicker, DevicePickerProps};
-use crate::ui::{self, ButtonKind, IconName, icon};
+use crate::ui::{self, ButtonKind, Choice, IconName, icon};
 
 pub struct Devices {
     core: Entity<Core>,
@@ -127,6 +127,26 @@ impl Devices {
     }
 }
 
+/// How Windows' volume and the headphones' own volume relate: the pairs of
+/// `volume_sync` (Windows' volume is the headphones') and `windows_volume`
+/// (Windows' volume is a stage of its own, before the headphones' one)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VolumeMode {
+    Linked,
+    TwoStage,
+    Device,
+}
+
+fn volume_mode(s: &Settings) -> VolumeMode {
+    if s.volume_sync {
+        VolumeMode::Linked
+    } else if s.windows_volume {
+        VolumeMode::TwoStage
+    } else {
+        VolumeMode::Device
+    }
+}
+
 /// The settings shared by every audio device (Settings, saved at once; a
 /// Volume Sync or output mute change starts the profile in use again in the core)
 fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
@@ -139,18 +159,39 @@ fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
                 .text_color(p.text_2)
                 .child(t("ui.devices.all_title")),
         )
-        .child(ui::toggle(
-            "volume-sync",
-            t("capture.volume_sync"),
-            Some(t("capture.volume_sync_hint").into()),
-            s.volume_sync,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.volume_sync = v, cx);
-            },
-            cx,
-        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S2)
+                .child(
+                    div()
+                        .text_size(theme::FS_SMALL)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text_2)
+                        .child(t("capture.volume_mode")),
+                )
+                .child(ui::segmented(
+                    "volume-mode",
+                    &volume_mode(s),
+                    vec![
+                        Choice::new(VolumeMode::Linked, t("capture.volume_mode_linked")),
+                        Choice::new(VolumeMode::TwoStage, t("capture.volume_mode_two_stage")),
+                        Choice::new(VolumeMode::Device, t("capture.volume_mode_device")),
+                    ],
+                    |v: &VolumeMode, _, cx| {
+                        let mode = *v;
+                        app::save_settings(
+                            move |s| {
+                                s.volume_sync = mode == VolumeMode::Linked;
+                                s.windows_volume = mode == VolumeMode::TwoStage;
+                            },
+                            cx,
+                        );
+                    },
+                ))
+                .child(ui::hint(t("capture.volume_mode_note"), cx)),
+        )
         .child(ui::toggle(
             "media-keys",
             t("settings.media_keys"),
