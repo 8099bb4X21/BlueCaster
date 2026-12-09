@@ -976,6 +976,7 @@ fn start_source(
 /// pipeline take over, with the same stream settings. Without a pipeline
 /// (between reconnects) the next one is started with the new format. The
 /// error is what ends the session.
+#[allow(clippy::too_many_arguments)]
 fn restart_pipeline(
     pipeline: &mut Option<Pipeline>,
     kind: CodecKind,
@@ -1731,6 +1732,7 @@ impl Drop for TwsLive {
 
 /// Starts the encode thread; ABR as the encoder runs it (and the TWS
 /// matrix mixer when it is on)
+#[allow(clippy::too_many_arguments)]
 fn start_pipeline(
     encoder: Box<dyn Encoder>,
     format: Format,

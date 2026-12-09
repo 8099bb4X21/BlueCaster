@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use pipeline::gain::GainHandle;
 
-use crate::volume_sync::{Endpoint, EndpointChoice, EndpointProvider, WindowsEndpoints};
+use crate::volume_sync::{EndpointChoice, EndpointProvider, WindowsEndpoints};
 
 /// How often the endpoint's volume is read: a slider drag sounds smooth
 const POLL: Duration = Duration::from_millis(20);
